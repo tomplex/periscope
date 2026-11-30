@@ -1,8 +1,9 @@
 """GET /api/fs/read — read a file relative to a pane's cwd, with safe-path gating.
 GET /api/fs/render/{token}/{path} — stream a file's raw bytes for in-page rendering.
 POST /api/fs/open?action=reveal — macOS reveal-in-Finder.
+GET /api/fs/dirs — the directories a typed path prefix can complete to.
 
-All three share the tmux-resolving wrappers in periscope.fs."""
+The pane routes share the tmux-resolving wrappers in periscope.fs."""
 
 import base64
 import binascii
@@ -189,3 +190,25 @@ def fs_open(session: str, index: int, path: str, action: str = "reveal"):
     target = f"{session}:{index}"
     fs.safe_reveal_for_pane(target, path)
     return {"ok": True}
+
+
+@router.get("/api/fs/dirs")
+def fs_dirs(prefix: str):
+    """Subdirectories that complete `prefix` (the ⌘K path field's Tab), in the form it was typed.
+
+    Names only, sorted, never capped: the client takes their common prefix, and
+    a capped list can overstate it. Dot-dirs show only when the prefix asks.
+    """
+    head, sep, base = prefix.rpartition("/")
+    if not sep:  # "~" alone
+        return {"dirs": [prefix] if os.path.isdir(os.path.expanduser(prefix)) else []}
+    try:
+        with os.scandir(os.path.expanduser(head + "/")) as entries:
+            names = sorted(
+                e.name
+                for e in entries
+                if e.name.startswith(base) and (base.startswith(".") or not e.name.startswith(".")) and e.is_dir()
+            )
+    except OSError:
+        return {"dirs": []}
+    return {"dirs": [f"{head}/{n}" for n in names]}

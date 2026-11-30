@@ -3,11 +3,12 @@
 // the shared <Palette> handles ↑/↓/↵ nav, grouped sections, hover-sync, and
 // the footer hint bar. open cards POST immediately; worktree/pr cards drill in
 // (same field) to fill the descriptor. On success: write response.ui into
-// prefsSignal via prefs.setUI (the deferRailAdd replacement) and close.
+// prefsSignal via prefs.setUI (the deferRailAdd replacement) and close. A typed
+// path lists its subdirectories (GET /api/fs/dirs), and Tab completes it.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useEscape } from "../hooks/useEscape.js";
-import { classify } from "../open/classify.js";
+import { classify, completePath, parsePathRef } from "../open/classify.js";
 import { setLastSelected, setUI } from "../prefs.js";
 import { selectReviewsQueue } from "../split/alertFeed.js";
 import { railSelection } from "../store.js";
@@ -102,6 +103,7 @@ export function OpenOmnibox() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [agent, setAgent] = useState("claude");
+  const [dirs, setDirs] = useState([]);   // GET /api/fs/dirs for a typed path
 
   // Window bridge + global ⌘K/⌘P summon. Registered once; persists while mounted.
   useEffect(() => {
@@ -128,7 +130,29 @@ export function OpenOmnibox() {
     })();
   }, [open.value]);
 
+  useEffect(() => {
+    const prefix = query.trim();
+    if (!parsePathRef(prefix)) { setDirs([]); return; }
+    let alive = true;
+    apiCall("path completion", `/api/fs/dirs?prefix=${encodeURIComponent(prefix)}`).then((data) => {
+      if (alive) setDirs(data?.dirs || []);
+    });
+    return () => { alive = false; };
+  }, [query]);
+
   if (!open.value) return null;
+
+  // Until the fetch for the current query lands, `dirs` answers an older,
+  // shorter prefix: keep only what still completes what is typed now.
+  const pathDirs = dirs.filter((d) => d.startsWith(query.trim()));
+  // Tab on a path completes it and keeps focus in the field, like a shell;
+  // on anything else it moves focus as usual.
+  function completeTab() {
+    if (!parsePathRef(query)) return false;
+    const done = completePath(query, pathDirs);
+    if (done) setQuery(done);
+    return true;
+  }
 
   async function post(descriptor) {
     // A second Enter while "opening…" was a second concurrent POST /api/open.
@@ -197,7 +221,7 @@ export function OpenOmnibox() {
   // Main palette items = ranked cards, decorated with section + glyph. A repo's
   // cards carry their own section (the repo) and share labels across repos, so
   // the key is the target, not the label.
-  const items = classify(query, catalog).map((c) => ({
+  const items = classify(query, catalog, pathDirs).map((c) => ({
     ...c, group: c.group || KIND_META[c.kind].group, icon: KIND_META[c.kind].icon,
     key: `${c.kind}:${c.repo || c.descriptor?.path || c.label}`,
   }));
@@ -222,7 +246,7 @@ export function OpenOmnibox() {
         {!drill && !jobsView && (
           <Palette
             value={query} onInput={setQuery} placeholder="repo, path, #PR…"
-            items={items} onPick={pick} onClose={close}
+            items={items} onPick={pick} onClose={close} onTab={completeTab}
             empty={query ? "no matches"
                    : catalog.roots && !catalog.repos.length
                      ? `no repos found under ${catalog.roots.join(", ")} — add roots in ⚙ settings, or type a path`
@@ -324,7 +348,7 @@ function JobTranscript({ jobId, onBack }) {
 // footer hints. `items` is a flat ordered list; rows with the same `group`
 // render under one header. `onBack` (drill-ins) makes Esc go back instead of
 // closing; `onClose` (top level) lets the footer label Esc as "close".
-function Palette({ value, onInput, placeholder, items, onPick, onBack, empty }) {
+function Palette({ value, onInput, placeholder, items, onPick, onBack, onTab, empty }) {
   const [sel, setSel] = useState(0);
   const listRef = useRef(null);
   const inputRef = useRef(null);
@@ -352,6 +376,7 @@ function Palette({ value, onInput, placeholder, items, onPick, onBack, empty }) 
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel(Math.max(active - 1, 0)); }
     else if (e.key === "Enter") { e.preventDefault(); if (items[active]) onPick(items[active]); }
     else if (e.key === "Escape" && onBack) { e.preventDefault(); e.stopPropagation(); onBack(); }
+    else if (e.key === "Tab" && onTab?.()) e.preventDefault();
   }
 
   let lastGroup = null;
@@ -382,6 +407,7 @@ function Palette({ value, onInput, placeholder, items, onPick, onBack, empty }) 
       <div class="open-omnibox-footer">
         <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
         <span><kbd>↵</kbd> {onBack ? "select" : "open"}</span>
+        {onTab && <span><kbd>tab</kbd> complete path</span>}
         <span><kbd>esc</kbd> {onBack ? "back" : "close"}</span>
       </div>
     </>
