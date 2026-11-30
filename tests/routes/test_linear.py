@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from periscope import branch_spawn, channels, state_hub, store
+from periscope.config import CLAUDE_EXEC
 
 BODY = {
     "repo": "/repos/api",
@@ -461,3 +462,131 @@ def test_a_failed_fetch_leaves_the_reused_worktree_as_it_is(client, pr_checkout,
     assert r.json()["warning"].startswith("pr-812 may be behind PR #812: fetch failed (")
     assert "pull/812/head" in r.json()["warning"]
     assert pr_checkout.head() == old and r.json()["path"] == pr_checkout.wt
+
+
+# ---- POST /api/linear/resume: the issue's Claude session, opened again ----
+RESUME_BODY = {"session_id": SID, "ticket": "ENG-1", "title": "Fix it"}
+RESUMED = {
+    "ok": True,
+    "session": "resumes",
+    "index": 3,
+    "target": "resumes:3",
+    "mode": "resume",
+    "resumed_session_id": SID,
+}
+
+
+@pytest.fixture
+def transcript(mocker, tmp_path):
+    """The session's transcript. Its first event's cwd, the start folder, is tmp_path."""
+    path = tmp_path / f"{SID}.jsonl"
+    path.write_text(json.dumps({"type": "user", "cwd": str(tmp_path)}) + "\n")
+    return mocker.patch("periscope.turns.jsonl_for_session", return_value=path)
+
+
+@pytest.fixture
+def git(mocker):
+    """The start folder is a worktree of api on BODY's branch."""
+    return mocker.patch(
+        "periscope.git_pr.git_state_for",
+        return_value={"repo_key": "/repos/api", "repo_label": "api", "branch": BODY["branch"]},
+    )
+
+
+@pytest.fixture
+def stamp(mocker):
+    return mocker.patch("periscope.pids.stamp_new_window", return_value="r1")
+
+
+@pytest.fixture
+def resume(mocker, stamp):
+    """The dashboard's resume path; it never reaches tmux."""
+    from periscope.launch_policy import Launch
+
+    mocker.patch("periscope.usage.choose_launch", return_value=Launch("b", None, ""))
+    return mocker.patch("periscope.routes.sessions._window_new_resume", return_value=dict(RESUMED))
+
+
+def test_resume_opens_the_session_again_and_links_the_ticket(client, transcript, git, resume, stamp, email, tmp_path):
+    r = client.post("/api/linear/resume", json=RESUME_BODY)
+    assert r.status_code == 200
+    assert r.json() == {"mode": "resumed", "pid": "r1", "session_id": SID, "email": "you@example.com"}
+    args, kwargs = resume.call_args
+    assert args == ("resumes", f"{CLAUDE_EXEC} --resume {SID}", SID, "resume")
+    assert kwargs == {"account": "b"}
+    git.assert_called_once_with(str(tmp_path))
+    stamp.assert_called_once_with("resumes:3")
+    email.assert_called_once_with("b")
+    assert store.get_window("r1") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it"}
+
+
+def test_an_idle_closed_session_comes_back_with_its_pid(client, transcript, git, resume, stamp):
+    resume.return_value = {**RESUMED, "pid": "old1"}
+    assert client.post("/api/linear/resume", json=RESUME_BODY).json()["pid"] == "old1"
+    stamp.assert_not_called()
+    assert store.get_window("old1") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it"}
+
+
+def test_a_claude_on_the_start_branch_is_reported_not_resumed(client, windows, transcript, git, resume):
+    windows.return_value = [_win()]
+    r = client.post("/api/linear/resume", json=RESUME_BODY)
+    assert r.status_code == 200 and r.json() == {"mode": "existing", "pid": "p1"}
+    resume.assert_not_called()
+
+
+def test_a_session_id_that_is_not_a_uuid_is_422(client, transcript, resume):
+    # The id is typed into a pane as `claude --resume <id>`.
+    r = client.post("/api/linear/resume", json={**RESUME_BODY, "session_id": "x; rm -rf ~"})
+    assert r.status_code == 422
+    transcript.assert_not_called()
+    resume.assert_not_called()
+
+
+def test_a_resume_needs_a_ticket(client, transcript, resume):
+    assert client.post("/api/linear/resume", json={**RESUME_BODY, "ticket": ""}).status_code == 422
+    resume.assert_not_called()
+
+
+def test_a_session_with_no_transcript_is_404(client, transcript, resume):
+    transcript.return_value = None
+    r = client.post("/api/linear/resume", json=RESUME_BODY)
+    assert r.status_code == 404 and r.json()["detail"] == f"Claude has no transcript for session {SID}"
+    resume.assert_not_called()
+
+
+def test_a_refused_resume_keeps_its_detail_and_records_nothing(client, transcript, git, resume):
+    from fastapi import HTTPException
+
+    resume.side_effect = HTTPException(409, "already running outside tmux")
+    r = client.post("/api/linear/resume", json=RESUME_BODY)
+    assert r.status_code == 409 and r.json()["detail"] == "already running outside tmux"
+    assert branch_spawn._recent_spawn == {} and branch_spawn._in_flight == set()
+
+
+def test_a_resume_while_a_start_runs_on_the_branch_is_409(client, monkeypatch, transcript, git, resume):
+    monkeypatch.setattr(branch_spawn, "_in_flight", {KEY})
+    r = client.post("/api/linear/resume", json=RESUME_BODY)
+    assert r.status_code == 409 and "already starting" in r.json()["detail"]
+    resume.assert_not_called()
+
+
+def test_a_start_right_after_a_resume_is_refused(client, transcript, git, resume, worktree, spawn, place):
+    # The resumed Claude has not attached yet: a start would put a second Claude on the worktree.
+    assert client.post("/api/linear/resume", json=RESUME_BODY).json()["mode"] == "resumed"
+    r = client.post("/api/linear/start", json=BODY)
+    assert r.status_code == 409 and "attached" in r.json()["detail"]
+    spawn.assert_not_called()
+
+
+def test_a_start_folder_outside_git_skips_the_branch_check(client, windows, transcript, git, resume):
+    git.return_value = None
+    windows.return_value = [_win()]
+    assert client.post("/api/linear/resume", json=RESUME_BODY).json()["mode"] == "resumed"
+    assert branch_spawn._recent_spawn == {}
+
+
+def test_a_transcript_with_no_cwd_never_asks_git(client, transcript, git, resume):
+    # git -C "" would read periscope's own folder.
+    transcript.return_value.write_text(json.dumps({"type": "summary"}) + "\n")
+    assert client.post("/api/linear/resume", json=RESUME_BODY).json()["mode"] == "resumed"
+    git.assert_not_called()

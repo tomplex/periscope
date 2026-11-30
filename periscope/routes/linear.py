@@ -1,4 +1,5 @@
-"""POST /api/linear/start — another app on this Mac starts Claude on a Linear issue's branch, or on a pull request.
+"""POST /api/linear/start and POST /api/linear/resume — another app on this Mac starts Claude on a Linear issue's
+branch or on a pull request, or opens an issue's Claude session again.
 
 The route makes the worktree, spawns Claude with a prompt through branch_spawn (the spawn path of
 /api/reviews/prepare), and links the Linear issue to the new pane. With no `ticket`, the pane gets no Linear link.
@@ -8,17 +9,37 @@ the email of its Claude account, and with a `warning` when a worktree problem di
 the new pane and pins the label.
 A Claude already on the branch is only reported (mode "existing"): its prompt is never pasted into a session that
 may be busy, and it keeps its name.
+A resume takes a Claude session id and a ticket. It finds the folder where the session started, refuses with the
+start's guard and answers mode "existing" for a Claude on that folder's branch, else resumes the session through the
+dashboard's resume path (routes/sessions._window_new_resume) and links the ticket. A session whose folder has no
+branch skips the check.
 Selecting the pane is a separate request (POST /api/select), sent when the user asks for it.
 """
 
 import asyncio
 import os
+import uuid
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from periscope import branch_spawn, cleanup, projects, reviews, state_hub, store, worktree_spawn, worktrees
+from periscope import (
+    branch_spawn,
+    cleanup,
+    git_pr,
+    pids,
+    projects,
+    reviews,
+    state_hub,
+    store,
+    turns,
+    usage,
+    worktree_spawn,
+    worktrees,
+)
+from periscope.config import CLAUDE_EXEC
 from periscope.repo_locks import repo_lock
+from periscope.routes import sessions
 from periscope.tmux import _run
 
 router = APIRouter()
@@ -108,3 +129,49 @@ def _pr_worktree(repo: str, pr: int, branch: str) -> tuple[str, bool, dict, str 
                 problem = "it cannot fast-forward" if code else None
     warning = f"{branch} may be behind PR #{pr}: {problem}" if problem else None
     return path, True, {"linked_pr": pr}, warning
+
+
+class ResumeBody(BaseModel):
+    session_id: uuid.UUID  # typed into a pane as `claude --resume <id>`: never a free string
+    ticket: str = Field(min_length=1)  # an idle-closed pane gets its pid back, and no ticket would clear its link
+    title: str = ""
+
+
+@router.post("/api/linear/resume")
+async def linear_resume(body: ResumeBody):
+    sid = str(body.session_id)
+    transcript = turns.jsonl_for_session(sid)
+    if transcript is None:
+        raise HTTPException(404, f"Claude has no transcript for session {sid}")
+    cwd = sessions._start_cwd(transcript)
+    # `git -C ""` reads periscope's own folder: a transcript with no cwd has no branch.
+    git = await asyncio.to_thread(git_pr.git_state_for, cwd) if os.path.isdir(cwd) else None
+    if not (git and git.get("branch")):
+        return await _resume(body, sid, None)
+    key = (git["repo_label"], git["branch"])
+    with branch_spawn.one_at_a_time(key):
+        on_repo = [w for w in await state_hub.current_windows() if w.get("repo_key") == git["repo_key"]]
+        claude = reviews.claude_on_branch(on_repo, {git["branch"]})
+        branch_spawn.refuse_or_clear_recent_spawn(key, claude)
+        if claude:
+            return {"mode": "existing", "pid": claude["pid"]}
+        return await _resume(body, sid, key)
+
+
+async def _resume(body: ResumeBody, sid: str, key: tuple[str, str] | None) -> dict:
+    pid, account = await asyncio.to_thread(_resume_pane, sid)
+    if key:
+        branch_spawn.note_spawn(key)
+    store.set_window_fields(pid, linked_linear=body.ticket, linked_linear_title=body.title or None)
+    email = await asyncio.to_thread(store.account_email, account)
+    return {"mode": "resumed", "pid": pid, "session_id": sid, "email": email}
+
+
+def _resume_pane(sid: str) -> tuple[str, str]:
+    """Resume `sid` in a new window of `resumes`, as the dashboard's resume does: the window's pid and its account."""
+    account = usage.choose_launch().account
+    result = sessions._window_new_resume(
+        sessions.RESUME_SESSION, f"{CLAUDE_EXEC} --resume {sid}", sid, "resume", account=account
+    )
+    # An idle-closed pane comes back with its own pid, stamped in the spawn; any other window gets one now.
+    return result.get("pid") or pids.stamp_new_window(result["target"]), account
