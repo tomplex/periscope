@@ -46,6 +46,11 @@ def refuse_or_clear_recent_spawn(key: tuple[str, str], claude: dict | None) -> N
         _recent_spawn.pop(key, None)
 
 
+def note_spawn(key: tuple[str, str]) -> None:
+    """A Claude was just spawned or resumed on `key`: refuse another spawn there for RECENT_SPAWN_S."""
+    _recent_spawn[key] = time.monotonic()
+
+
 async def spawn(key: tuple[str, str], worktree: str, prompt: str, name: str | None = None) -> channels.Spawned:
     """Spawn Claude in `worktree` with `prompt`, in the repo's default track, and place it in the rail.
     A `name` names the window and pins it against the narrator."""
@@ -60,7 +65,7 @@ async def spawn(key: tuple[str, str], worktree: str, prompt: str, name: str | No
         )
     except channels.SpawnFailed as e:
         raise HTTPException(502, f"spawn failed: {e}") from e
-    _recent_spawn[key] = time.monotonic()
+    note_spawn(key)
     try:
         await asyncio.to_thread(open_ops.place_session_in_rail, session, project, spawned["pid"])
     except Exception:
