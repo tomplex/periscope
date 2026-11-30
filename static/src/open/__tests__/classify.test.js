@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classify, parsePathRef, parsePrRef } from "../classify.js";
+import { classify, completePath, parsePathRef, parsePrRef } from "../classify.js";
 
 describe("parsePrRef", () => {
   it("parses a github PR url", () => {
@@ -141,5 +141,33 @@ describe("reviews queue card", () => {
   });
   it("does not offer the reviews queue for unrelated queries", () => {
     expect(classify("zzz", { repos: [], worktrees: [] }).some((c) => c.kind === "reviews")).toBe(false);
+  });
+});
+
+describe("completePath", () => {
+  it("steps into the only match", () => {
+    expect(completePath("~/dev/peri", ["~/dev/periscope"])).toBe("~/dev/periscope/");
+  });
+  it("extends to the prefix all matches share", () => {
+    expect(completePath("~/dev/p", ["~/dev/peri-a", "~/dev/peri-b"])).toBe("~/dev/peri-");
+  });
+  it("adds nothing when the matches share no more than the query", () => {
+    expect(completePath("~/dev/peri-", ["~/dev/peri-a", "~/dev/peri-b"])).toBeNull();
+    expect(completePath("~/dev/x", [])).toBeNull();
+  });
+});
+
+describe("classify directories", () => {
+  const catalog = { repos: [], worktrees: [] };
+  it("lists the completions under the typed path card", () => {
+    const cards = classify("~/dev/peri", catalog, ["~/dev/peri", "~/dev/periscope"]);
+    expect(cards.map((c) => c.label)).toEqual(["open path: ~/dev/peri", "~/dev/periscope", "⚡ run: ~/dev/peri"]);
+    expect(cards[1]).toMatchObject({ kind: "open", group: "Directories", descriptor: { path: "~/dev/periscope" } });
+  });
+  it("skips a directory the catalog already shows", () => {
+    const cat = { repos: [], worktrees: [{ repo: "/d/r", path: "/d/r", branch: "main" }] };
+    const labels = classify("/d/", cat, ["/d/r", "/d/rx"]).map((c) => c.label);
+    expect(labels.filter((l) => l === "/d/r")).toEqual([]);
+    expect(labels).toContain("/d/rx");
   });
 });

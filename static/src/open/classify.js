@@ -37,7 +37,19 @@ function rank(label, q) {
   return l === n ? 0 : l.startsWith(n) ? 1 : 2;
 }
 
-export function classify(query, catalog) {
+// Tab on a typed path: the one completion plus "/" (step into it), else the
+// longest prefix all completions share. Null when Tab would add nothing.
+export function completePath(query, dirs) {
+  if (!dirs?.length) return null;
+  if (dirs.length === 1) return `${dirs[0]}/`;
+  let common = dirs[0];
+  for (const d of dirs) while (!d.startsWith(common)) common = common.slice(0, -1);
+  return common.length > query.trim().length ? common : null;
+}
+
+// `dirs` is GET /api/fs/dirs for the typed path: shown as open cards so Tab's
+// candidates are visible.
+export function classify(query, catalog, dirs = []) {
   const q = (query || "").trim();
   const cards = [];
   if (!q) return cards;
@@ -88,6 +100,10 @@ export function classify(query, catalog) {
     const repoLabel = catalog.repos.find(r => r.repo === w.repo)?.label || w.repo;
     cards.push({ kind: "open", group: "Open worktree", label: `${repoLabel} · ${w.branch || "detached"}`,
                  sub: w.path, descriptor: { path: w.path } });
+  }
+  for (const d of dirs.slice(0, 12)) {
+    if (d === typed || shown.has(d)) continue;
+    cards.push({ kind: "open", group: "Directories", label: d, descriptor: { path: d } });
   }
   const pr = parsePrRef(q);
   if (pr) {
