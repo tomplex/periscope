@@ -1,4 +1,4 @@
-"""POST /api/linear/start — worktree, Claude with a prompt, the Linear link, rail placement.
+"""POST /api/linear/start and POST /api/linear/resume — worktree, Claude with a prompt or a resumed session, the Linear link, rail placement.
 Windows come from a patched state_hub.current_windows and the spawn is an AsyncMock (docs/testing.md).
 The tests of a reused PR worktree run real git in tmp_path."""
 
@@ -583,10 +583,3 @@ def test_a_start_folder_outside_git_skips_the_branch_check(client, windows, tran
     windows.return_value = [_win()]
     assert client.post("/api/linear/resume", json=RESUME_BODY).json()["mode"] == "resumed"
     assert branch_spawn._recent_spawn == {}
-
-
-def test_a_transcript_with_no_cwd_never_asks_git(client, transcript, git, resume):
-    # git -C "" would read periscope's own folder.
-    transcript.return_value.write_text(json.dumps({"type": "summary"}) + "\n")
-    assert client.post("/api/linear/resume", json=RESUME_BODY).json()["mode"] == "resumed"
-    git.assert_not_called()

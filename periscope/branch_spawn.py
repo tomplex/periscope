@@ -47,7 +47,8 @@ def refuse_or_clear_recent_spawn(key: tuple[str, str], claude: dict | None) -> N
 
 
 def note_spawn(key: tuple[str, str]) -> None:
-    """A Claude was just spawned or resumed on `key`: refuse another spawn there for RECENT_SPAWN_S."""
+    """A Claude was just spawned or resumed on `key`; refuse_or_clear_recent_spawn then refuses another spawn there
+    for RECENT_SPAWN_S."""
     _recent_spawn[key] = time.monotonic()
 
 

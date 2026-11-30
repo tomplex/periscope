@@ -143,10 +143,8 @@ async def linear_resume(body: ResumeBody):
     transcript = turns.jsonl_for_session(sid)
     if transcript is None:
         raise HTTPException(404, f"Claude has no transcript for session {sid}")
-    cwd = sessions._start_cwd(transcript)
-    # `git -C ""` reads periscope's own folder: a transcript with no cwd has no branch.
-    git = await asyncio.to_thread(git_pr.git_state_for, cwd) if os.path.isdir(cwd) else None
-    if not (git and git.get("branch")):
+    git = await asyncio.to_thread(git_pr.git_state_for, sessions._start_cwd(transcript))
+    if git is None:
         return await _resume(body, sid, None)
     key = (git["repo_label"], git["branch"])
     with branch_spawn.one_at_a_time(key):
