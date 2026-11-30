@@ -337,3 +337,23 @@ def test_fs_write_unknown_pane(monkeypatch):
         },
     )
     assert r.status_code == 404
+
+
+def test_fs_dirs_completes_a_typed_prefix(tmp_path, monkeypatch):
+    for d in ("peri", "periscope", ".peri-hidden", "other"):
+        (tmp_path / d).mkdir()
+    (tmp_path / "peri-file").write_text("")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    client = TestClient(app)
+
+    def dirs(prefix):
+        r = client.get("/api/fs/dirs", params={"prefix": prefix})
+        assert r.status_code == 200, r.text
+        return r.json()["dirs"]
+
+    # Directories only, sorted, in the typed form (~ kept); dot-dirs only on request.
+    assert dirs("~/per") == ["~/peri", "~/periscope"]
+    assert dirs("~/.per") == ["~/.peri-hidden"]
+    assert dirs(f"{tmp_path}/o") == [f"{tmp_path}/other"]
+    assert dirs("~") == ["~"]
+    assert dirs("~/missing/x") == []
