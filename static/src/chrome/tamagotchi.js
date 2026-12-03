@@ -363,10 +363,11 @@ const FIRST_DAY_HEADLINES = {
 };
 
 // [month, day] windows, inclusive; one whose end sorts before its start wraps
-// across December 31. Same windows and headlines as the standup bot.
+// across December 31. Same windows and headlines as the standup bot, except
+// year-end, which starts on December 1 here.
 export const OCCASIONS = [
   { id: "halloween", start: [10, 24], end: [10, 31], headline: "🎃 Halloween week — the veil is at its thinnest" },
-  { id: "yearend", start: [12, 18], end: [12, 26], headline: "🌟 The year-end wind-down — code freeze, hearts warm" },
+  { id: "yearend", start: [12, 1], end: [12, 26], headline: "🌟 The year-end wind-down — code freeze, hearts warm" },
   { id: "newyear", start: [12, 31], end: [1, 2], headline: "🎆 The year turns — the ledger resets" },
 ];
 

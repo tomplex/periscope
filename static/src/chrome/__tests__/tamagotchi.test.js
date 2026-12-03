@@ -702,9 +702,9 @@ describe("seasonAt", () => {
 
 describe("occasionAt", () => {
   const on = (m, day) => occasionAt(new Date(2026, m - 1, day, 12))?.id ?? null;
-  it("matches the standup bot's windows, inclusive", () => {
+  it("matches the standup bot's windows, inclusive, with year-end from December 1", () => {
     expect([on(10, 23), on(10, 24), on(10, 31), on(11, 1)]).toEqual([null, "halloween", "halloween", null]);
-    expect([on(12, 17), on(12, 18), on(12, 26), on(12, 27)]).toEqual([null, "yearend", "yearend", null]);
+    expect([on(11, 30), on(12, 1), on(12, 26), on(12, 27)]).toEqual([null, "yearend", "yearend", null]);
   });
   it("wraps the new year across December 31", () => {
     expect([on(12, 30), on(12, 31), on(1, 1), on(1, 2), on(1, 3)]).toEqual([null, "newyear", "newyear", "newyear", null]);
