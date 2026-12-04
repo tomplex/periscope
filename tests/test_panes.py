@@ -2144,6 +2144,19 @@ _AGY_FIXTURES = Path(__file__).parent / "fixtures" / "antigravity" / "1.5.24"
         ("working", "working"),
         # A `└ Tip:` line between the spinner row and the composer.
         ("working_tip", "working"),
+        # A four-row task list between the progress row and the composer.
+        ("working_tasks", "working"),
+        # A queued message under the task list, and the hint it brings ("Press
+        # up to edit queued messages", indented). This screen once read idle:
+        # the indent parsed as no hint, and the progress row was out of reach.
+        # Transcribed from a screenshot of the live pane, not captured bytes.
+        ("working_queued", "working"),
+        # A background task's panel, under a rule of its own, between the
+        # composer and the footer.
+        ("working_panel", "working"),
+        # That panel with no progress row (derived from working_panel; not
+        # seen live).
+        ("idle_panel", "idle"),
         ("idle", "idle"),
         # Typing blanks the hint; the composer is still waiting on the user.
         ("composing", "idle"),
@@ -2162,9 +2175,22 @@ def test_antigravity_state_is_unknown_for_a_hint_it_has_not_seen():
     assert antigravity_state(content) == "unknown"
 
 
-def test_antigravity_state_is_unknown_for_a_spinner_without_the_cancel_hint():
+def test_antigravity_state_is_unknown_for_a_progress_row_under_the_idle_hint():
+    # Never seen together; they contradict each other, so neither is believed.
     content = (_AGY_FIXTURES / "working.txt").read_text().replace("esc to cancel", "? for shortcuts")
     assert antigravity_state(content) == "unknown"
+
+
+def test_antigravity_state_is_never_idle_under_a_hint_it_has_not_seen():
+    # An indented hint is still a hint: with no progress row it is unknown.
+    content = (_AGY_FIXTURES / "idle.txt").read_text().replace("? for shortcuts", "  Press up to edit queued messages")
+    assert antigravity_state(content) == "unknown"
+
+
+def test_antigravity_state_does_not_take_a_transcript_separator_for_the_composer():
+    # The 60-column rule over a sent message has a `>` row under it too.
+    content = (_AGY_FIXTURES / "working_tasks.txt").read_text().rsplit("\x1b[94m>\x1b[39m\n", 1)[0]
+    assert antigravity_state(content + "esc to cancel   auto · Gemini 4 Neon · high\n") == "unknown"
 
 
 def test_antigravity_state_ignores_a_spinner_far_above_the_composer():

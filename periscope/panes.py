@@ -1050,45 +1050,71 @@ def _detect_api_error(lines: list[str]) -> bool:
     return False
 
 
-# Antigravity's footer row: a hint, then a right-aligned `mode · model · effort`.
-_AGY_FOOTER_RE = re.compile(r"^(\S.*?)?\s{2,}\S")
+# The gaps in Antigravity's footer row: a hint, a gap, then a right-aligned
+# `mode · model · effort`. An indented hint has a gap before it too.
+_AGY_GAP_RE = re.compile(r"\s{2,}")
 # A braille spinner frame, two spaces, then the step text: the progress row
-# above the composer (`⣽  Running command... 1s`).
+# above the composer (`⣽  Running command... 1s`, `⡿  2/4 steps · …`).
 _AGY_SPINNER_RE = re.compile(r"^[⠁-⣿]\s{2}\S")
-# The progress row sits this close above the composer's top rule: a `└ Tip:`
-# line can come between them.
-_AGY_SPINNER_REACH = 3
+# What agy stacks between the progress row and the composer: the task list
+# (indented), a `└ Tip:` line, a queued message (`▸ …`).
+_AGY_STATUS_ROW_RE = re.compile(r"^[\s└▸▶]")
+
+
+def _agy_composer_top(rows: list[str]) -> int | None:
+    """Index of the rule above Antigravity's composer, or None. rows[-1] is
+    the footer. Between it and the composer sit the composer's bottom rule
+    and, while a background task runs, that task's panel under a rule of its
+    own. The composer's rules span the pane; the 60-column separators in the
+    transcript above are no part of it."""
+    lower = len(rows) - 2
+    if lower < 2 or not DIALOG_RULE_RE.match(rows[lower]):
+        return None
+    width = len(rows[lower].strip())
+    for _ in range(2):
+        upper = next((i for i in range(lower - 1, -1, -1) if DIALOG_RULE_RE.match(rows[i])), None)
+        if upper is None or len(rows[upper].strip()) != width:
+            return None
+        if rows[upper + 1].startswith(">"):
+            return upper
+        lower = upper
+    return None
 
 
 def antigravity_state(content: str) -> str:
     """working / idle / unknown for a pane the process table says is
     Antigravity, read from the chrome around its composer (agy 1.5.24):
 
-      working  a spinner row above the composer and the hint "esc to cancel"
-      idle     no spinner, and the hint "? for shortcuts" or blank (typing)
+      working  a progress row (spinner) above the composer
+      idle     no progress row, and the footer hint "? for shortcuts" or
+               none (typing)
 
     The screen is the source because Antigravity's own conversation index
-    trails it by ~30 s in both directions. The hint alone is no turn: with no
-    spinner it showed for 2 s over an idle composer, and read as working that
-    is a false done. Every other screen is "unknown", never a guess:
-    window_view records no transition for it, so chrome Antigravity redraws
-    costs the state, not a false done."""
+    trails it by ~30 s in both directions. The hint cannot say working: "esc
+    to cancel" showed for 2 s over an idle composer with no progress row
+    (read as working, a false done), and a turn with a queued message shows
+    "Press up to edit queued messages" instead. Every other screen is
+    "unknown", never a guess: window_view records no transition for it, so
+    chrome Antigravity redraws costs the state, not a false done."""
     rows = _strip_escapes(content).splitlines()
     while rows and not rows[-1].strip():
         rows.pop()
-    if len(rows) < 3 or not DIALOG_RULE_RE.match(rows[-2]):
+    top = _agy_composer_top(rows)
+    if top is None:
         return "unknown"
-    footer = _AGY_FOOTER_RE.match(rows[-1])
-    top = next((i for i in range(len(rows) - 3, -1, -1) if DIALOG_RULE_RE.match(rows[i])), None)
-    if not footer or top is None:
+    parts = _AGY_GAP_RE.split(rows[-1].strip())
+    if " · " not in parts[-1]:
         return "unknown"
-    hint = footer.group(1) or ""
-    spinning = any(_AGY_SPINNER_RE.match(row) for row in rows[max(top - _AGY_SPINNER_REACH, 0) : top])
-    if spinning and hint == "esc to cancel":
-        return "working"
-    if not spinning and hint in ("? for shortcuts", ""):
-        return "idle"
-    return "unknown"
+    hint = parts[0] if len(parts) > 1 else ""
+    spinning = False
+    for row in reversed(rows[:top]):
+        if _AGY_SPINNER_RE.match(row):
+            spinning = True
+        if spinning or not _AGY_STATUS_ROW_RE.match(row):
+            break
+    if spinning:
+        return "unknown" if hint == "? for shortcuts" else "working"
+    return "idle" if hint in ("? for shortcuts", "") else "unknown"
 
 
 def _resolve_state(

@@ -1,0 +1,16 @@
+[90m────────────────────────────────────────────────────────────[39m
+[1m[34m> implement 1 in a worktree and open a PR for it[0m
+
+[33m●[39m [1m[33mEditing[0m 1 file [37m(notes.md)[39m [37m(ctrl+o to expand)[39m
+⡿  [90m2/4 steps · [94mRu[90mnning command...[39m
+[37m  ⎿  [32m✓[39m [90mCreate the branch[39m
+     [32m✓[39m [90mMake the change[39m
+     [33m●[39m [33mCommit and push[39m
+     [90m○[39m Watch the checks
+[90m▸ push and watch the checks instead (alt+m to send immediately)[39m
+[90m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[94m>[39m
+[90m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Press up to edit queued messages                                                                                  [33mauto[2m[39m · Gemini 4 Neon · high
+
+
