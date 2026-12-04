@@ -353,6 +353,16 @@ def test_antigravity_unknown_screen_moves_no_baseline(mocker, clean_state):
     assert view["completed_at"] == 1010
 
 
+def test_antigravity_overlay_over_an_idle_composer_is_not_a_turn(mocker, clean_state):
+    # The sequence the live pane showed: idle, "esc to cancel" with no spinner
+    # for 2 s, idle again. Nothing ran, so nothing completed.
+    _antigravity_view(mocker, "idle", now_ts=1000, activity=1)
+    _antigravity_view(mocker, "overlay", now_ts=1002, activity=2)
+    view = _antigravity_view(mocker, "idle", now_ts=1004, activity=3)
+    assert view["state"] == "idle"
+    assert view["completed_at"] == 0
+
+
 def test_antigravity_quiet_pane_keeps_its_state_without_a_capture(mocker, clean_state):
     from periscope import window_view
 

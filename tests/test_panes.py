@@ -2111,7 +2111,7 @@ def test_a_question_asked_in_prose_above_the_composer_is_fine():
     assert composer_ready(_over_composer(rows, "\x1b[39m❯\xa0"))
 
 
-# ---------- Antigravity footer ----------
+# ---------- Antigravity composer chrome ----------
 
 _AGY_FIXTURES = Path(__file__).parent / "fixtures" / "antigravity" / "1.5.24"
 
@@ -2120,14 +2120,18 @@ _AGY_FIXTURES = Path(__file__).parent / "fixtures" / "antigravity" / "1.5.24"
     ("screen", "state"),
     [
         ("working", "working"),
+        # A `└ Tip:` line between the spinner row and the composer.
+        ("working_tip", "working"),
         ("idle", "idle"),
         # Typing blanks the hint; the composer is still waiting on the user.
         ("composing", "idle"),
+        # "esc to cancel" with no spinner: an overlay over an idle composer.
+        ("overlay", "unknown"),
         # No composer under a rule: the login menu says nothing about a turn.
         ("login", "unknown"),
     ],
 )
-def test_antigravity_state_reads_the_footer_hint(screen, state):
+def test_antigravity_state_reads_the_composer_chrome(screen, state):
     assert antigravity_state((_AGY_FIXTURES / f"{screen}.txt").read_text()) == state
 
 
@@ -2136,6 +2140,12 @@ def test_antigravity_state_is_unknown_for_a_hint_it_has_not_seen():
     assert antigravity_state(content) == "unknown"
 
 
-def test_antigravity_state_ignores_the_phrase_above_the_footer():
-    content = (_AGY_FIXTURES / "idle.txt").read_text().replace("Edited", "esc to cancel   Edited")
+def test_antigravity_state_is_unknown_for_a_spinner_without_the_cancel_hint():
+    content = (_AGY_FIXTURES / "working.txt").read_text().replace("esc to cancel", "? for shortcuts")
+    assert antigravity_state(content) == "unknown"
+
+
+def test_antigravity_state_ignores_a_spinner_far_above_the_composer():
+    # A braille glyph in the conversation is output, not the progress row.
+    content = "⣯  spinner art in a reply\none\ntwo\nthree\n" + (_AGY_FIXTURES / "idle.txt").read_text()
     assert antigravity_state(content) == "idle"
