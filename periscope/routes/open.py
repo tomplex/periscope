@@ -1,11 +1,10 @@
 """POST /api/open + GET /api/open/catalog — thin shim over open_ops."""
 
-from typing import Literal
-
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from periscope import open_ops
+from periscope.config import Agent
 
 router = APIRouter()
 
@@ -15,7 +14,7 @@ class OpenBody(BaseModel):
     repo: str | None = None
     branch: str | None = None
     pr: int | None = None
-    agent: Literal["claude", "codex"] = "claude"
+    agent: Agent = "claude"
 
 
 def _to_descriptor(b: OpenBody) -> open_ops.Descriptor:

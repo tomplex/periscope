@@ -149,9 +149,9 @@ describe("filterBranches", () => {
 // Agent and command were separate sections; picking Codex REPLACED the command
 // list rather than filtering it, so custom commands disappeared entirely.
 describe("launchTargets", () => {
-  it("offers both agents ahead of custom commands, Claude first", () => {
+  it("offers every agent ahead of custom commands, Claude first", () => {
     const out = launchTargets([{ label: "shell", exec: "" }]);
-    expect(out.map((t) => t.label)).toEqual(["Claude", "Codex", "shell"]);
+    expect(out.map((t) => t.label)).toEqual(["Claude", "Codex", "Antigravity", "shell"]);
   });
 
   it("keeps custom commands when Codex is available", () => {
@@ -159,18 +159,19 @@ describe("launchTargets", () => {
     expect(out.find((t) => t.label === "vim")).toMatchObject({ mode: "shell", exec: "vim" });
   });
 
-  it("routes both agents through mode=agent so the server builds the argv", () => {
+  it("routes every agent through mode=agent so the server builds the argv", () => {
     const out = launchTargets([]);
     expect(out[0]).toMatchObject({ mode: "agent", agent: "claude" });
     expect(out[1]).toMatchObject({ mode: "agent", agent: "codex" });
+    expect(out[2]).toMatchObject({ mode: "agent", agent: "antigravity", label: "Antigravity" });
   });
 
   it("drops a custom command that collides with a built-in agent", () => {
     const out = launchTargets([{ label: "claude", exec: "claude" }, { label: "Codex", exec: "codex" }]);
-    expect(out.map((t) => t.label)).toEqual(["Claude", "Codex"]);
+    expect(out.map((t) => t.label)).toEqual(["Claude", "Codex", "Antigravity"]);
   });
 
   it("works with no commands configured", () => {
-    expect(launchTargets(null).map((t) => t.label)).toEqual(["Claude", "Codex"]);
+    expect(launchTargets(null).map((t) => t.label)).toEqual(["Claude", "Codex", "Antigravity"]);
   });
 });

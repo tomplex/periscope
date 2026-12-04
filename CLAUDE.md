@@ -168,6 +168,14 @@ without that status line looks like a shell** — fix `_composer_rows` /
 `_detect_composer` first when triaging that, and add a case to
 `tests/test_panes.py`.
 
+A pane is Codex or Antigravity when its process tree holds `codex` or `agy`
+(`agent_processes.agent_process_for_pane`). **An Antigravity pane stuck on
+`unknown` means agy redrew its composer chrome**: `panes.antigravity_state`
+reads only the screens under `tests/fixtures/antigravity/<agy version>/`.
+Capture the new screen there (`tmux capture-pane -p -e`) and add its case to
+`tests/test_panes.py`. The screen stays the source: agy's own conversation
+index trails it by ~30 s.
+
 ## Conventions
 
 - Comments explain *why*, not what — terse, pointing at the failure that

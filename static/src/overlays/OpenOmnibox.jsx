@@ -13,7 +13,7 @@ import { setLastSelected, setUI } from "../prefs.js";
 import { selectReviewsQueue } from "../split/alertFeed.js";
 import { railSelection } from "../store.js";
 import { track } from "../track.js";
-import { apiCall, relTime } from "../util.js";
+import { AGENT_META, apiCall, relTime } from "../util.js";
 
 const open = signal(false);
 function openOmnibox() { open.value = true; track("overlay.open", { which: "open" }); }
@@ -232,13 +232,13 @@ export function OpenOmnibox() {
       <div class="open-omnibox-card">
         {!jobsView && (
           <div class="launcher-branches">
-            {["claude", "codex"].map((name) => (
+            {Object.entries(AGENT_META).map(([name, meta]) => (
               <button
                 key={name}
                 class={`launcher-branch${agent === name ? " is-active" : ""}`}
                 onClick={() => setAgent(name)}
               >
-                {name === "claude" ? "Claude" : "Codex"}
+                {meta.label}
               </button>
             ))}
           </div>

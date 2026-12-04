@@ -27,7 +27,6 @@ import re
 import shlex
 import time
 from pathlib import Path
-from typing import Literal
 
 from fastapi import HTTPException
 
@@ -280,7 +279,7 @@ def spawn_worktree(
 def _layout_two_window(
     tmux_session: str,
     pinned_dir: str,
-    agent: Literal["claude", "codex"] = "claude",
+    agent: config.Agent = "claude",
     account: str | None = None,
     model: str | None = None,
     effort: str | None = None,

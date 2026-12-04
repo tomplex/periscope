@@ -176,7 +176,7 @@ def test_a_failed_first_ps_is_no_opinion(mocker):
 
 def test_codex_launched_by_absolute_path(mocker):
     mocker.patch.object(ap, "process_snapshot", return_value=ap.parse_ps_snapshot(PS))
-    assert ap.codex_process_for_pane("%1", 100) is True
+    assert ap.agent_process_for_pane("%1", 100) == "codex"
 
 
 def test_wrapped_codex_descendant(mocker):
@@ -184,24 +184,24 @@ def test_wrapped_codex_descendant(mocker):
         PS.replace("  101   100", "  101   103") + "  103   100 Wed Jul 29 10:00:01 2026     S    /bin/wrapper\n"
     )
     mocker.patch.object(ap, "process_snapshot", return_value=snapshot)
-    assert ap.codex_process_for_pane("%1", "100") is True
+    assert ap.agent_process_for_pane("%1", "100") == "codex"
 
 
 def test_argv_mention_does_not_identify_codex(mocker):
     snapshot = ap.parse_ps_snapshot("\n".join(line for line in PS.splitlines() if "local/bin/codex" not in line))
     mocker.patch.object(ap, "process_snapshot", return_value=snapshot)
-    assert ap.codex_process_for_pane("%1", 100) is False
+    assert ap.agent_process_for_pane("%1", 100) is False
 
 
 def test_snapshot_failure_is_no_opinion(mocker):
     mocker.patch.object(ap, "process_snapshot", return_value=None)
-    assert ap.codex_process_for_pane("%1", 100) is None
+    assert ap.agent_process_for_pane("%1", 100) is None
 
 
 def test_zombie_codex_is_not_live(mocker):
     snapshot = ap.parse_ps_snapshot(PS.replace("S+   /usr/local/bin/codex", "Z    /usr/local/bin/codex"))
     mocker.patch.object(ap, "process_snapshot", return_value=snapshot)
-    assert ap.codex_process_for_pane("%1", 100) is False
+    assert ap.agent_process_for_pane("%1", 100) is False
 
 
 def test_pid_reuse_invalidates_cached_agent(mocker):
@@ -213,8 +213,8 @@ def test_pid_reuse_invalidates_cached_agent(mocker):
     )
     snapshots = iter((first, second))
     mocker.patch.object(ap, "process_snapshot", side_effect=lambda: next(snapshots))
-    assert ap.codex_process_for_pane("%1", 100) is True
-    assert ap.codex_process_for_pane("%1", 100) is False
+    assert ap.agent_process_for_pane("%1", 100) == "codex"
+    assert ap.agent_process_for_pane("%1", 100) is False
 
 
 def test_agent_pid_start_mismatch_invalidates_cached_agent(mocker):
@@ -226,5 +226,42 @@ def test_agent_pid_start_mismatch_invalidates_cached_agent(mocker):
     )
     snapshots = iter((first, second))
     mocker.patch.object(ap, "process_snapshot", side_effect=lambda: next(snapshots))
-    assert ap.codex_process_for_pane("%1", 100) is True
-    assert ap.codex_process_for_pane("%1", 100) is False
+    assert ap.agent_process_for_pane("%1", 100) == "codex"
+    assert ap.agent_process_for_pane("%1", 100) is False
+
+
+AGY_PS = """\
+  200     1 Fri Dec  4 12:27:00 2026     Ss   -zsh
+  201   200 Fri Dec  4 12:27:42 2026     S+   agy
+  202   201 Fri Dec  4 12:28:00 2026     S    /bin/zsh -c agy mcp --help
+"""
+
+
+def test_antigravity_is_identified_by_its_executable(mocker):
+    # As `ps` printed the live pane on agy 1.5.24: argv is the bare name.
+    mocker.patch.object(ap, "process_snapshot", return_value=ap.parse_ps_snapshot(AGY_PS))
+    assert ap.agent_process_for_pane("%32", 200) == "antigravity"
+
+
+def test_argv_mention_does_not_identify_antigravity(mocker):
+    snapshot = ap.parse_ps_snapshot(AGY_PS.replace("S+   agy", "S+   /bin/zsh -c agy mcp --help"))
+    mocker.patch.object(ap, "process_snapshot", return_value=snapshot)
+    assert ap.agent_process_for_pane("%32", 200) is False
+
+
+def test_the_nearest_agent_names_the_pane(mocker):
+    # A Codex pane whose agent shells out to agy is still a Codex pane.
+    snapshot = ap.parse_ps_snapshot(
+        PS + "  104   101 Wed Jul 29 10:00:05 2026     S    /Users/tom/.local/bin/agy -p hi\n"
+    )
+    mocker.patch.object(ap, "process_snapshot", return_value=snapshot)
+    assert ap.agent_process_for_pane("%1", 100) == "codex"
+
+
+def test_cached_agent_that_became_another_kind_is_reread(mocker):
+    first = ap.parse_ps_snapshot(PS)
+    second = ap.parse_ps_snapshot(PS.replace("/usr/local/bin/codex --model o4-mini", "agy"))
+    snapshots = iter((first, second))
+    mocker.patch.object(ap, "process_snapshot", side_effect=lambda: next(snapshots))
+    assert ap.agent_process_for_pane("%1", 100) == "codex"
+    assert ap.agent_process_for_pane("%1", 100) == "antigravity"

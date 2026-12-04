@@ -8,9 +8,11 @@
 import { showToast } from "./overlays/Toast.jsx";
 import { track } from "./track.js";
 
+// Every agent kind, in launcher order: the keys are the server's `agent` values.
 export const AGENT_META = {
   claude: { label: "Claude", glyph: "✻", className: "icon-claude" },
   codex: { label: "Codex", glyph: "⬡", className: "icon-codex" },
+  antigravity: { label: "Antigravity", glyph: "△", className: "icon-antigravity" },
 };
 
 // "1 commit", "3 commits".

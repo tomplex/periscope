@@ -2674,6 +2674,7 @@ body.col-resizing iframe { pointer-events: none; }
 .icon-shell { color: var(--s-shell); font-family: var(--mono); }  /* $ — shells */
 .icon-claude { color: oklch(0.74 0.12 38); font-size: 13px; }     /* ✻ — Claude brand-orange */
 .icon-codex { color: oklch(0.78 0.10 220); font-size: 13px; }    /* ⬡ — Codex */
+.icon-antigravity { color: oklch(0.74 0.13 290); font-size: 13px; } /* △ — Antigravity */
 .icon-worktree { color: var(--worktree); }                         /* ⎇ — branch glyph */
 
 .rail-row { position: relative; }

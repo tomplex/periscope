@@ -14,6 +14,7 @@ describe("sendsAccount", () => {
   });
   it("never binds it for codex, which has no Claude subscription", () => {
     expect(sendsAccount({ mode: "agent", agent: "codex" })).toBe(false);
+    expect(sendsAccount({ mode: "agent", agent: "antigravity" })).toBe(false);
   });
   it("is defensive about a missing target", () => {
     expect(sendsAccount(null)).toBe(false);

@@ -8,7 +8,6 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 from periscope import config, projects, store, tracks, usage, worktrees
 from periscope.gitutil import (
@@ -49,7 +48,7 @@ class OpenResult:
     repo: str
     agent_pid: str
     agent_pane_id: str
-    agent: Literal["claude", "codex"]
+    agent: config.Agent
     ui: dict
 
     @property
@@ -228,7 +227,7 @@ def resolve_worktree_session(path: str) -> tuple[str, projects.Project] | None:
 def ensure_session(
     project: projects.Project,
     pinned_dir: str,
-    agent: Literal["claude", "codex"] = "claude",
+    agent: config.Agent = "claude",
     account: str | None = None,
 ) -> tuple[str, str, tuple[str, ...]]:
     """Idempotent create-or-focus into the single shared MANAGED_SESSION.
@@ -295,7 +294,7 @@ def discover_repos() -> set[str]:
 
 def _open_path(
     path: str,
-    agent: Literal["claude", "codex"] = "claude",
+    agent: config.Agent = "claude",
 ) -> OpenResult:
     """Resolve a directory to a live, rail-placed tmux session.
 
@@ -364,7 +363,7 @@ def _open_path(
 
 def open_target(
     descriptor: Descriptor,
-    agent: Literal["claude", "codex"] = "claude",
+    agent: config.Agent = "claude",
 ) -> OpenResult:
     """Resolve a descriptor to a live, rail-placed tmux session.
 
