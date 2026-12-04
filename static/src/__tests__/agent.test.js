@@ -28,6 +28,11 @@ describe("agent presentation", () => {
     expect(AGENT_META.codex.className).toBe("icon-codex");
   });
 
+  it("defines presentation metadata for Antigravity", () => {
+    expect(AGENT_META.antigravity).toEqual({ label: "Antigravity", glyph: "△", className: "icon-antigravity" });
+    expect(passesFilter({ agent: "antigravity" }, "agents")).toBe(true);
+  });
+
   it("keeps Codex in terminal mode without Claude-only header controls", () => {
     const w = {
       agent: "codex", pid: "codex-1", target: "dev:1", state: "idle",

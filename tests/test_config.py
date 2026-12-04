@@ -177,6 +177,12 @@ def test_build_agent_command_carries_effort_as_a_flag():
     assert "--effort" not in config.build_agent_command("claude", cwd="/x")
 
 
+def test_build_antigravity_command_carries_only_a_resume():
+    sid = "0a451c69-bcf4-4df3-ba9a-2c8d02c7c348"
+    assert config.build_agent_command("antigravity", cwd="/repo", effort="high", session_id=sid) == ["agy"]
+    assert config.build_agent_command("antigravity", cwd="/repo", resume_id=sid) == ["agy", "--conversation", sid]
+
+
 def test_build_agent_command_never_gives_codex_an_effort():
     assert "--effort" not in config.build_agent_command("codex", cwd="/x", effort="high")
 

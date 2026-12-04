@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from periscope import activity, session_status
-from periscope.agent_processes import codex_process_for_pane
+from periscope.agent_processes import agent_process_for_pane
 from periscope.channels import channel_state_for
 from periscope.codex_sessions import codex_home
 from periscope.codex_state import reconcile_codex_state, rollout_edge_for
@@ -33,6 +33,7 @@ from periscope.git_pr import (
 )
 from periscope.log import log
 from periscope.panes import (
+    antigravity_state,
     clear_agent_state_transition,
     forget_agent,
     needs_since_for,
@@ -353,40 +354,73 @@ def build_window_view(
     target = f"{w['session']}:{w['index']}"
     pid = w.get("pid") or ""
 
+    # The kind of agent process alive under the pane: "codex", "antigravity",
+    # False for none, None when ps has no opinion.
+    live = agent_process_for_pane(w.get("pane_id", ""), w.get("pane_pid"))
+
     window_activity = w.get("activity", 0)
     cache_key = (target, w.get("pane_id", ""))
     cached = _view_cache.get(cache_key)
     parsed: dict  # unify the cache-hit (dict copy) and capture/error branches
-    if cached is not None and cached["activity"] == window_activity and cached["parsed"].get("state") in _QUIET_STATES:
+    # A parse cached before agy's process was seen holds no reading of its
+    # chrome, so it is not reused: the pane would read idle on a login menu.
+    unread_antigravity = live == "antigravity" and cached is not None and cached["parsed"].get("agent") != "antigravity"
+    if (
+        cached is not None
+        and cached["activity"] == window_activity
+        and cached["parsed"].get("state") in _QUIET_STATES
+        and not unread_antigravity
+    ):
         # No new output since last poll and the pane is quiet — reuse the
         # parsed result, skip the capture() subprocess + smoothing. Downstream
         # assembly (stamps, git, channel) still runs every poll below.
         parsed = dict(cached["parsed"])
     else:
+        content = None
         try:
             content = capture(target)
             parsed = parse_pane(content)
         except Exception as e:
             parsed = {"error": str(e), "state": "error", "agent": None}
+        # What this screen says, before smoothing: a Claude that just quit in
+        # this pane stays "claude" there for AGENT_STICKY_S.
+        screen_agent = parsed.get("agent")
 
         # Hysteresis: smooth out per-poll detection gaps so cards / modal
         # subtitles don't flicker between "thinking" and idle.
         smooth_parsed(pane_id=w.get("pane_id", ""), parsed=parsed)
+
+        # Antigravity's state is its composer chrome, so it is read with the
+        # capture and a quiet pane's cached parse carries it. The fields
+        # parse_pane read as Claude's are cleared: on an agy screen its
+        # last_line is the footer row, which the done banner would quote.
+        if live == "antigravity" and content is not None and screen_agent != "claude":
+            parsed.update(
+                agent="antigravity",
+                state=antigravity_state(content),
+                needs_input=False,
+                asked_question=False,
+                waiting_for=None,
+                spinner=None,
+                pending_input=None,
+                recap=None,
+                last_line=None,
+                api_error=False,
+            )
 
         _view_cache[cache_key] = {
             "activity": window_activity,
             "parsed": dict(parsed),
         }
 
-    # Process evidence is independent of terminal output, so evaluate it even
+    # Process evidence is independent of terminal output, so apply it even
     # on quiet cache hits. Claude's distinctive parser wins for overlapping
-    # synthetic content; otherwise a live Codex executable identifies Codex.
-    codex_live = codex_process_for_pane(w.get("pane_id", ""), w.get("pane_pid"))
-    if codex_live is True and parsed.get("agent") != "claude":
-        parsed["agent"] = "codex"
+    # synthetic content; otherwise the live executable names the agent.
+    if live and parsed.get("agent") != "claude":
+        parsed["agent"] = live
         if parsed.get("state") == "shell":
             parsed["state"] = "idle"
-    elif codex_live is False and parsed.get("agent") == "codex":
+    elif live is False and parsed.get("agent") in ("codex", "antigravity"):
         forget_agent(w.get("pane_id", ""), "codex")
         clear_agent_state_transition(pid)
         _codex_last_valid.pop(w.get("pane_id", ""), None)
@@ -420,13 +454,15 @@ def build_window_view(
             pane_id=w.get("pane_id", ""),
             pid=pid,
             target=target,
-            codex_live=codex_live,
+            codex_live=live == "codex",
             now_ts=now_ts,
         )
     cur = parsed.get("state")
     persisted = get_window(pid) if pid else {}
     persisted_needs = int(persisted.get("needs_since") or 0)
-    if parsed.get("agent") != "codex":
+    # Unknown (an Antigravity footer with no reading) is no evidence, so it
+    # moves no baseline: working → unknown → idle still completes.
+    if parsed.get("agent") != "codex" and cur != "unknown":
         record_state_transition(pid, target, cur, now_ts, persisted_since=persisted_needs)
 
     # Pull persisted stamps; in-memory may be ahead (just bumped) or
@@ -456,8 +492,8 @@ def build_window_view(
     pr = cached_pr_state(w.get("cwd", ""), git.get("branch")) or {}
 
     channel = channel_state_for(w.get("pane_id") or "")
-    if parsed.get("agent") == "codex":
-        # Codex participates in lifecycle attention, not Claude's MCP channel
+    if parsed.get("agent") in ("codex", "antigravity"):
+        # These participate in lifecycle attention, not Claude's MCP channel
         # alert/unread system.
         channel = {"attached": False, "unread": False, "alerts": []}
 

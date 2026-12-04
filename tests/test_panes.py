@@ -32,6 +32,7 @@ from periscope.panes import (
     _agent_last_seen,
     _focused_at,
     _spinner_last_seen,
+    antigravity_state,
     composer_holds,
     composer_ready,
     dialog_matches,
@@ -2108,3 +2109,50 @@ def test_a_question_asked_in_prose_above_the_composer_is_fine():
     rows = "⏺ I've drafted the migration.\n\n  Do you want to run it now?"
     assert composer_holds(_over_composer(rows), "Postgres, please")
     assert composer_ready(_over_composer(rows, "\x1b[39m❯\xa0"))
+
+
+# ---------- Antigravity composer chrome ----------
+
+_AGY_FIXTURES = Path(__file__).parent / "fixtures" / "antigravity" / "1.5.24"
+
+
+@pytest.mark.parametrize(
+    ("screen", "state"),
+    [
+        ("working", "working"),
+        # A `└ Tip:` line between the spinner row and the composer.
+        ("working_tip", "working"),
+        ("idle", "idle"),
+        # Typing blanks the hint; the composer is still waiting on the user.
+        ("composing", "idle"),
+        # "esc to cancel" with no spinner: an overlay over an idle composer.
+        ("overlay", "unknown"),
+        # No composer under a rule: the login menu says nothing about a turn.
+        ("login", "unknown"),
+    ],
+)
+def test_antigravity_state_reads_the_composer_chrome(screen, state):
+    assert antigravity_state((_AGY_FIXTURES / f"{screen}.txt").read_text()) == state
+
+
+def test_antigravity_state_is_unknown_for_a_hint_it_has_not_seen():
+    content = (_AGY_FIXTURES / "idle.txt").read_text().replace("? for shortcuts", "enter to approve")
+    assert antigravity_state(content) == "unknown"
+
+
+def test_antigravity_state_is_unknown_for_a_spinner_without_the_cancel_hint():
+    content = (_AGY_FIXTURES / "working.txt").read_text().replace("esc to cancel", "? for shortcuts")
+    assert antigravity_state(content) == "unknown"
+
+
+def test_antigravity_state_ignores_a_spinner_far_above_the_composer():
+    # A braille glyph in the conversation is output, not the progress row.
+    content = "⣯  spinner art in a reply\none\ntwo\nthree\n" + (_AGY_FIXTURES / "idle.txt").read_text()
+    assert antigravity_state(content) == "idle"
+
+
+def test_antigravity_state_reads_only_the_progress_rows_shape_as_a_spinner():
+    # A reply's last line opening with a braille glyph sits where the progress
+    # row would; it lacks that row's two-space gap, so the pane is still idle.
+    idle = (_AGY_FIXTURES / "idle.txt").read_text()
+    assert antigravity_state("⠙ Building...\n" + idle.split("\n", 1)[1]) == "idle"

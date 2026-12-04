@@ -7,6 +7,7 @@ tests assert against those mutations directly when relevant.
 """
 
 import hashlib
+from pathlib import Path
 
 import pytest
 
@@ -312,9 +313,114 @@ def test_account_scan_runs_once_per_poll_not_once_per_window(
     assert len(calls) == 1
 
 
+_AGY_SCREENS = Path(__file__).parent / "fixtures" / "antigravity" / "1.5.24"
+
+
+def _antigravity_view(mocker, screen: str, *, now_ts: int, activity: int = 0, live="antigravity"):
+    """One poll of a pane whose screen is the named agy fixture."""
+    from periscope import window_view
+
+    _stub_subsystems(mocker, pane_content=(_AGY_SCREENS / f"{screen}.txt").read_text())
+    mocker.patch("periscope.window_view.agent_process_for_pane", return_value=live)
+    return window_view.build_window_view(_window(pane_pid="42", activity=activity), now_ts=now_ts)[0]
+
+
+def test_antigravity_pane_is_labelled_with_its_footer_state(mocker, clean_state):
+    view = _antigravity_view(mocker, "working", now_ts=1000)
+    assert (view["agent"], view["state"]) == ("antigravity", "working")
+
+
+def test_antigravity_working_to_idle_is_done(mocker, clean_state):
+    _antigravity_view(mocker, "working", now_ts=1000, activity=1)
+    view = _antigravity_view(mocker, "idle", now_ts=1010, activity=2)
+    assert view["state"] == "done"
+    assert view["completed_at"] == 1010
+
+
+def test_antigravity_first_idle_is_baseline_not_done(mocker, clean_state):
+    view = _antigravity_view(mocker, "idle", now_ts=1000)
+    assert view["state"] == "idle"
+    assert view["completed_at"] == 0
+
+
+def test_antigravity_unknown_screen_moves_no_baseline(mocker, clean_state):
+    # A screen the footer reader has no word for sits between working and
+    # idle: it is rendered as unknown, and the turn still completes.
+    _antigravity_view(mocker, "working", now_ts=1000, activity=1)
+    assert _antigravity_view(mocker, "login", now_ts=1005, activity=2)["state"] == "unknown"
+    view = _antigravity_view(mocker, "idle", now_ts=1010, activity=3)
+    assert view["state"] == "done"
+    assert view["completed_at"] == 1010
+
+
+def test_antigravity_overlay_over_an_idle_composer_is_not_a_turn(mocker, clean_state):
+    # The sequence the live pane showed: idle, "esc to cancel" with no spinner
+    # for 2 s, idle again. Nothing ran, so nothing completed.
+    _antigravity_view(mocker, "idle", now_ts=1000, activity=1)
+    _antigravity_view(mocker, "overlay", now_ts=1002, activity=2)
+    view = _antigravity_view(mocker, "idle", now_ts=1004, activity=3)
+    assert view["state"] == "idle"
+    assert view["completed_at"] == 0
+
+
+def test_antigravity_quiet_pane_keeps_its_state_without_a_capture(mocker, clean_state):
+    from periscope import window_view
+
+    _antigravity_view(mocker, "idle", now_ts=1000, activity=7)
+    capture = mocker.patch("periscope.window_view.capture")
+    view = window_view.build_window_view(_window(pane_pid="42", activity=7), now_ts=1003)[0]
+    capture.assert_not_called()
+    assert (view["agent"], view["state"]) == ("antigravity", "idle")
+
+
+def test_antigravity_exit_returns_the_pane_to_a_shell(mocker, clean_state):
+    _antigravity_view(mocker, "idle", now_ts=1000, activity=7)
+    view = _antigravity_view(mocker, "idle", now_ts=1003, activity=7, live=False)
+    assert (view["agent"], view["state"]) == (None, "shell")
+
+
+def test_antigravity_view_carries_none_of_the_footer_as_agent_output(mocker, clean_state):
+    # parse_pane's last_line on an agy screen is the footer row; the done
+    # banner would quote "? for shortcuts auto · Gemini 4 Argon · medium".
+    _antigravity_view(mocker, "working", now_ts=1000, activity=1)
+    view = _antigravity_view(mocker, "idle", now_ts=1010, activity=2)
+    assert view["state"] == "done"
+    assert (view["last_line"], view["recap"], view["pending_input"]) == (None, None, None)
+
+
+def test_antigravity_started_where_claude_just_quit_is_antigravity(mocker, clean_state):
+    # smooth_agent keeps the pane "claude" for AGENT_STICKY_S after Claude's
+    # composer leaves the screen; the agy screen and process outrank that.
+    from periscope import panes
+
+    panes._agent_last_seen["%5"] = ("claude", panes.time.time() - 30)
+    view = _antigravity_view(mocker, "working", now_ts=1000, activity=1)
+    assert (view["agent"], view["state"]) == ("antigravity", "working")
+
+
+def test_antigravity_parse_cached_before_its_process_was_seen_is_reread(mocker, clean_state):
+    # The poll that captured agy's login menu ran on a process table from
+    # before the exec, so the parse was cached as a quiet shell. The next
+    # poll sees the process with no new output: it reads the screen rather
+    # than calling a login menu idle.
+    _antigravity_view(mocker, "login", now_ts=1000, activity=7, live=False)
+    view = _antigravity_view(mocker, "login", now_ts=1003, activity=7)
+    assert (view["agent"], view["state"]) == ("antigravity", "unknown")
+
+
+def test_antigravity_does_not_surface_claude_channel_attention(mocker, clean_state):
+    mocker.patch(
+        "periscope.window_view.channel_state_for",
+        return_value={"attached": True, "unread": True, "alerts": [{"kind": "done"}]},
+    )
+    view = _antigravity_view(mocker, "idle", now_ts=1000)
+    assert view["channel_attached"] is False
+    assert view["channel_alerts"] == []
+
+
 def _codex_view_stubs(mocker):
     _stub_subsystems(mocker, pane_content="")
-    mocker.patch("periscope.window_view.codex_process_for_pane", return_value=True)
+    mocker.patch("periscope.window_view.agent_process_for_pane", return_value="codex")
 
 
 def test_codex_first_idle_is_baseline_not_done(mocker, clean_state):
