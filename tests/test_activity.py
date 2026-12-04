@@ -557,9 +557,10 @@ def test_worker_tick_hands_the_narrator_antigravity_panes_with_their_screen(monk
     monkeypatch.setattr(
         activity, "agent_process_for_pane", lambda pane_id, pane_pid: "antigravity" if pane_pid == 200 else False
     )
+    monkeypatch.setattr(activity, "agent_started_at", lambda pane_id: 1000 if pane_id == "%7" else None)
     monkeypatch.setattr(activity, "_check_reset", lambda *a: pytest.fail("context reset is Claude's"))
     activity._worker_tick({})
-    assert calls == [[(windows[0], {"agent": "antigravity", "screen": "agy screen"})]]
+    assert calls == [[(windows[0], {"agent": "antigravity", "screen": "agy screen", "started_at": 1000})]]
 
 
 def test_worker_tick_syncs_bg_jobs(monkeypatch, fresh_activity_db):

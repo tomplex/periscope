@@ -1116,9 +1116,10 @@ def antigravity_state(content: str) -> str:
     "unknown", never a guess: window_view records no transition for it, so
     chrome Antigravity redraws costs the state, not a false done."""
     layout = _agy_layout(content)
-    if layout is None:
-        return "unknown"
-    rows, _top, progress = layout
+    return "unknown" if layout is None else _agy_state(layout[0], layout[2])
+
+
+def _agy_state(rows: list[str], progress: int | None) -> str:
     parts = _AGY_GAP_RE.split(rows[-1].strip())
     if " · " not in parts[-1]:
         return "unknown"
@@ -1128,22 +1129,48 @@ def antigravity_state(content: str) -> str:
     return "idle" if hint in ("? for shortcuts", "") else "unknown"
 
 
+# The banner agy prints when it starts: a logo beside this line, the account
+# and the model under it. What an earlier agy or the shell left in the
+# scrollback sits above it.
+_AGY_BANNER_RE = re.compile(r"\bAntigravity CLI \d")
+# Rows that are work: a tool or thinking step, or a prompt that is no slash
+# command. A banner alone, or `> /model` and its reply, is none.
+_AGY_WORK_ROW_RE = re.compile(r"^(?:[●○] |> (?!/))")
+
+
 def antigravity_screen(content: str) -> tuple[list[str], list[str]] | None:
-    """What an Antigravity pane shows above its composer, as (conversation
-    rows, progress block), or None with no composer on screen. The progress
-    block is the progress row and what agy stacks under it during a turn (task
-    list, queued message); it is empty between turns. The spinner frame is
-    dropped from its first row: that and the step timer animate, so a "did the
-    work move" comparison is over the conversation rows alone."""
+    """What a running Antigravity shows of its work, as (conversation rows,
+    progress block), or None when the screen holds none that can be told
+    apart: a state antigravity_state reads as unknown (no composer, an
+    overlay, a progress row it cannot find), or no work yet.
+
+    The conversation starts under the last banner in the capture: above it is
+    the shell's output from before agy ran, or an earlier agy's last screen,
+    and neither is this agy's work (the banner's own rows carry the account's
+    email). With the banner scrolled out, every row is this agy's. An agy run
+    with its logo hidden prints no banner to start from.
+
+    The progress block is the progress row, less its spinner frame, and the
+    task list under it; it is empty between turns. A `└ Tip:` line and a
+    queued message sit there too and are neither. The block animates (frame,
+    step timer), so "did the work move" is asked of the conversation rows."""
     layout = _agy_layout(content)
     if layout is None:
         return None
     rows, top, progress = layout
+    if _agy_state(rows, progress) == "unknown":
+        return None
+    end = top if progress is None else progress
+    start = max((i + 1 for i in range(end) if _AGY_BANNER_RE.search(rows[i])), default=0)
+    while 0 < start < end and rows[start].strip():
+        start += 1
+    conversation = [row.rstrip() for row in rows[start:end]]
+    if not any(_AGY_WORK_ROW_RE.match(row) for row in conversation):
+        return None
     if progress is None:
-        return [row.rstrip() for row in rows[:top]], []
-    block = [row.rstrip() for row in rows[progress:top]]
-    block[0] = block[0][1:].lstrip()
-    return [row.rstrip() for row in rows[:progress]], block
+        return conversation, []
+    tasks = [row.rstrip() for row in rows[progress + 1 : top] if row[:1].isspace()]
+    return conversation, [rows[progress][1:].strip(), *tasks]
 
 
 def _resolve_state(

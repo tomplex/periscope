@@ -29,7 +29,6 @@ from periscope.activity import PaneStatusRow
 
 # Imported into this namespace so tests monkeypatch narrator.claude_complete,
 # narrator.tmux, etc. — the tests/test_activity.py pattern.
-from periscope.agent_processes import agent_started_at
 from periscope.git_pr import cached_git_state, cached_pr_state
 from periscope.log import log
 from periscope.panes import antigravity_screen
@@ -448,31 +447,32 @@ def _claude_source(pane_id: str) -> _Source | None:
     return _Source("Claude Code", sid, jsonl.stat().st_size, lambda: transcript_summary_from_path(jsonl))
 
 
-def _antigravity_source(pane_id: str, screen: str) -> _Source | None:
+def _antigravity_source(parsed: dict) -> _Source | None:
     """Antigravity keeps no transcript periscope can read, so the pane's
-    screen is the material: the session is the agy process (a restarted agy is
-    a fresh thread), and the size is a digest of the conversation rows. The
-    progress block is left out of the digest: its spinner and timer move every
-    second, and would regenerate a pane whose work has not."""
-    started = agent_started_at(pane_id)
-    split = antigravity_screen(screen)
+    screen is the material. The session is the agy process, whose start time
+    the worker read with the lookup that named the pane (a restarted agy is a
+    fresh thread). The size is a digest of the conversation rows that are
+    sent, and of nothing else: the rows above them slide as the pane scrolls,
+    and the progress block's spinner and timer move every second, so either
+    would regenerate a pane whose work has not moved."""
+    started = parsed.get("started_at")
+    split = antigravity_screen(parsed.get("screen") or "")
     if started is None or split is None:
         return None
     conversation, progress = split
+    sent = [row[:_SCREEN_ROW_MAX] for row in conversation[-_SCREEN_ROWS:] if row]
     return _Source(
         "Antigravity (Google's coding agent)",
         f"antigravity:{started}",
-        zlib.crc32("\n".join(conversation).encode()),
-        lambda: {
-            "screen": [row[:_SCREEN_ROW_MAX] for row in conversation[-_SCREEN_ROWS:] if row],
-            "progress": [row[:_SCREEN_ROW_MAX] for row in progress],
-        },
+        zlib.crc32("\n".join(sent).encode()),
+        lambda: {"screen": sent, "progress": [row[:_SCREEN_ROW_MAX] for row in progress]},
     )
 
 
 def tick(panes: list[tuple[dict, dict]]) -> None:
     """One narrator pass over the worker's (window, parsed) agent panes: Claude
-    panes, and Antigravity panes carrying their capture as parsed["screen"].
+    panes, and Antigravity panes carrying their capture as parsed["screen"]
+    and their agy process's start time as parsed["started_at"].
     Called synchronously from activity._worker_tick (already off-loop).
     Per-pane try/except — one bad pane never starves the rest."""
     if not _enabled():
@@ -515,10 +515,8 @@ def tick(panes: list[tuple[dict, dict]]) -> None:
         if not pane_id:
             continue
         try:
-            if parsed.get("agent") == "antigravity":
-                source = _antigravity_source(pane_id, parsed.get("screen") or "")
-            else:
-                source = _claude_source(pane_id)
+            is_antigravity = parsed.get("agent") == "antigravity"
+            source = _antigravity_source(parsed) if is_antigravity else _claude_source(pane_id)
             if source is None:
                 continue
             row = rows.get(pane_id)

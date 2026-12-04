@@ -985,20 +985,19 @@ def test_placeholder_name_detection():
 _AGY_SCREENS = Path(__file__).parent / "fixtures" / "antigravity" / "1.5.24"
 
 
-def _agy_pane(screen="working_tasks", *, edit=None, name="shell"):
+def _agy_pane(screen="working_tasks", *, edit=None, name="shell", started_at=1000):
+    """An Antigravity pane as the worker hands it over: its capture, and the
+    start time of the agy process found under it."""
     content = (_AGY_SCREENS / f"{screen}.txt").read_text()
     return (
         {"pane_id": "%7", "name": name, "session": "s", "index": 3, "cwd": "/repo"},
-        {"agent": "antigravity", "screen": edit(content) if edit else content},
+        {"agent": "antigravity", "screen": edit(content) if edit else content, "started_at": started_at},
     )
 
 
 @pytest.fixture
-def agy_env(tick_env, monkeypatch):
-    """tick_env with an agy process under %7, started at `started["at"]`."""
-    tick_env["started"] = {"at": 1000}
+def agy_env(tick_env):
     tick_env["live_name"] = "shell"
-    monkeypatch.setattr(narrator, "agent_started_at", lambda pane_id: tick_env["started"]["at"])
     return tick_env
 
 
@@ -1037,6 +1036,17 @@ def test_tick_antigravity_new_conversation_rows_regenerate(agy_env):
     assert len(agy_env["haiku_calls"]) == 2
 
 
+def test_tick_antigravity_rows_scrolled_past_what_is_sent_are_not_new_work(agy_env):
+    # The capture's top edge slides whenever the composer grows or a panel
+    # opens; only the rows the model is sent count as the work moving.
+    older = "".join(f"● Ran step {i}\n" for i in range(narrator._SCREEN_ROWS))
+    recent = "".join(f"● Ran later step {i}\n" for i in range(narrator._SCREEN_ROWS))
+    narrator.tick([_agy_pane(edit=lambda c: older + recent + c)])
+    _age()
+    narrator.tick([_agy_pane(edit=lambda c: recent + c)])
+    assert len(agy_env["haiku_calls"]) == 1
+
+
 def test_tick_antigravity_restart_is_a_fresh_thread(agy_env):
     agy_env["response"] = '{"status": "adding the redirect", "goal": "ship the redirect change", "name": null}'
     narrator.tick([_agy_pane()])
@@ -1044,8 +1054,7 @@ def test_tick_antigravity_restart_is_a_fresh_thread(agy_env):
     narrator.tick([_agy_pane(edit=lambda c: c.replace("notes.md", "plan.md"))])
     assert "goal so far: ship the redirect change" in agy_env["haiku_calls"][1]
     _age()
-    agy_env["started"]["at"] = 2000
-    narrator.tick([_agy_pane(edit=lambda c: c.replace("notes.md", "other.md"))])
+    narrator.tick([_agy_pane(edit=lambda c: c.replace("notes.md", "other.md"), started_at=2000)])
     assert "goal so far: ship the redirect change" not in agy_env["haiku_calls"][2]
     assert activity.get_pane_status("%7").session_id == "antigravity:2000"
 
@@ -1055,9 +1064,17 @@ def test_tick_skips_an_antigravity_pane_with_no_composer_on_screen(agy_env):
     assert agy_env["haiku_calls"] == []
 
 
+def test_tick_skips_an_antigravity_pane_that_has_done_no_work_yet(agy_env):
+    # A just-started agy has a composer and nothing above it. Narrating that
+    # names the window after its branch and starts the 30-minute rename
+    # cooldown before the first prompt.
+    narrator.tick([_agy_pane("idle", edit=lambda c: c.split("\n", 1)[1], name="agy")])
+    assert agy_env["haiku_calls"] == []
+    assert agy_env["tmux_calls"] == []
+
+
 def test_tick_skips_an_antigravity_pane_whose_process_was_not_found(agy_env):
-    agy_env["started"]["at"] = None
-    narrator.tick([_agy_pane()])
+    narrator.tick([_agy_pane(started_at=None)])
     assert agy_env["haiku_calls"] == []
 
 
