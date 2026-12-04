@@ -20,7 +20,8 @@
 // Each row opens with the mark of whose quota it is: Claude's on an account
 // row, Antigravity's on the row for `usage.antigravity` (the quota `agy usage`
 // reports). The Google row is shown, never routed: it has no letter, no pace
-// arrow and no alerts, and it is absent while there is nothing to show.
+// arrow and no alerts, and it is absent while it has no meters or no Claude
+// account has any.
 import { signal } from "@preact/signals";
 import { multiAccount } from "../accounts.js";
 import { usage } from "../store.js";
@@ -195,7 +196,8 @@ export function UsagePill() {
   // 5h pill only when NO account has meters — before the first fetch completes,
   // or with every OAuth credential dead. One live account still beats the
   // estimate, so a single dead credential must not trigger the fallback.
-  if (accounts.some((a) => a.available) || google.available) {
+  // Google's numbers have no say in it: its row rides with the plan rows.
+  if (accounts.some((a) => a.available)) {
     return (
       <div
         id="usage"

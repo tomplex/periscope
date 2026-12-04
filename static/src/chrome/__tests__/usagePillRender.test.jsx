@@ -237,10 +237,19 @@ describe("<UsagePill> brand marks and the Google row", () => {
     expect(html).toContain("stale — last updated");
   });
 
-  it("shows the Google row on its own when no Claude account has meters", () => {
-    usage.value = { plan: {}, fallback: null, poke: {}, antigravity: GOOGLE() };
+  it("keeps Claude's estimate when no Claude account has meters, whatever Google has", () => {
+    // Before the first plan fetch lands, or with every credential dead: the
+    // Google numbers must not turn the estimate into "no data" rows.
+    usage.value = {
+      plan: { default: { available: false } },
+      fallback: { available: true, messages: 3, input_tokens: 1200, reset_at: NOW() + 3600 },
+      poke: {},
+      antigravity: GOOGLE(),
+    };
     const html = render(<UsagePill />);
-    expect(html).toContain("usage-acct-google");
-    expect(html).not.toContain('aria-label="Claude"');
+    expect(html).toContain("usage-fallback");
+    expect(html).toContain("5h: 1.2K");
+    expect(html).not.toContain("no data");
+    expect(html).not.toContain("usage-acct-google");
   });
 });
