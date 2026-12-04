@@ -32,6 +32,7 @@ from periscope.panes import (
     _agent_last_seen,
     _focused_at,
     _spinner_last_seen,
+    antigravity_screen,
     antigravity_state,
     composer_holds,
     composer_ready,
@@ -2204,3 +2205,22 @@ def test_antigravity_state_reads_only_the_progress_rows_shape_as_a_spinner():
     # row would; it lacks that row's two-space gap, so the pane is still idle.
     idle = (_AGY_FIXTURES / "idle.txt").read_text()
     assert antigravity_state("⠙ Building...\n" + idle.split("\n", 1)[1]) == "idle"
+
+
+def test_antigravity_screen_splits_the_conversation_from_the_progress_block():
+    conversation, progress = antigravity_screen((_AGY_FIXTURES / "working_tasks.txt").read_text())
+    assert conversation[-1].startswith("● Editing 1 file")
+    assert conversation[1] == "> implement 1 in a worktree and open a PR for it"
+    # The spinner frame and step timer animate; they are no part of the conversation.
+    assert progress[0].endswith("2/4 steps · Running command...")
+    assert [row.split()[-1] for row in progress[1:]] == ["branch", "change", "push", "checks"]
+
+
+def test_antigravity_screen_has_no_progress_block_when_idle():
+    conversation, progress = antigravity_screen((_AGY_FIXTURES / "idle.txt").read_text())
+    assert conversation == ["● Edited 1 file (plugin.json) (ctrl+o to expand)"]
+    assert progress == []
+
+
+def test_antigravity_screen_is_none_without_a_composer():
+    assert antigravity_screen((_AGY_FIXTURES / "login.txt").read_text()) is None

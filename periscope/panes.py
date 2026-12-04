@@ -1081,6 +1081,25 @@ def _agy_composer_top(rows: list[str]) -> int | None:
     return None
 
 
+def _agy_layout(content: str) -> tuple[list[str], int, int | None] | None:
+    """An Antigravity screen as (rows with the footer last, index of the rule
+    above the composer, index of the progress row or None), or None with no
+    composer on screen. The progress row is looked for upward from the
+    composer, through the rows agy stacks between the two and no further."""
+    rows = _strip_escapes(content).splitlines()
+    while rows and not rows[-1].strip():
+        rows.pop()
+    top = _agy_composer_top(rows)
+    if top is None:
+        return None
+    for i in range(top - 1, -1, -1):
+        if _AGY_SPINNER_RE.match(rows[i]):
+            return rows, top, i
+        if not _AGY_STATUS_ROW_RE.match(rows[i]):
+            break
+    return rows, top, None
+
+
 def antigravity_state(content: str) -> str:
     """working / idle / unknown for a pane the process table says is
     Antigravity, read from the chrome around its composer (agy 1.5.24):
@@ -1096,25 +1115,35 @@ def antigravity_state(content: str) -> str:
     "Press up to edit queued messages" instead. Every other screen is
     "unknown", never a guess: window_view records no transition for it, so
     chrome Antigravity redraws costs the state, not a false done."""
-    rows = _strip_escapes(content).splitlines()
-    while rows and not rows[-1].strip():
-        rows.pop()
-    top = _agy_composer_top(rows)
-    if top is None:
+    layout = _agy_layout(content)
+    if layout is None:
         return "unknown"
+    rows, _top, progress = layout
     parts = _AGY_GAP_RE.split(rows[-1].strip())
     if " · " not in parts[-1]:
         return "unknown"
     hint = parts[0] if len(parts) > 1 else ""
-    spinning = False
-    for row in reversed(rows[:top]):
-        if _AGY_SPINNER_RE.match(row):
-            spinning = True
-        if spinning or not _AGY_STATUS_ROW_RE.match(row):
-            break
-    if spinning:
+    if progress is not None:
         return "unknown" if hint == "? for shortcuts" else "working"
     return "idle" if hint in ("? for shortcuts", "") else "unknown"
+
+
+def antigravity_screen(content: str) -> tuple[list[str], list[str]] | None:
+    """What an Antigravity pane shows above its composer, as (conversation
+    rows, progress block), or None with no composer on screen. The progress
+    block is the progress row and what agy stacks under it during a turn (task
+    list, queued message); it is empty between turns. The spinner frame is
+    dropped from its first row: that and the step timer animate, so a "did the
+    work move" comparison is over the conversation rows alone."""
+    layout = _agy_layout(content)
+    if layout is None:
+        return None
+    rows, top, progress = layout
+    if progress is None:
+        return [row.rstrip() for row in rows[:top]], []
+    block = [row.rstrip() for row in rows[progress:top]]
+    block[0] = block[0][1:].lstrip()
+    return [row.rstrip() for row in rows[:progress]], block
 
 
 def _resolve_state(

@@ -265,3 +265,11 @@ def test_cached_agent_that_became_another_kind_is_reread(mocker):
     mocker.patch.object(ap, "process_snapshot", side_effect=lambda: next(snapshots))
     assert ap.agent_process_for_pane("%1", 100) == "codex"
     assert ap.agent_process_for_pane("%1", 100) == "antigravity"
+
+
+def test_agent_started_at_is_the_found_process_start(mocker):
+    # The narrator's "same thread?" key for an agy pane: a restarted agy is a new one.
+    mocker.patch.object(ap, "process_snapshot", return_value=ap.parse_ps_snapshot(AGY_PS))
+    assert ap.agent_started_at("%32") is None  # nothing found for this pane yet
+    assert ap.agent_process_for_pane("%32", 200) == "antigravity"
+    assert ap.agent_started_at("%32") == ap.parse_ps_snapshot(AGY_PS)[201].started_at
