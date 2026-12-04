@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { accounts } from "../../store.js";
 import { isStale, projectsPastLimit, STALE_AFTER_S } from "../usageRules.js";
-import { hiddenAlerts, summarizeAccounts, WASTE_HORIZON_S, wasteMark } from "../usageSummary.js";
+import { hiddenAlerts, summarizeAccounts, summarizeGoogle, WASTE_HORIZON_S, wasteMark } from "../usageSummary.js";
 
 const NOW = 1_800_000_000;
 
@@ -160,5 +160,45 @@ describe("hiddenAlerts", () => {
   it("leaves out the headline, which the collapsed row already marks", () => {
     const a = row({ session: { percent: 10 }, week_all: { percent: 81, hot: true } });
     expect(hiddenAlerts(a)).toEqual({ hot: [], blow: [] });
+  });
+});
+
+describe("summarizeGoogle", () => {
+  const entry = (meters, fetchedAt = NOW) => ({ available: true, meters, fetched_at: fetchedAt });
+
+  it("keeps the server's order and labels, and headlines the highest percent", () => {
+    const g = summarizeGoogle(
+      entry({
+        "gemini-5h": { label: "Gemini session", percent: 9 },
+        "gemini-weekly": { label: "Gemini week", percent: 34 },
+      }),
+      NOW,
+    );
+    expect(g.meters.map((x) => [x.key, x.label])).toEqual([
+      ["gemini-5h", "Gemini session"],
+      ["gemini-weekly", "Gemini week"],
+    ]);
+    expect(g.headline.key).toBe("gemini-weekly");
+    expect(g.available && !g.stale).toBe(true);
+  });
+
+  it("headlines the session meter on a tie, as the first in order", () => {
+    const g = summarizeGoogle(
+      entry({ "gemini-5h": { label: "s", percent: 0 }, "gemini-weekly": { label: "w", percent: 0 } }),
+      NOW,
+    );
+    expect(g.headline.key).toBe("gemini-5h");
+  });
+
+  it("is unavailable with nothing to show", () => {
+    for (const e of [undefined, null, { available: false }, entry({})]) {
+      expect(summarizeGoogle(e, NOW)).toMatchObject({ available: false, headline: null, meters: [] });
+    }
+  });
+
+  it("is stale by the same rule as a Claude account", () => {
+    const meters = { "gemini-5h": { label: "s", percent: 1 } };
+    expect(summarizeGoogle(entry(meters, NOW - STALE_AFTER_S - 1), NOW).stale).toBe(true);
+    expect(summarizeGoogle(entry(meters, NOW - STALE_AFTER_S + 1), NOW).stale).toBe(false);
   });
 });

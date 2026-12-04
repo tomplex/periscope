@@ -47,6 +47,15 @@ it and the launcher preselects from it, sending both values explicitly.
 Resurrect (`resurrect.py`) re-emits a restored pane's OWN account and model
 env — it restores intent, it does not choose.
 
+Google's Antigravity quota (`usage.cached_antigravity_usage`, from `agy
+--log-file /dev/null usage --json` every `PLAN_USAGE_REFRESH_S`) is shown on
+the usage pill and read by nothing else. It rides `/api/state` as
+`usage_antigravity`, deliberately outside `usage_plan`: every reader of
+`usage_plan` (`choose_launch`, walls, the poke, usage alerts, the mascot's
+mood) takes its keys for Claude accounts. No samples are recorded for it, so
+it has no projections. `--log-file` goes before the subcommand, where agy
+accepts it, and keeps each fetch from leaving a log file in agy's state dir.
+
 Effort (`settings.spawn_effort`, the header's third pin): no meter depends on
 it, so `launch_policy` never sees it. `choose_launch` copies the pin (or an
 explicit per-launch value) onto `Launch.effort` after the policy runs, so it

@@ -933,3 +933,210 @@ def test_annotate_ignores_shell_panes(monkeypatch):
     views = [{"pane_id": "%1", "agent": None}]
     usage.annotate_cost_pressure(views)
     assert "ctx_class" not in views[0]
+
+
+# --- Antigravity (Google) usage: shown, not routed -----------------------------
+
+# `agy --log-file /dev/null usage --json` on agy 1.5.24, with the prose fields cut.
+_AGY_USAGE = {
+    "status": "SUCCESS",
+    "command": {
+        "name": "usage",
+        "data": {
+            "groups": [
+                {
+                    "name": "Gemini Models",
+                    "buckets": [
+                        {
+                            "id": "gemini-weekly",
+                            "window": "weekly",
+                            "remaining_fraction": 0.9627933502197266,
+                            "reset_time": "2026-12-11T18:00:17Z",
+                        },
+                        {
+                            "id": "gemini-5h",
+                            "window": "5h",
+                            "remaining_fraction": 0.9079008102416992,
+                            "reset_time": "2026-12-04T23:00:17Z",
+                        },
+                    ],
+                },
+                {
+                    "name": "Claude and GPT models",
+                    "buckets": [
+                        {
+                            "id": "3p-weekly",
+                            "window": "weekly",
+                            "remaining_fraction": 1,
+                            "reset_time": "1970-01-01T00:00:00Z",
+                        },
+                        {"id": "3p-5h", "window": "5h", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+                    ],
+                },
+            ]
+        },
+    },
+}
+
+
+def _fresh_antigravity(monkeypatch, **state):
+    from periscope import usage
+
+    monkeypatch.setattr(usage, "_antigravity", {"next_at": 0.0, "data": None, "in_flight": False, **state})
+    monkeypatch.setattr(usage, "_antigravity_warned", set())
+    return usage
+
+
+def test_parse_antigravity_usage_turns_remaining_into_used_session_first():
+    from periscope.usage import parse_antigravity_usage
+
+    out = parse_antigravity_usage(_AGY_USAGE)
+    assert out["available"] is True
+    assert list(out["meters"]) == ["gemini-5h", "gemini-weekly"]
+    session, week = out["meters"]["gemini-5h"], out["meters"]["gemini-weekly"]
+    assert (session["label"], session["percent"], session["resets_at"]) == ("Gemini session", 9, 1796425217)
+    assert (week["label"], week["percent"], week["resets_at"]) == ("Gemini week", 4, 1797012017)
+    assert session["utilization"] == pytest.approx(9.20991897583008)
+
+
+def test_parse_antigravity_usage_drops_a_group_never_used():
+    # Full, with a 1970 reset: nothing has been drawn from it. An empty bar for
+    # models that are never run says nothing.
+    from periscope.usage import parse_antigravity_usage
+
+    assert not any(key.startswith("3p") for key in parse_antigravity_usage(_AGY_USAGE)["meters"])
+
+
+@pytest.mark.parametrize(
+    "data",
+    [{}, {"status": "ERROR"}, {"status": "SUCCESS", "command": {"data": {"groups": "soon"}}}, {"command": None}],
+)
+def test_parse_antigravity_usage_is_unavailable_for_a_shape_it_does_not_know(data):
+    from periscope.usage import parse_antigravity_usage
+
+    assert parse_antigravity_usage(data) == {"available": False}
+
+
+def test_parse_antigravity_usage_leaves_out_only_the_bucket_it_cannot_read():
+    # An agy update that adds a window, or drops a field from one bucket, must
+    # not take the meters that still parse down with it.
+    import copy
+
+    from periscope.usage import parse_antigravity_usage
+
+    data = copy.deepcopy(_AGY_USAGE)
+    gemini = data["command"]["data"]["groups"][0]["buckets"]
+    gemini.append({"id": "gemini-daily", "window": "daily", "remaining_fraction": 0.5, "reset_time": "soon"})
+    del gemini[0]["reset_time"]
+    assert list(parse_antigravity_usage(data)["meters"]) == ["gemini-5h"]
+
+
+def test_fetch_antigravity_usage_leaves_no_log_file_and_no_agent_process(monkeypatch):
+    # Without --log-file every call writes ~13 KB under ~/.gemini/antigravity-cli/log;
+    # agy takes the flag only before the subcommand. And the child is not named
+    # `agy`: a process of that name under a pane makes the pane an Antigravity
+    # agent (agent_processes), which a dev server's own pane would become for
+    # the length of every fetch.
+    from periscope import agent_processes
+
+    usage = _fresh_antigravity(monkeypatch)
+    calls = []
+
+    def run(argv, **kw):
+        calls.append((argv, kw))
+        return usage.subprocess.CompletedProcess(argv, 0, stdout=_json.dumps(_AGY_USAGE), stderr="")
+
+    monkeypatch.setattr(usage.shutil, "which", lambda name: "/opt/bin/agy")
+    monkeypatch.setattr(usage.subprocess, "run", run)
+    assert usage.fetch_antigravity_usage()["meters"]["gemini-5h"]["percent"] == 9
+    ((argv, kw),) = calls
+    assert argv[1:] == ["--log-file", "/dev/null", "usage", "--json"]
+    assert kw["executable"] == "/opt/bin/agy"
+    assert kw["timeout"] == 20
+    child = agent_processes.ProcessInfo(pid=2, ppid=1, started_at=0, exe=argv[0], argv=" ".join(argv), state="S")
+    assert agent_processes._agent_kind(child) is None
+
+
+def test_fetch_antigravity_usage_without_agy_has_nothing_to_show_and_says_nothing(monkeypatch, caplog):
+    usage = _fresh_antigravity(monkeypatch)
+    monkeypatch.setattr(usage.shutil, "which", lambda name: None)
+    monkeypatch.setattr(usage.subprocess, "run", lambda *a, **kw: pytest.fail("no agy to run"))
+    assert usage.fetch_antigravity_usage() == {"available": False}
+    assert caplog.records == []
+
+
+def test_fetch_antigravity_usage_warns_once_per_kind_of_failure_until_it_works_again(monkeypatch, caplog):
+    # A logged-out agy fails every minute; one line says so, whatever changes
+    # in its message from one attempt to the next. A success ends the episode,
+    # so the next logout is logged too.
+    usage = _fresh_antigravity(monkeypatch)
+    results = iter(
+        [
+            (1, "", "10:01 not logged in"),
+            (1, "", "10:02 not logged in"),
+            (0, _json.dumps(_AGY_USAGE), ""),
+            (1, "", "11:00 not logged in"),
+        ]
+    )
+
+    def run(argv, **kw):
+        code, out, err = next(results)
+        return usage.subprocess.CompletedProcess(argv, code, stdout=out, stderr=err)
+
+    monkeypatch.setattr(usage.shutil, "which", lambda name: "/opt/bin/agy")
+    monkeypatch.setattr(usage.subprocess, "run", run)
+    assert usage.fetch_antigravity_usage() is None
+    assert usage.fetch_antigravity_usage() is None
+    assert [r.getMessage() for r in caplog.records] == ["antigravity usage fetch failed (exit 1): 10:01 not logged in"]
+    assert usage.fetch_antigravity_usage()["available"] is True
+    assert usage.fetch_antigravity_usage() is None
+    assert len(caplog.records) == 2
+
+
+def test_cached_antigravity_usage_starts_one_refresh_when_due(monkeypatch):
+    usage = _fresh_antigravity(monkeypatch)
+    spawned = []
+    monkeypatch.setattr(usage, "_bg", lambda name, fn, *args: spawned.append(name))
+    assert usage.cached_antigravity_usage() == {"available": False}
+    assert usage.cached_antigravity_usage() == {"available": False}
+    assert spawned == ["antigravity-usage"]
+
+
+def test_cached_antigravity_usage_serves_the_last_numbers_inside_the_interval(monkeypatch):
+    data = {"available": True, "meters": {}, "fetched_at": 1}
+    usage = _fresh_antigravity(monkeypatch, next_at=float("inf"), data=data)
+    monkeypatch.setattr(usage, "_bg", lambda *a: pytest.fail("refresh started inside the interval"))
+    assert usage.cached_antigravity_usage() == data
+
+
+def test_refresh_antigravity_usage_keeps_the_last_numbers_through_a_failure(monkeypatch):
+    # The row then dims as stale on the pill; a blank would read as "no Google usage".
+    data = {"available": True, "meters": {}, "fetched_at": 1}
+    usage = _fresh_antigravity(monkeypatch, data=data, in_flight=True)
+    monkeypatch.setattr(usage, "fetch_antigravity_usage", lambda: None)
+    usage._refresh_antigravity_usage_into_cache()
+    assert usage._antigravity["data"] == data
+    assert usage._antigravity["in_flight"] is False
+    assert usage._antigravity["next_at"] <= time.time() + usage.PLAN_USAGE_RETRY_S
+
+
+def test_refresh_antigravity_usage_drops_the_numbers_once_agy_is_gone(monkeypatch):
+    # Uninstalled is not a failed fetch: nothing will refresh the row, so it goes.
+    data = {"available": True, "meters": {}, "fetched_at": 1}
+    usage = _fresh_antigravity(monkeypatch, data=data, in_flight=True)
+    monkeypatch.setattr(usage.shutil, "which", lambda name: None)
+    usage._refresh_antigravity_usage_into_cache()
+    assert usage._antigravity["data"] == {"available": False}
+    assert usage._antigravity["next_at"] > time.time() + usage.PLAN_USAGE_RETRY_S
+
+
+def test_refresh_antigravity_usage_stamps_a_fetch_and_writes_no_samples(monkeypatch):
+    # Shown, not routed: no usage_samples rows, so no projection, wall or pace reads it.
+    from periscope import activity
+
+    usage = _fresh_antigravity(monkeypatch, in_flight=True)
+    monkeypatch.setattr(usage, "fetch_antigravity_usage", lambda: usage.parse_antigravity_usage(_AGY_USAGE))
+    monkeypatch.setattr(activity, "record_usage_samples", lambda rows: pytest.fail("antigravity samples recorded"))
+    usage._refresh_antigravity_usage_into_cache()
+    assert usage._antigravity["data"]["fetched_at"] == pytest.approx(time.time(), abs=5)
+    assert usage._antigravity["next_at"] > time.time() + usage.PLAN_USAGE_RETRY_S
