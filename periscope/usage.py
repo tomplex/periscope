@@ -15,7 +15,9 @@ The dashboard prefers (2) when available, falls back to (1).
 import contextlib
 import hashlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -455,6 +457,97 @@ def cached_plan_usage() -> dict[str, AccountUsage]:
                 _bg(f"plan-usage:{aid}", _refresh_plan_usage_into_cache, aid, acct.get("config_dir", ""))
         out[aid] = data if data else {"available": False}
     return out
+
+
+# --- Antigravity (Google) quota: shown on the pill, read by nothing else ---
+#
+# `agy usage --json` reports each model group's weekly and five-hour limits as
+# a fraction remaining. It goes to /api/state under its own key, never into
+# usage_plan: routing, the session poke, usage alerts and projections all read
+# usage_plan, and there is one Google account with nothing to route between.
+
+_AGY_WINDOWS = {"5h": "session", "weekly": "week"}
+# One entry, same shape as a _plan_cache value plus the in-flight flag.
+_antigravity: dict = {"next_at": 0.0, "data": None, "in_flight": False}
+_antigravity_warned: set[str] = set()
+
+
+def parse_antigravity_usage(data: dict) -> AccountUsage:
+    """Map `agy usage --json` onto the pill's meters shape: remaining becomes
+    used, session before week within a group. A bucket never drawn from (full,
+    with agy's 1970 reset time) is left out."""
+    try:
+        if data.get("status") != "SUCCESS":
+            return {"available": False}
+        meters: dict[str, Meter] = {}
+        for group in data["command"]["data"]["groups"]:
+            name = re.sub(r"\s+models$", "", group["name"], flags=re.IGNORECASE)
+            for bucket in sorted(group["buckets"], key=lambda b: list(_AGY_WINDOWS).index(b["window"])):
+                resets_at = int(datetime.fromisoformat(bucket["reset_time"].replace("Z", "+00:00")).timestamp())
+                used = (1 - float(bucket["remaining_fraction"])) * 100
+                if used <= 0 and resets_at <= 0:
+                    continue
+                meters[bucket["id"]] = {
+                    "label": f"{name} {_AGY_WINDOWS[bucket['window']]}",
+                    "percent": round(used),
+                    "utilization": used,
+                    "resets_at": resets_at or None,
+                }
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return {"available": False}
+    return {"available": True, "meters": meters}
+
+
+def fetch_antigravity_usage() -> AccountUsage | None:
+    """One `agy usage` call, or None when agy is not installed, fails, or
+    answers in a shape parse_antigravity_usage does not know. `--log-file`
+    goes before the subcommand (agy rejects it after) and keeps each call from
+    leaving a ~13 KB log under ~/.gemini/antigravity-cli/log."""
+    agy = shutil.which("agy")
+    if not agy:
+        return None
+    try:
+        proc = subprocess.run(
+            [agy, "--log-file", os.devnull, "usage", "--json"], capture_output=True, text=True, timeout=20
+        )
+        failure = "" if proc.returncode == 0 else (proc.stderr.strip() or f"exit {proc.returncode}")[:200]
+        result = None if failure else parse_antigravity_usage(json.loads(proc.stdout))
+        if result is not None and not result.get("available"):
+            failure, result = "unrecognised output", None
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        failure, result = repr(e), None
+    # Once per kind of failure: a logged-out agy fails on every retry.
+    if failure and failure not in _antigravity_warned:
+        _antigravity_warned.add(failure)
+        log.warning("antigravity usage fetch failed: %s", failure)
+    return result
+
+
+def _refresh_antigravity_usage_into_cache() -> None:
+    try:
+        result = fetch_antigravity_usage()
+    except Exception:
+        log.exception("antigravity usage: fetch raised")
+        result = None
+    with _plan_lock:
+        if result:
+            result["fetched_at"] = int(time.time())
+            _antigravity.update(next_at=time.time() + PLAN_USAGE_REFRESH_S, data=result)
+        else:
+            # The last numbers stay; the pill dims a row whose fetched_at is old.
+            _antigravity["next_at"] = time.time() + PLAN_USAGE_RETRY_S
+        _antigravity["in_flight"] = False
+
+
+def cached_antigravity_usage() -> AccountUsage:
+    """Stale-while-revalidate like cached_plan_usage: the last successful
+    fetch, or {"available": False} before one, with a background refresh
+    started whenever the next attempt is due."""
+    with _plan_lock:
+        if time.time() >= _antigravity["next_at"] and not _antigravity["in_flight"]:
+            _antigravity["in_flight"] = True
+            _bg("antigravity-usage", _refresh_antigravity_usage_into_cache)
+        return _antigravity["data"] or {"available": False}
 
 
 def refresh_plan_usage_now(account: str, config_dir: str) -> AccountUsage | None:

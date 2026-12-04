@@ -32,6 +32,7 @@ from periscope.projects import all_projects
 from periscope.store import get_settings, set_window_fields_bulk
 from periscope.usage import (
     annotate_cost_pressure,
+    cached_antigravity_usage,
     cached_claude_usage,
     cached_plan_usage,
 )
@@ -194,6 +195,9 @@ def build_state() -> dict:
         "ts": int(time.time()),
         "usage": cached_claude_usage(),
         "usage_plan": cached_plan_usage(),
+        # Google quota from `agy usage`: its own key, because everything that
+        # reads usage_plan (routing, alerts, the mascot) treats it as Claude accounts.
+        "usage_antigravity": cached_antigravity_usage(),
         # Rides the poll (not /api/settings) so the header chip and the
         # launcher's seed stay fresh without a second fetch path.
         "spawn_account": store.get_settings().get("spawn_account"),
