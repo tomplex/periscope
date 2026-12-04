@@ -1081,6 +1081,25 @@ def _agy_composer_top(rows: list[str]) -> int | None:
     return None
 
 
+def _agy_layout(content: str) -> tuple[list[str], int, int | None] | None:
+    """An Antigravity screen as (rows with the footer last, index of the rule
+    above the composer, index of the progress row or None), or None with no
+    composer on screen. The progress row is looked for upward from the
+    composer, through the rows agy stacks between the two and no further."""
+    rows = _strip_escapes(content).splitlines()
+    while rows and not rows[-1].strip():
+        rows.pop()
+    top = _agy_composer_top(rows)
+    if top is None:
+        return None
+    for i in range(top - 1, -1, -1):
+        if _AGY_SPINNER_RE.match(rows[i]):
+            return rows, top, i
+        if not _AGY_STATUS_ROW_RE.match(rows[i]):
+            break
+    return rows, top, None
+
+
 def antigravity_state(content: str) -> str:
     """working / idle / unknown for a pane the process table says is
     Antigravity, read from the chrome around its composer (agy 1.5.24):
@@ -1096,25 +1115,62 @@ def antigravity_state(content: str) -> str:
     "Press up to edit queued messages" instead. Every other screen is
     "unknown", never a guess: window_view records no transition for it, so
     chrome Antigravity redraws costs the state, not a false done."""
-    rows = _strip_escapes(content).splitlines()
-    while rows and not rows[-1].strip():
-        rows.pop()
-    top = _agy_composer_top(rows)
-    if top is None:
-        return "unknown"
+    layout = _agy_layout(content)
+    return "unknown" if layout is None else _agy_state(layout[0], layout[2])
+
+
+def _agy_state(rows: list[str], progress: int | None) -> str:
     parts = _AGY_GAP_RE.split(rows[-1].strip())
     if " · " not in parts[-1]:
         return "unknown"
     hint = parts[0] if len(parts) > 1 else ""
-    spinning = False
-    for row in reversed(rows[:top]):
-        if _AGY_SPINNER_RE.match(row):
-            spinning = True
-        if spinning or not _AGY_STATUS_ROW_RE.match(row):
-            break
-    if spinning:
+    if progress is not None:
         return "unknown" if hint == "? for shortcuts" else "working"
     return "idle" if hint in ("? for shortcuts", "") else "unknown"
+
+
+# The banner agy prints when it starts: a logo beside this line, the account
+# and the model under it. What an earlier agy or the shell left in the
+# scrollback sits above it.
+_AGY_BANNER_RE = re.compile(r"\bAntigravity CLI \d")
+# Rows that are work: a tool or thinking step, or a prompt that is no slash
+# command. A banner alone, or `> /model` and its reply, is none.
+_AGY_WORK_ROW_RE = re.compile(r"^(?:[●○] |> (?!/))")
+
+
+def antigravity_screen(content: str) -> tuple[list[str], list[str]] | None:
+    """What a running Antigravity shows of its work, as (conversation rows,
+    progress block), or None when the screen holds none that can be told
+    apart: a state antigravity_state reads as unknown (no composer, an
+    overlay, a progress row it cannot find), or no work yet.
+
+    The conversation starts under the last banner in the capture: above it is
+    the shell's output from before agy ran, or an earlier agy's last screen,
+    and neither is this agy's work (the banner's own rows carry the account's
+    email). With the banner scrolled out, every row is this agy's. An agy run
+    with its logo hidden prints no banner to start from.
+
+    The progress block is the progress row, less its spinner frame, and the
+    task list under it; it is empty between turns. A `└ Tip:` line and a
+    queued message sit there too and are neither. The block animates (frame,
+    step timer), so "did the work move" is asked of the conversation rows."""
+    layout = _agy_layout(content)
+    if layout is None:
+        return None
+    rows, top, progress = layout
+    if _agy_state(rows, progress) == "unknown":
+        return None
+    end = top if progress is None else progress
+    start = max((i + 1 for i in range(end) if _AGY_BANNER_RE.search(rows[i])), default=0)
+    while 0 < start < end and rows[start].strip():
+        start += 1
+    conversation = [row.rstrip() for row in rows[start:end]]
+    if not any(_AGY_WORK_ROW_RE.match(row) for row in conversation):
+        return None
+    if progress is None:
+        return conversation, []
+    tasks = [row.rstrip() for row in rows[progress + 1 : top] if row[:1].isspace()]
+    return conversation, [rows[progress][1:].strip(), *tasks]
 
 
 def _resolve_state(

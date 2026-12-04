@@ -540,6 +540,29 @@ def test_worker_tick_invokes_narrator_with_claude_panes(monkeypatch):
     assert calls[0][0][0]["pane_id"] == "%1"
 
 
+def test_worker_tick_hands_the_narrator_antigravity_panes_with_their_screen(monkeypatch):
+    # parse_pane sees no Claude on an agy screen; the process names the pane.
+    # A shell pane stays out, and Claude's context-reset check is not run.
+    import periscope.narrator as narrator
+
+    calls = []
+    windows = [
+        {"session": "s", "index": 0, "pane_id": "%7", "pane_pid": 200, "cwd": "/repo"},
+        {"session": "s", "index": 1, "pane_id": "%8", "pane_pid": 300, "cwd": "/repo"},
+    ]
+    monkeypatch.setattr(narrator, "tick", lambda panes: calls.append(panes))
+    monkeypatch.setattr(activity, "list_windows", lambda: windows)
+    monkeypatch.setattr(activity, "tmux", lambda *a: "agy screen")
+    monkeypatch.setattr(activity, "parse_pane", lambda c: {"agent": None, "context_pct": None, "state": "shell"})
+    monkeypatch.setattr(
+        activity, "agent_process_for_pane", lambda pane_id, pane_pid: "antigravity" if pane_pid == 200 else False
+    )
+    monkeypatch.setattr(activity, "agent_started_at", lambda pane_id: 1000 if pane_id == "%7" else None)
+    monkeypatch.setattr(activity, "_check_reset", lambda *a: pytest.fail("context reset is Claude's"))
+    activity._worker_tick({})
+    assert calls == [[(windows[0], {"agent": "antigravity", "screen": "agy screen", "started_at": 1000})]]
+
+
 def test_worker_tick_syncs_bg_jobs(monkeypatch, fresh_activity_db):
     from periscope import activity, bg_commander
 

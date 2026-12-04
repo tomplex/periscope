@@ -234,6 +234,13 @@ def agent_process_for_pane(pane_id: str, pane_pid: int | str | None) -> str | Li
     return False
 
 
+def agent_started_at(pane_id: str) -> int | None:
+    """When the agent process agent_process_for_pane last found under the
+    pane started, or None when it found none. A restarted agent is a new one."""
+    cached = _pane_cache.get(pane_id)
+    return cached[3] if cached else None
+
+
 def clear_caches() -> None:
     """Test/support hook; runtime callers normally rely on TTL/invalidation."""
     global _snapshot_cache, _last_table, _failure_logged_at

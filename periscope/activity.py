@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 from periscope import config, session_binding_db, tmux_persist
+from periscope.agent_processes import agent_process_for_pane, agent_started_at
 from periscope.git_pr import shared_activity_for
 from periscope.log import _bg, log
 from periscope.panes import _acted_at, list_windows, parse_pane
@@ -1127,10 +1128,18 @@ def _worker_tick(last_ctx: dict) -> None:
         except Exception:
             continue
         if parsed.get("agent") != "claude":
+            # parse_pane reads Claude's screen alone; an Antigravity pane is
+            # known by its process, and its capture is what the narrator reads.
+            # The start time is read here, beside the lookup that found the
+            # process: the state poll rewrites that cache from its own table.
+            pane_id = w.get("pane_id") or ""
+            if agent_process_for_pane(pane_id, w.get("pane_pid")) == "antigravity":
+                started = agent_started_at(pane_id)
+                panes.append((w, {"agent": "antigravity", "screen": content, "started_at": started}))
             continue
         panes.append((w, parsed))
         _check_reset(w.get("pane_id") or "", w.get("cwd") or "", parsed.get("context_pct"), last_ctx)
-    # Narrator: one semantic-status pass over the same Claude panes.
+    # Narrator: one semantic-status pass over the same agent panes.
     try:
         # Function-level import — narrator imports activity; a top-level
         # import here would be a cycle.

@@ -7,6 +7,21 @@ the rail and detail header (`status_line`/`status_at` merged into
 `/api/state` windows from the `pane_status` table); a non-null rename
 applies via `tmux rename-window` with a `'rename'` activity event.
 
+Antigravity panes go through the same pass, from a different source
+(`_antigravity_source`). agy keeps no transcript periscope can read (its
+conversation files are protobuf in SQLite), so the material is the pane's
+screen above the composer, split by `panes.antigravity_screen`:
+
+- **Session = the agy process** (`antigravity:<start time>`). A restarted agy
+  is a fresh thread. A conversation switched inside one running agy is not:
+  its goal carries until the model revises it.
+- **Size = a digest of the conversation rows**, stored in `jsonl_size`. The
+  progress block (spinner, step timer, task list) is left out of the digest:
+  it moves every second of a turn and would regenerate a pane every interval
+  whether or not the work moved. It is still sent to the model.
+- **No composer on screen, no narration**: a login menu or an overlay says
+  nothing about the work, and the previous line stays.
+
 Invariants worth knowing before touching it:
 
 - **Regeneration is session-id-first, size-second.** `/clear` mints a new

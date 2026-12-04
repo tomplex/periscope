@@ -32,6 +32,7 @@ from periscope.panes import (
     _agent_last_seen,
     _focused_at,
     _spinner_last_seen,
+    antigravity_screen,
     antigravity_state,
     composer_holds,
     composer_ready,
@@ -2204,3 +2205,70 @@ def test_antigravity_state_reads_only_the_progress_rows_shape_as_a_spinner():
     # row would; it lacks that row's two-space gap, so the pane is still idle.
     idle = (_AGY_FIXTURES / "idle.txt").read_text()
     assert antigravity_state("⠙ Building...\n" + idle.split("\n", 1)[1]) == "idle"
+
+
+def test_antigravity_screen_splits_the_conversation_from_the_progress_block():
+    conversation, progress = antigravity_screen((_AGY_FIXTURES / "working_tasks.txt").read_text())
+    assert conversation[-1].startswith("● Editing 1 file")
+    assert conversation[1] == "> implement 1 in a worktree and open a PR for it"
+    # The spinner frame is gone: it animates, and is no part of the step text.
+    assert progress[0] == "2/4 steps · Running command..."
+    assert [row.split()[-1] for row in progress[1:]] == ["branch", "change", "push", "checks"]
+
+
+def test_antigravity_screen_has_no_progress_block_when_idle():
+    conversation, progress = antigravity_screen((_AGY_FIXTURES / "idle.txt").read_text())
+    assert conversation == ["● Edited 1 file (plugin.json) (ctrl+o to expand)"]
+    assert progress == []
+
+
+# The banner as the live pane printed it at start, with the account replaced.
+_AGY_BANNER = (
+    "      ▄▀▀▄        Antigravity CLI 1.5.24\n     ▀▀▀▀▀▀       someone@example.com (Google AI Pro)\n"
+    "    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)\n\n"
+)
+
+
+def test_antigravity_screen_starts_under_the_last_banner():
+    # Above the banner: what the shell printed before agy ran, and an earlier
+    # agy's last screen. Neither is this agy's work, and the banner's own rows
+    # carry the account's email.
+    earlier = (
+        "$ env\nAPI_TOKEN=hunter2\n● Ran (an earlier agy)\n" + "─" * 147 + "\n>\n" + "─" * 147 + "\n? for shortcuts\n\n"
+    )
+    conversation, _ = antigravity_screen(earlier + _AGY_BANNER + (_AGY_FIXTURES / "working_tasks.txt").read_text())
+    text = "\n".join(conversation)
+    assert "> implement 1 in a worktree and open a PR for it" in text
+    for absent in ("hunter2", "an earlier agy", "example.com", "Gemini 4 Neon (High)", "? for shortcuts"):
+        assert absent not in text
+
+
+@pytest.mark.parametrize(
+    ("screen", "edit"),
+    [
+        # No composer on screen.
+        ("login", lambda c: c),
+        # "esc to cancel" over an idle composer: an overlay antigravity_state reads as unknown.
+        ("overlay", lambda c: c),
+        # A just-started agy: its banner and an empty composer.
+        ("idle", lambda c: _AGY_BANNER + c.split("\n", 1)[1]),
+        # Only a slash command and its reply.
+        ("idle", lambda c: "> /model\n  ⎿  Model set to Gemini 4 Neon (High)\n" + c.split("\n", 1)[1]),
+        # A progress row the walk up from the composer cannot reach: its spinner
+        # and timer would sit among the conversation rows and change every tick.
+        (
+            "working_tasks",
+            lambda c: c.replace("     \x1b[90m○\x1b[39m Watch", "a row agy never drew\n     \x1b[90m○\x1b[39m Watch"),
+        ),
+    ],
+)
+def test_antigravity_screen_is_none_without_work_it_can_tell_apart(screen, edit):
+    assert antigravity_screen(edit((_AGY_FIXTURES / f"{screen}.txt").read_text())) is None
+
+
+@pytest.mark.parametrize(("screen", "absent"), [("working_tip", "Tip:"), ("working_queued", "alt+m")])
+def test_antigravity_progress_block_leaves_out_tips_and_queued_messages(screen, absent):
+    # A product tip is not a task, and a queued message is work not started.
+    _, progress = antigravity_screen((_AGY_FIXTURES / f"{screen}.txt").read_text())
+    assert "Running command..." in progress[0]
+    assert absent not in "\n".join(progress)

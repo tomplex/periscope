@@ -1,7 +1,8 @@
 """Narrator: semantic per-pane status line + auto-rename on divergence.
 
-Once per activity-worker tick (prod only), decide which Claude panes need
-a fresh one-line status, generate each via one Haiku call, persist to the
+Once per activity-worker tick (prod only), decide which Claude and
+Antigravity panes need a fresh one-line status, generate each via one Haiku
+call, persist to the
 pane_status table, and apply guarded tmux window renames. The decision
 core below is pure (no DB / tmux / API) so the whole regeneration policy
 is unit-testable with zero fixtures; tick() is the only place IO happens.
@@ -18,8 +19,9 @@ import json
 import os
 import re
 import time
+import zlib
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import Literal
 
 import periscope.activity as activity
@@ -29,6 +31,7 @@ from periscope.activity import PaneStatusRow
 # narrator.tmux, etc. — the tests/test_activity.py pattern.
 from periscope.git_pr import cached_git_state, cached_pr_state
 from periscope.log import log
+from periscope.panes import antigravity_screen
 from periscope.rename_ai import (
     RENAME_RULES,
     claude_complete,
@@ -222,7 +225,7 @@ _PLACEHOLDER_NAME_RE = re.compile(r"^\d+(\.\d+)+$")
 def is_placeholder_name(name: str | None) -> bool:
     """This window name says nothing about the work happening in it."""
     n = (name or "").strip()
-    return not n or n in ("claude", "claude.exe") or bool(_PLACEHOLDER_NAME_RE.match(n))
+    return not n or n in ("claude", "claude.exe", "agy", "antigravity") or bool(_PLACEHOLDER_NAME_RE.match(n))
 
 
 def rename_decision(
@@ -301,14 +304,17 @@ def build_narrator_prompt(
     goal: str | None = None,
     arc: list[dict] | None = None,
     now: int = 0,
+    agent: str = "Claude Code",
 ) -> str:
     """One pane's status+rename prompt. The rename half splices
     rename_ai.RENAME_RULES so taste can't drift from the manual surface.
     `goal` (the persistent thread carried across ticks) and `arc` (recent
     status lines) are the memory that keeps the name at goal-altitude instead
-    of drifting to whatever step is happening right now."""
+    of drifting to whatever step is happening right now. `agent` is the
+    coding agent in the pane; `signals` holds what its source could read: a
+    transcript's prompts and tool calls, or the rows on an agent's screen."""
     lines = [
-        "You watch one developer terminal pane running Claude Code and keep",
+        f"You watch one developer terminal pane running {agent} and keep",
         "a one-line status for a dashboard of many such panes.",
         "",
         "Write the status under these rules:",
@@ -374,6 +380,14 @@ def build_narrator_prompt(
     files = signals.get("files_touched") or []
     if files:
         lines.append(f"files touched: {', '.join(files)}")
+    screen = signals.get("screen") or []
+    if screen:
+        lines.append("the pane's screen (oldest→newest; rows opening with `>` are the user's prompts):")
+        lines += [f"  {row}" for row in screen]
+    progress = signals.get("progress") or []
+    if progress:
+        lines.append("the agent's own progress line and task list for the turn running now:")
+        lines += [f"  {row}" for row in progress]
     if track_name:
         sibs = ", ".join(n for n in (sibling_names or []) if n) or "(none yet)"
         lines += [
@@ -399,9 +413,66 @@ def build_narrator_prompt(
 
 # --- impure shell --------------------------------------------------------
 
+# Screen rows sent for an Antigravity pane, each cut to this width.
+_SCREEN_ROWS = 50
+_SCREEN_ROW_MAX = 200
+
+
+@dataclass(frozen=True)
+class _Source:
+    """Where one pane's narration material comes from. `session_id` and `size`
+    are what should_regenerate compares and pane_status stores: a new
+    session_id is a fresh thread, a new size is new material. `signals` is
+    read only for the panes a tick picks."""
+
+    agent: str
+    session_id: str
+    size: int
+    signals: Callable[[], dict]
+
+
+def _claude_source(pane_id: str) -> _Source | None:
+    sid = session_id_for_pane(pane_id)
+    if not sid:
+        # Resolver order is live-claude-first, hook-recorded row as
+        # fallback: Claude rotates the session id on resume/compaction
+        # and the hook does not always record the successor, which left
+        # such panes permanently unnarrated when this read the row
+        # directly. Still NO cwd fallback — on a shared cwd a
+        # wrong-session status is worse than no status.
+        return None
+    jsonl = jsonl_for_session(sid)
+    if jsonl is None:
+        return None
+    return _Source("Claude Code", sid, jsonl.stat().st_size, lambda: transcript_summary_from_path(jsonl))
+
+
+def _antigravity_source(parsed: dict) -> _Source | None:
+    """Antigravity keeps no transcript periscope can read, so the pane's
+    screen is the material. The session is the agy process, whose start time
+    the worker read with the lookup that named the pane (a restarted agy is a
+    fresh thread). The size is a digest of the conversation rows that are
+    sent, and of nothing else: the rows above them slide as the pane scrolls,
+    and the progress block's spinner and timer move every second, so either
+    would regenerate a pane whose work has not moved."""
+    started = parsed.get("started_at")
+    split = antigravity_screen(parsed.get("screen") or "")
+    if started is None or split is None:
+        return None
+    conversation, progress = split
+    sent = [row[:_SCREEN_ROW_MAX] for row in conversation[-_SCREEN_ROWS:] if row]
+    return _Source(
+        "Antigravity (Google's coding agent)",
+        f"antigravity:{started}",
+        zlib.crc32("\n".join(sent).encode()),
+        lambda: {"screen": sent, "progress": [row[:_SCREEN_ROW_MAX] for row in progress]},
+    )
+
 
 def tick(panes: list[tuple[dict, dict]]) -> None:
-    """One narrator pass over the worker's (window, parsed) Claude panes.
+    """One narrator pass over the worker's (window, parsed) agent panes: Claude
+    panes, and Antigravity panes carrying their capture as parsed["screen"]
+    and their agy process's start time as parsed["started_at"].
     Called synchronously from activity._worker_tick (already off-loop).
     Per-pane try/except — one bad pane never starves the rest."""
     if not _enabled():
@@ -437,36 +508,27 @@ def tick(panes: list[tuple[dict, dict]]) -> None:
             continue
         pane_tracks[pid] = tid
         members.setdefault(tid, []).append((pid, w.get("name") or ""))
-    work: dict[str, tuple[dict, str, Path, int, PaneStatusRow | None, Regen]] = {}
+    work: dict[str, tuple[dict, _Source, PaneStatusRow | None, Regen]] = {}
     candidates: list[tuple[int, str]] = []
-    for w, _parsed in panes:
+    for w, parsed in panes:
         pane_id = w.get("pane_id") or ""
         if not pane_id:
             continue
         try:
-            sid = session_id_for_pane(pane_id)
-            if not sid:
-                # Resolver order is live-claude-first, hook-recorded row as
-                # fallback: Claude rotates the session id on resume/compaction
-                # and the hook does not always record the successor, which left
-                # such panes permanently unnarrated when this read the row
-                # directly. Still NO cwd fallback — on a shared cwd a
-                # wrong-session status is worse than no status.
+            is_antigravity = parsed.get("agent") == "antigravity"
+            source = _antigravity_source(parsed) if is_antigravity else _claude_source(pane_id)
+            if source is None:
                 continue
-            jsonl = jsonl_for_session(sid)
-            if jsonl is None:
-                continue
-            size = jsonl.stat().st_size
             row = rows.get(pane_id)
-            reason = should_regenerate(row, session_id=sid, jsonl_size=size, now=now)
+            reason = should_regenerate(row, session_id=source.session_id, jsonl_size=source.size, now=now)
             if reason is None:
                 continue
-            work[pane_id] = (w, sid, jsonl, size, row, reason)
+            work[pane_id] = (w, source, row, reason)
             candidates.append((row.generated_at if row else 0, pane_id))
         except Exception:
             log.exception("narrator candidate scan failed for %s", pane_id)
     for pane_id in pick_regenerations(candidates):
-        w, sid, jsonl, size, row, reason = work[pane_id]
+        w, source, row, reason = work[pane_id]
         tid = pane_tracks.get(pane_id)
         track_name = tracks_mod.track_label(tid) if tid else None
         sibs = siblings_excluding(members.get(tid) or [], pane_id) if tid else None
@@ -474,9 +536,7 @@ def tick(panes: list[tuple[dict, dict]]) -> None:
             _generate(
                 w,
                 pane_id=pane_id,
-                sid=sid,
-                jsonl=jsonl,
-                size=size,
+                source=source,
                 row=row,
                 reason=reason,
                 now=now,
@@ -491,9 +551,7 @@ def _generate(
     w: dict,
     *,
     pane_id: str,
-    sid: str,
-    jsonl: Path,
-    size: int,
+    source: _Source,
     row: PaneStatusRow | None,
     reason: Regen,
     now: int,
@@ -510,7 +568,7 @@ def _generate(
     fresh_session = reason == "session_switch"
     prev_goal = None if fresh_session else (row.goal if row else None)
     prev_arc = [] if fresh_session else load_arc(row.history if row else None)
-    signals = transcript_summary_from_path(jsonl)
+    signals = source.signals()
     git = cached_git_state(cwd) or {}
     pr = (cached_pr_state(cwd, git.get("branch")) or {}).get("pr")
     raw = claude_complete(
@@ -525,6 +583,7 @@ def _generate(
             goal=prev_goal,
             arc=prev_arc,
             now=now,
+            agent=source.agent,
         )
     )
     result = parse_response(raw)
@@ -589,10 +648,10 @@ def _generate(
     activity.upsert_pane_status(
         PaneStatusRow(
             pane_id=pane_id,
-            session_id=sid,
+            session_id=source.session_id,
             status=result.status,
             generated_at=now,
-            jsonl_size=size,
+            jsonl_size=source.size,
             seen_name=seen_name,
             renamed_at=renamed_at,
             rail=result.rail,
