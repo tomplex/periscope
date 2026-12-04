@@ -4,6 +4,7 @@ the impure tick (Task 4)."""
 import json as _json
 import logging
 import time as _time
+from pathlib import Path
 
 import pytest
 
@@ -977,3 +978,96 @@ def test_placeholder_name_detection():
     assert narrator.is_placeholder_name("")
     assert not narrator.is_placeholder_name("pit-join-migration")
     assert not narrator.is_placeholder_name("v2-planning")
+
+
+# --- Antigravity panes: the screen is the source ------------------------------
+
+_AGY_SCREENS = Path(__file__).parent / "fixtures" / "antigravity" / "1.5.24"
+
+
+def _agy_pane(screen="working_tasks", *, edit=None, name="shell"):
+    content = (_AGY_SCREENS / f"{screen}.txt").read_text()
+    return (
+        {"pane_id": "%7", "name": name, "session": "s", "index": 3, "cwd": "/repo"},
+        {"agent": "antigravity", "screen": edit(content) if edit else content},
+    )
+
+
+@pytest.fixture
+def agy_env(tick_env, monkeypatch):
+    """tick_env with an agy process under %7, started at `started["at"]`."""
+    tick_env["started"] = {"at": 1000}
+    tick_env["live_name"] = "shell"
+    monkeypatch.setattr(narrator, "agent_started_at", lambda pane_id: tick_env["started"]["at"])
+    return tick_env
+
+
+def _age(pane_id="%7"):
+    """Put the stored status past MIN_INTERVAL_S."""
+    row = activity.get_pane_status(pane_id)
+    activity.upsert_pane_status(PaneStatusRow(**{**row.__dict__, "generated_at": 1}))
+
+
+def test_tick_narrates_an_antigravity_pane_from_its_screen(agy_env):
+    narrator.tick([_agy_pane()])
+    (prompt,) = agy_env["haiku_calls"]
+    assert "running Antigravity" in prompt
+    assert "Claude Code" not in prompt
+    assert "> implement 1 in a worktree and open a PR for it" in prompt
+    assert "2/4 steps · Running command..." in prompt
+    row = activity.get_pane_status("%7")
+    assert row.status == "fixing flaky reconcile test"
+    assert row.session_id == "antigravity:1000"
+
+
+def test_tick_antigravity_progress_alone_is_not_new_work(agy_env):
+    # The spinner frame, step counter and timer move every second of a turn.
+    narrator.tick([_agy_pane()])
+    _age()
+    narrator.tick([_agy_pane(edit=lambda c: c.replace("⡿", "⣯").replace("2/4 steps", "3/4 steps"))])
+    assert len(agy_env["haiku_calls"]) == 1
+
+
+def test_tick_antigravity_new_conversation_rows_regenerate(agy_env):
+    narrator.tick([_agy_pane()])
+    narrator.tick([_agy_pane(edit=lambda c: c.replace("notes.md", "plan.md"))])
+    assert len(agy_env["haiku_calls"]) == 1  # inside MIN_INTERVAL_S
+    _age()
+    narrator.tick([_agy_pane(edit=lambda c: c.replace("notes.md", "plan.md"))])
+    assert len(agy_env["haiku_calls"]) == 2
+
+
+def test_tick_antigravity_restart_is_a_fresh_thread(agy_env):
+    agy_env["response"] = '{"status": "adding the redirect", "goal": "ship the redirect change", "name": null}'
+    narrator.tick([_agy_pane()])
+    _age()
+    narrator.tick([_agy_pane(edit=lambda c: c.replace("notes.md", "plan.md"))])
+    assert "goal so far: ship the redirect change" in agy_env["haiku_calls"][1]
+    _age()
+    agy_env["started"]["at"] = 2000
+    narrator.tick([_agy_pane(edit=lambda c: c.replace("notes.md", "other.md"))])
+    assert "goal so far: ship the redirect change" not in agy_env["haiku_calls"][2]
+    assert activity.get_pane_status("%7").session_id == "antigravity:2000"
+
+
+def test_tick_skips_an_antigravity_pane_with_no_composer_on_screen(agy_env):
+    narrator.tick([_agy_pane("login")])
+    assert agy_env["haiku_calls"] == []
+
+
+def test_tick_skips_an_antigravity_pane_whose_process_was_not_found(agy_env):
+    agy_env["started"]["at"] = None
+    narrator.tick([_agy_pane()])
+    assert agy_env["haiku_calls"] == []
+
+
+def test_tick_renames_an_antigravity_window(agy_env):
+    agy_env["response"] = '{"status": "adding the redirect", "name": "redirect-uri"}'
+    narrator.tick([_agy_pane()])
+    assert ("rename-window", "-t", "s:3", "redirect-uri") in agy_env["tmux_calls"]
+
+
+def test_antigravity_window_names_say_nothing_about_the_work():
+    assert narrator.is_placeholder_name("agy")
+    assert narrator.is_placeholder_name("antigravity")
+    assert not narrator.is_placeholder_name("shell")
