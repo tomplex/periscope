@@ -2,6 +2,10 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #     "fastapi",
+#     # FastAPI's telemetry (through 0.165.1) passes get_logger() positional
+#     # arguments that opentelemetry-api 1.46.0 made keyword-only: every
+#     # request answers 500. FastAPI asks for >=1.44.0 with no upper bound.
+#     "opentelemetry-api<1.46",
 #     "uvicorn[standard]",
 #     "anthropic",
 #     "httpx",
