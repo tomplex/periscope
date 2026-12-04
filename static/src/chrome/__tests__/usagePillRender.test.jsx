@@ -179,3 +179,68 @@ describe("openUsageDetails", () => {
     expect(render(<UsagePill />)).toContain("is-expanded");
   });
 });
+
+// The meters as usage.parse_antigravity_usage emits them: server order, server labels.
+const GOOGLE = () => ({
+  available: true,
+  fetched_at: NOW(),
+  meters: {
+    "gemini-5h": { label: "Gemini session", percent: 9, resets_at: NOW() + 3600 },
+    "gemini-weekly": { label: "Gemini week", percent: 34, resets_at: NOW() + 86400 },
+  },
+});
+
+describe("<UsagePill> brand marks and the Google row", () => {
+  const claudeOnly = () => ({
+    plan: { default: { available: true, fetched_at: NOW(), meters: meters({ session: 10, week_all: 20 }) } },
+    fallback: null,
+    poke: {},
+  });
+
+  it("opens every Claude row with Claude's mark, and shows no Google row without Google meters", () => {
+    for (const antigravity of [undefined, null, { available: false }, { available: true, meters: {} }]) {
+      usage.value = { ...claudeOnly(), antigravity };
+      const html = render(<UsagePill />);
+      expect(html.match(/aria-label="Claude"/g)).toHaveLength(1);
+      expect(html).not.toContain('aria-label="Google"');
+      expect(html).not.toContain("usage-acct-google");
+    }
+  });
+
+  it("adds a Google row after the Claude accounts, collapsed to its binding meter", () => {
+    usage.value = { ...claudeOnly(), antigravity: GOOGLE() };
+    const html = render(<UsagePill />);
+    expect(html.match(/aria-label="Google"/g)).toHaveLength(1);
+    expect(html.indexOf('aria-label="Claude"')).toBeLessThan(html.indexOf('aria-label="Google"'));
+    const row = html.slice(html.indexOf("usage-acct-google"));
+    // The week meter binds (34% > 9%); the session one waits for a click.
+    expect(row.match(/usage-item-bar/g)).toHaveLength(1);
+    expect(row).toContain(">Gemini week<");
+    expect(row).not.toContain(">Gemini session<");
+    expect(row).toContain("<b>34%</b>");
+    // Shown, not routed: no account letter on it.
+    expect(row).not.toContain("usage-acct-label");
+  });
+
+  it("shows every Google meter, session first, when expanded", () => {
+    usage.value = { ...claudeOnly(), antigravity: GOOGLE() };
+    openUsageDetails();
+    const row = render(<UsagePill />).split("usage-acct-google")[1];
+    expect(row.indexOf("Gemini session")).toBeGreaterThan(-1);
+    expect(row.indexOf("Gemini session")).toBeLessThan(row.indexOf("Gemini week"));
+  });
+
+  it("dims a Google row whose numbers are old", () => {
+    usage.value = { ...claudeOnly(), antigravity: { ...GOOGLE(), fetched_at: NOW() - 86400 } };
+    const html = render(<UsagePill />);
+    expect(html).toContain("usage-acct usage-acct-google is-stale");
+    expect(html).toContain("stale — last updated");
+  });
+
+  it("shows the Google row on its own when no Claude account has meters", () => {
+    usage.value = { plan: {}, fallback: null, poke: {}, antigravity: GOOGLE() };
+    const html = render(<UsagePill />);
+    expect(html).toContain("usage-acct-google");
+    expect(html).not.toContain('aria-label="Claude"');
+  });
+});

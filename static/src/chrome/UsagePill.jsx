@@ -16,12 +16,27 @@
 // launcher's picker, showing only that account's BINDING meter (highest
 // percent) with the existing ok/warn/danger tone. A pinned red bar next to a
 // near-empty one reads at a glance. Click expands to every meter per account.
+//
+// Each row opens with the mark of whose quota it is: Claude's on an account
+// row, Google's on the row for `usage.antigravity` (the quota `agy usage`
+// reports). The Google row is shown, never routed: it has no letter, no pace
+// arrow and no alerts, and it is absent while there is nothing to show.
 import { signal } from "@preact/signals";
 import { multiAccount } from "../accounts.js";
 import { usage } from "../store.js";
 import { relTime } from "../util.js";
+import { BRAND_MARKS } from "./brandMarks.js";
 import { projectsPastLimit } from "./usageRules.js";
-import { hiddenAlerts, isFableKey, summarizeAccounts, wasteMark } from "./usageSummary.js";
+import { hiddenAlerts, isFableKey, summarizeAccounts, summarizeGoogle, wasteMark } from "./usageSummary.js";
+
+function BrandMark({ brand }) {
+  const mark = BRAND_MARKS[brand];
+  return (
+    <svg class="usage-brand" viewBox="0 0 24 24" role="img" aria-label={mark.title} fill={mark.color}>
+      <path d={mark.path} />
+    </svg>
+  );
+}
 
 function fmtTokens(n) {
   if (!n) return "0";
@@ -154,6 +169,15 @@ function acctTitle(a, expanded, poke, waste) {
   return [`account ${a.label}`, ...lines].join("\n\n");
 }
 
+function googleTitle(g, expanded) {
+  const lines = g.meters.map(({ m }) =>
+    [`${m.label}: ${m.percent}% used`, fmtReset(m.resets_at)].filter(Boolean).join("\n  "),
+  );
+  if (g.stale) lines.push(`⚠ stale — last updated ${relTime(g.fetchedAt)} ago`);
+  lines.push(expanded ? "(click to collapse)" : "(click to show every meter)");
+  return ["Google — Antigravity quota", ...lines].join("\n\n");
+}
+
 export function UsagePill() {
   // Expansion is view-only and deliberately unpersisted: the collapsed answer
   // is the one worth having on every load.
@@ -165,12 +189,13 @@ export function UsagePill() {
   // One registered subscription: the pill is a plain usage meter, no letter.
   const multi = multiAccount();
   const waste = new Set(Object.keys(u.plan || {}).filter((id) => wasteMark(u.plan[id], nowSec)));
+  const google = summarizeGoogle(u.antigravity, nowSec);
 
   // Prefer the server-fetched plan percentages. Fall back to the JSONL-derived
   // 5h pill only when NO account has meters — before the first fetch completes,
   // or with every OAuth credential dead. One live account still beats the
   // estimate, so a single dead credential must not trigger the fallback.
-  if (accounts.some((a) => a.available)) {
+  if (accounts.some((a) => a.available) || google.available) {
     return (
       <div
         id="usage"
@@ -183,6 +208,7 @@ export function UsagePill() {
             class={`usage-acct${a.stale ? " is-stale" : ""}`}
             title={acctTitle(a, expanded, u.poke?.[a.id], waste.has(a.id))}
           >
+            <BrandMark brand="claude" />
             {multi && <span class="usage-acct-label">{a.label}</span>}
             {a.available ? (
               (expanded ? a.meters : [a.headline]).map(({ key, label, m }) => (
@@ -207,6 +233,18 @@ export function UsagePill() {
             )}
           </div>
         ))}
+        {google.available && (
+          <div
+            class={`usage-acct usage-acct-google${google.stale ? " is-stale" : ""}`}
+            title={googleTitle(google, expanded)}
+          >
+            <BrandMark brand="google" />
+            {(expanded ? google.meters : [google.headline]).map(({ key, label, m }) => (
+              <MeterBar key={key} label={label} m={m} resets={fmtReset(m.resets_at)} pace={[]} />
+            ))}
+            {google.stale && <span class="usage-stale-mark">⚠</span>}
+          </div>
+        )}
       </div>
     );
   }

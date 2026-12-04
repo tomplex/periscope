@@ -200,9 +200,10 @@ button, input, textarea, select { font-family: inherit; }
 }
 .usage:empty { display: none; }
 
-/* One row per Claude subscription. Collapsed each shows only its binding
-   meter, so "A is full, B has room" reads without a click; expanded gives
-   every meter, one account per line (the meters no longer fit side by side). */
+/* One row per Claude subscription, then one for Google's Antigravity quota.
+   Collapsed each shows only its binding meter, so "A is full, B has room"
+   reads without a click; expanded gives every meter, one account per line
+   (the meters no longer fit side by side). */
 .usage-acct {
   display: inline-flex;
   align-items: center;
@@ -210,6 +211,10 @@ button, input, textarea, select { font-family: inherit; }
   min-width: 0;
 }
 .usage.is-expanded .usage-acct { flex: 1 0 100%; }
+/* Whose quota the row is: the brand's mark in the brand's color. The gap to a
+   letter after it is tighter than the row's, so "✻ A" reads as one label. */
+.usage-brand { width: 12px; height: 12px; flex: none; }
+.usage-brand + .usage-acct-label { margin-left: -5px; }
 .usage-acct-label {
   font-size: 11px;
   font-weight: 600;

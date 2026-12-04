@@ -53,6 +53,27 @@ export function summarizeAccounts(plan, nowSec) {
   });
 }
 
+/** usage_antigravity → { available, stale, fetchedAt, meters, headline }: Google's
+ * quota as `agy usage` reports it, one row. Meters keep the server's order and
+ * its labels: their keys are Antigravity's bucket ids, which meterLabel has no
+ * words for. */
+export function summarizeGoogle(entry, nowSec) {
+  const meters =
+    entry?.available && entry.meters
+      ? Object.entries(entry.meters).map(([key, m]) => ({ key, label: m.label, m }))
+      : [];
+  const available = meters.length > 0;
+  return {
+    available,
+    stale: available && isStale(entry, nowSec),
+    fetchedAt: entry?.fetched_at || null,
+    meters,
+    headline: available
+      ? meters.reduce((best, x) => ((x.m.percent || 0) > (best.m.percent || 0) ? x : best))
+      : null,
+  };
+}
+
 // What the collapsed row hides: the account's other meters that are burning
 // (🔥) or on track to hit their limit (red →). Clawd's mood reads every meter,
 // so the collapsed pill marks these too rather than leave Clawd furious next

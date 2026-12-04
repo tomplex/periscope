@@ -71,8 +71,14 @@ function applyState(data) {
     workspaces.value = data.workspaces || [];
     tracks.value = data.tracks || [];
     syncTabsFromWindows(windows.value);
-    // UsagePill reads { plan, fallback, poke }.
-    usage.value = { plan: data.usage_plan, fallback: data.usage, poke: data.poke || {} };
+    // UsagePill reads { plan, fallback, poke, antigravity }. Everything else
+    // that reads `usage` (alerts, the mascot) reads `plan`, Claude's accounts.
+    usage.value = {
+      plan: data.usage_plan,
+      fallback: data.usage,
+      poke: data.poke || {},
+      antigravity: data.usage_antigravity || null,
+    };
     updateInfo.value = data.update || null;
     resources.value = data.resources || null;
     buildStats.value = data.build_stats || null;
