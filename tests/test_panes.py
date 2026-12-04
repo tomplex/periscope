@@ -32,6 +32,7 @@ from periscope.panes import (
     _agent_last_seen,
     _focused_at,
     _spinner_last_seen,
+    antigravity_state,
     composer_holds,
     composer_ready,
     dialog_matches,
@@ -2108,3 +2109,33 @@ def test_a_question_asked_in_prose_above_the_composer_is_fine():
     rows = "⏺ I've drafted the migration.\n\n  Do you want to run it now?"
     assert composer_holds(_over_composer(rows), "Postgres, please")
     assert composer_ready(_over_composer(rows, "\x1b[39m❯\xa0"))
+
+
+# ---------- Antigravity footer ----------
+
+_AGY_FIXTURES = Path(__file__).parent / "fixtures" / "antigravity" / "1.5.24"
+
+
+@pytest.mark.parametrize(
+    ("screen", "state"),
+    [
+        ("working", "working"),
+        ("idle", "idle"),
+        # Typing blanks the hint; the composer is still waiting on the user.
+        ("composing", "idle"),
+        # No composer under a rule: the login menu says nothing about a turn.
+        ("login", "unknown"),
+    ],
+)
+def test_antigravity_state_reads_the_footer_hint(screen, state):
+    assert antigravity_state((_AGY_FIXTURES / f"{screen}.txt").read_text()) == state
+
+
+def test_antigravity_state_is_unknown_for_a_hint_it_has_not_seen():
+    content = (_AGY_FIXTURES / "idle.txt").read_text().replace("? for shortcuts", "enter to approve")
+    assert antigravity_state(content) == "unknown"
+
+
+def test_antigravity_state_ignores_the_phrase_above_the_footer():
+    content = (_AGY_FIXTURES / "idle.txt").read_text().replace("Edited", "esc to cancel   Edited")
+    assert antigravity_state(content) == "idle"

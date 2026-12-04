@@ -1050,6 +1050,31 @@ def _detect_api_error(lines: list[str]) -> bool:
     return False
 
 
+# Antigravity's footer row: a hint, then a right-aligned `mode · model ·
+# effort`. The hints agy 1.5.24 showed on a live pane, and what each says.
+_AGY_FOOTER_RE = re.compile(r"^(\S.*?)?\s{2,}\S")
+_AGY_HINT_STATES = {"esc to cancel": "working", "? for shortcuts": "idle", "": "idle"}
+
+
+def antigravity_state(content: str) -> str:
+    """working / idle / unknown for a pane the process table says is
+    Antigravity, from the hint on the footer under its composer rule.
+
+    The screen is the source because Antigravity's own conversation index
+    trails it by ~30 s in both directions (measured on agy 1.5.24). A hint
+    not listed is "unknown", never a guess: window_view records no transition
+    for it, so a footer Antigravity rewords costs the state, not a false done."""
+    rows = _strip_escapes(content).splitlines()
+    while rows and not rows[-1].strip():
+        rows.pop()
+    if len(rows) < 2 or not DIALOG_RULE_RE.match(rows[-2]):
+        return "unknown"
+    footer = _AGY_FOOTER_RE.match(rows[-1])
+    if not footer:
+        return "unknown"
+    return _AGY_HINT_STATES.get(footer.group(1) or "", "unknown")
+
+
 def _resolve_state(
     agent: str | None,
     needs_input: bool,

@@ -18,6 +18,7 @@ from collections import deque
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal
 
 log = logging.getLogger(__name__)
 
@@ -153,9 +154,13 @@ def process_snapshot() -> dict[int, ProcessInfo] | None:
     return snapshot
 
 
-def _is_codex_executable(proc: ProcessInfo) -> bool:
+# Executable basename -> agent kind. `agy` is the Antigravity CLI.
+_AGENT_EXECUTABLES = {"codex": "codex", "codex.exe": "codex", "agy": "antigravity"}
+
+
+def _agent_kind(proc: ProcessInfo) -> str | None:
     # Match the executable itself, never an arbitrary mention in argv.
-    return os.path.basename(proc.exe).lower() in {"codex", "codex.exe"}
+    return _AGENT_EXECUTABLES.get(os.path.basename(proc.exe).lower())
 
 
 def is_claude_executable(proc: ProcessInfo) -> bool:
@@ -184,11 +189,13 @@ def descendants(root_pid: int, snapshot: dict[int, ProcessInfo]):
         pending.extend(child.pid for child in children.get(parent, ()))
 
 
-def codex_process_for_pane(pane_id: str, pane_pid: int | str | None) -> bool | None:
-    """Return True/False for verified process evidence, or None on ps failure.
+def agent_process_for_pane(pane_id: str, pane_pid: int | str | None) -> str | Literal[False] | None:
+    """The kind of the nearest agent process under the pane ("codex",
+    "antigravity"), False when the process table shows none, or None on ps
+    failure. Claude is not read here: its session files identify it.
 
     PID start timestamps are part of every cached identity, preventing a
-    recycled PID from inheriting a previous pane's Codex classification.
+    recycled PID from inheriting a previous pane's classification.
     """
     try:
         root_pid = int(pane_pid or 0)
@@ -208,24 +215,22 @@ def codex_process_for_pane(pane_id: str, pane_pid: int | str | None) -> bool | N
     cached = _pane_cache.get(pane_id)
     if cached and cached[:2] == (root_pid, root.started_at):
         agent = snapshot.get(cached[2])
-        if (
-            agent
-            and agent.started_at == cached[3]
-            and not agent.state.upper().startswith("Z")
-            and _is_codex_executable(agent)
-        ):
-            return True
+        if agent and agent.started_at == cached[3] and not agent.state.upper().startswith("Z"):
+            kind = _agent_kind(agent)
+            if kind:
+                return kind
         _pane_cache.pop(pane_id, None)
 
     for proc in descendants(root_pid, snapshot):
-        if not proc.state.upper().startswith("Z") and _is_codex_executable(proc):
+        kind = _agent_kind(proc)
+        if kind and not proc.state.upper().startswith("Z"):
             _pane_cache[pane_id] = (
                 root_pid,
                 root.started_at,
                 proc.pid,
                 proc.started_at,
             )
-            return True
+            return kind
     return False
 
 
