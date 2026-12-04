@@ -18,7 +18,7 @@
 // near-empty one reads at a glance. Click expands to every meter per account.
 //
 // Each row opens with the mark of whose quota it is: Claude's on an account
-// row, Google's on the row for `usage.antigravity` (the quota `agy usage`
+// row, Antigravity's on the row for `usage.antigravity` (the quota `agy usage`
 // reports). The Google row is shown, never routed: it has no letter, no pace
 // arrow and no alerts, and it is absent while there is nothing to show.
 import { signal } from "@preact/signals";
@@ -238,7 +238,7 @@ export function UsagePill() {
             class={`usage-acct usage-acct-google${google.stale ? " is-stale" : ""}`}
             title={googleTitle(google, expanded)}
           >
-            <BrandMark brand="google" />
+            <BrandMark brand="antigravity" />
             {(expanded ? google.meters : [google.headline]).map(({ key, label, m }) => (
               <MeterBar key={key} label={label} m={m} resets={fmtReset(m.resets_at)} pace={[]} />
             ))}

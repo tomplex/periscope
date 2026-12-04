@@ -202,7 +202,7 @@ describe("<UsagePill> brand marks and the Google row", () => {
       usage.value = { ...claudeOnly(), antigravity };
       const html = render(<UsagePill />);
       expect(html.match(/aria-label="Claude"/g)).toHaveLength(1);
-      expect(html).not.toContain('aria-label="Google"');
+      expect(html).not.toContain('aria-label="Antigravity"');
       expect(html).not.toContain("usage-acct-google");
     }
   });
@@ -210,8 +210,8 @@ describe("<UsagePill> brand marks and the Google row", () => {
   it("adds a Google row after the Claude accounts, collapsed to its binding meter", () => {
     usage.value = { ...claudeOnly(), antigravity: GOOGLE() };
     const html = render(<UsagePill />);
-    expect(html.match(/aria-label="Google"/g)).toHaveLength(1);
-    expect(html.indexOf('aria-label="Claude"')).toBeLessThan(html.indexOf('aria-label="Google"'));
+    expect(html.match(/aria-label="Antigravity"/g)).toHaveLength(1);
+    expect(html.indexOf('aria-label="Claude"')).toBeLessThan(html.indexOf('aria-label="Antigravity"'));
     const row = html.slice(html.indexOf("usage-acct-google"));
     // The week meter binds (34% > 9%); the session one waits for a click.
     expect(row.match(/usage-item-bar/g)).toHaveLength(1);
