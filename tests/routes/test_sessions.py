@@ -84,6 +84,29 @@ def test_window_new_codex_builds_typed_command(client, mocker, fresh_activity_db
     assert body["exec"] == f"'/opt/Codex CLI/codex' -C '{cwd}'"
 
 
+def test_window_new_antigravity_runs_plain_agy_in_the_cwd(client, mocker, fresh_activity_db, tmp_path):
+    # agy has no directory flag, so the directory is the window's; the header's
+    # effort pin and Claude's account stay out of its command line.
+    cwd = tmp_path / "repo with spaces"
+    cwd.mkdir()
+    _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="3", pane_id="%agy"))
+    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
+    _patch(mocker, "_run", return_value=(0, ""))
+    _patch(mocker, "stamp_new_window", return_value="feed0003")
+    mocker.patch("periscope.store.get_settings", return_value={"spawn_effort": "xhigh"})
+
+    r = client.post(
+        "/api/window/new",
+        params={"session": "untracked", "mode": "agent", "agent": "antigravity", "cwd": str(cwd)},
+    )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["agent"], body["exec"], body["effort"]) == ("antigravity", "agy", "default")
+    created = next(c.args for c in mutate.call_args_list if c.args[0] == "new-window")
+    assert created[created.index("-c") + 1] == str(cwd)
+
+
 def test_window_new_rejects_invalid_agent(client):
     r = client.post("/api/window/new?session=untracked&mode=agent&agent=other")
     assert r.status_code == 422

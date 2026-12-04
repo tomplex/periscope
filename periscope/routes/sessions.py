@@ -24,7 +24,6 @@ import shlex
 import sqlite3
 import time
 from pathlib import Path
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
@@ -317,7 +316,7 @@ def _window_new_plain(
     mode: str,
     cwd_param: str | None = None,
     branch: str | None = None,
-    agent: Literal["claude", "codex"] = "claude",
+    agent: config.Agent = "claude",
     account: str | None = None,
     profile: str | None = None,
     model: str | None = None,
@@ -543,7 +542,7 @@ def window_new(
     resume_id: str | None = None,
     cwd: str | None = None,
     branch: str | None = None,
-    agent: Literal["claude", "codex"] = "claude",
+    agent: config.Agent = "claude",
     account: str | None = None,
     profile: str | None = None,
     model: str | None = None,

@@ -6,12 +6,12 @@ the per-tab tag map lives in periscope.activity (pane_workspaces table).
 """
 
 import subprocess
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from periscope import activity, open_ops, worktree_spawn
+from periscope.config import Agent
 from periscope.workspaces import (
     archive_workspace,
     create_workspace,
@@ -94,7 +94,7 @@ def workspaces_untag(body: UntagBody):
 class SpawnBody(BaseModel):
     workspace_id: str
     branch: str
-    agent: Literal["claude", "codex"] = "claude"
+    agent: Agent = "claude"
 
 
 @router.post("/api/workspaces/spawn")

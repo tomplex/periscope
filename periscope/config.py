@@ -170,8 +170,12 @@ def codex_exec() -> str:
     return os.environ.get("PERISCOPE_CODEX_EXEC") or shutil.which("codex") or "codex"
 
 
+# The agent kinds periscope launches. "antigravity" is the Antigravity CLI, `agy`.
+Agent = Literal["claude", "codex", "antigravity"]
+
+
 def build_agent_command(
-    agent: Literal["claude", "codex"],
+    agent: Agent,
     *,
     cwd: str,
     resume_id: str | None = None,
@@ -179,8 +183,8 @@ def build_agent_command(
     session_id: str | None = None,
 ) -> list[str]:
     """Build a typed agent argv. Shell serialization belongs at the tmux edge.
-    `effort` is the pin value and `session_id` names a new Claude session; codex has no equivalent of either
-    and ignores them."""
+    `effort` is the pin value and `session_id` names a new Claude session: both are Claude's alone, and the
+    other kinds run on their own settings. agy takes no directory flag; it works in the window's cwd."""
     if agent == "claude":
         argv = shlex.split(claude_exec())
         if resume_id:
@@ -196,6 +200,8 @@ def build_agent_command(
             argv.extend(["resume", resume_id])
         argv.extend(["-C", cwd])
         return argv
+    if agent == "antigravity":
+        return ["agy", "--conversation", resume_id] if resume_id else ["agy"]
     raise ValueError(f"unsupported agent: {agent}")
 
 
