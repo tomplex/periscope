@@ -1362,8 +1362,11 @@ def _list_windows_rows(out):
 @needs_tmux
 def test_list_windows_matches_list_windows_on_a_live_server(tmux_test_server):
     def t(*args):
+        # -f /dev/null: the first call boots the server, which would otherwise
+        # source ~/.tmux.conf. The indexes below are tmux's defaults; a config
+        # with base-index or pane-base-index 1 has no window 0 or pane 0.
         return subprocess.run(
-            ["tmux", "-L", tmux_test_server, *args], check=True, capture_output=True, text=True
+            ["tmux", "-L", tmux_test_server, "-f", "/dev/null", *args], check=True, capture_output=True, text=True
         ).stdout
 
     t("new-session", "-d", "-s", "alpha", "-n", "one", "cat")
