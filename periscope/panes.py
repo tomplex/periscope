@@ -1052,8 +1052,9 @@ def _detect_api_error(lines: list[str]) -> bool:
 
 # Antigravity's footer row: a hint, then a right-aligned `mode · model · effort`.
 _AGY_FOOTER_RE = re.compile(r"^(\S.*?)?\s{2,}\S")
-# A braille spinner frame opens the progress row above the composer.
-_AGY_SPINNER_RE = re.compile(r"^[⠁-⣿]\s")
+# A braille spinner frame, two spaces, then the step text: the progress row
+# above the composer (`⣽  Running command... 1s`).
+_AGY_SPINNER_RE = re.compile(r"^[⠁-⣿]\s{2}\S")
 # The progress row sits this close above the composer's top rule: a `└ Tip:`
 # line can come between them.
 _AGY_SPINNER_REACH = 3

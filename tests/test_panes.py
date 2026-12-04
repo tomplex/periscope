@@ -2149,3 +2149,10 @@ def test_antigravity_state_ignores_a_spinner_far_above_the_composer():
     # A braille glyph in the conversation is output, not the progress row.
     content = "⣯  spinner art in a reply\none\ntwo\nthree\n" + (_AGY_FIXTURES / "idle.txt").read_text()
     assert antigravity_state(content) == "idle"
+
+
+def test_antigravity_state_reads_only_the_progress_rows_shape_as_a_spinner():
+    # A reply's last line opening with a braille glyph sits where the progress
+    # row would; it lacks that row's two-space gap, so the pane is still idle.
+    idle = (_AGY_FIXTURES / "idle.txt").read_text()
+    assert antigravity_state("⠙ Building...\n" + idle.split("\n", 1)[1]) == "idle"

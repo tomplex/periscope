@@ -112,6 +112,17 @@ def test_window_new_rejects_invalid_agent(client):
     assert r.status_code == 422
 
 
+def test_window_new_refuses_an_antigravity_resume(client, mocker):
+    # The generic resume below it is Claude's: it would run `claude --resume <agy conversation id>`.
+    resume = _patch(mocker, "_window_new_resume")
+    r = client.post(
+        "/api/window/new",
+        params={"session": "t", "mode": "resume", "agent": "antigravity", "resume_id": "0a451c69"},
+    )
+    assert r.status_code == 400
+    resume.assert_not_called()
+
+
 def test_window_new_resume_unknown_session_id(client, mocker):
     _patch(mocker, "jsonl_for_session", return_value=None)
     r = client.post("/api/window/new?session=resumes&mode=resume&resume_id=nope")

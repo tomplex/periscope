@@ -563,6 +563,9 @@ def window_new(
     # contract. `mode=resume` synthesizes the command from resume_id.
     if mode == "resume" and agent == "codex":
         return _window_new_codex_resume(session, resume_id, cwd, branch)
+    if mode == "resume" and agent == "antigravity":
+        # Below is Claude's resume: it would hand an agy conversation id to `claude --resume`.
+        raise HTTPException(400, "resume is not supported for antigravity")
 
     if not exec_cmd:
         if mode in ("claude", "vim", "shell"):

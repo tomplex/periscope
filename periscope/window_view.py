@@ -362,7 +362,15 @@ def build_window_view(
     cache_key = (target, w.get("pane_id", ""))
     cached = _view_cache.get(cache_key)
     parsed: dict  # unify the cache-hit (dict copy) and capture/error branches
-    if cached is not None and cached["activity"] == window_activity and cached["parsed"].get("state") in _QUIET_STATES:
+    # A parse cached before agy's process was seen holds no reading of its
+    # chrome, so it is not reused: the pane would read idle on a login menu.
+    unread_antigravity = live == "antigravity" and cached is not None and cached["parsed"].get("agent") != "antigravity"
+    if (
+        cached is not None
+        and cached["activity"] == window_activity
+        and cached["parsed"].get("state") in _QUIET_STATES
+        and not unread_antigravity
+    ):
         # No new output since last poll and the pane is quiet — reuse the
         # parsed result, skip the capture() subprocess + smoothing. Downstream
         # assembly (stamps, git, channel) still runs every poll below.
@@ -374,20 +382,30 @@ def build_window_view(
             parsed = parse_pane(content)
         except Exception as e:
             parsed = {"error": str(e), "state": "error", "agent": None}
+        # What this screen says, before smoothing: a Claude that just quit in
+        # this pane stays "claude" there for AGENT_STICKY_S.
+        screen_agent = parsed.get("agent")
 
         # Hysteresis: smooth out per-poll detection gaps so cards / modal
         # subtitles don't flicker between "thinking" and idle.
         smooth_parsed(pane_id=w.get("pane_id", ""), parsed=parsed)
 
-        # Antigravity's state is its footer, so it is read with the capture
-        # and a quiet pane's cached parse carries it.
-        if live == "antigravity" and content is not None and parsed.get("agent") != "claude":
+        # Antigravity's state is its composer chrome, so it is read with the
+        # capture and a quiet pane's cached parse carries it. The fields
+        # parse_pane read as Claude's are cleared: on an agy screen its
+        # last_line is the footer row, which the done banner would quote.
+        if live == "antigravity" and content is not None and screen_agent != "claude":
             parsed.update(
                 agent="antigravity",
                 state=antigravity_state(content),
                 needs_input=False,
                 asked_question=False,
                 waiting_for=None,
+                spinner=None,
+                pending_input=None,
+                recap=None,
+                last_line=None,
+                api_error=False,
             )
 
         _view_cache[cache_key] = {

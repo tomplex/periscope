@@ -379,6 +379,35 @@ def test_antigravity_exit_returns_the_pane_to_a_shell(mocker, clean_state):
     assert (view["agent"], view["state"]) == (None, "shell")
 
 
+def test_antigravity_view_carries_none_of_the_footer_as_agent_output(mocker, clean_state):
+    # parse_pane's last_line on an agy screen is the footer row; the done
+    # banner would quote "? for shortcuts auto · Gemini 4 Argon · medium".
+    _antigravity_view(mocker, "working", now_ts=1000, activity=1)
+    view = _antigravity_view(mocker, "idle", now_ts=1010, activity=2)
+    assert view["state"] == "done"
+    assert (view["last_line"], view["recap"], view["pending_input"]) == (None, None, None)
+
+
+def test_antigravity_started_where_claude_just_quit_is_antigravity(mocker, clean_state):
+    # smooth_agent keeps the pane "claude" for AGENT_STICKY_S after Claude's
+    # composer leaves the screen; the agy screen and process outrank that.
+    from periscope import panes
+
+    panes._agent_last_seen["%5"] = ("claude", panes.time.time() - 30)
+    view = _antigravity_view(mocker, "working", now_ts=1000, activity=1)
+    assert (view["agent"], view["state"]) == ("antigravity", "working")
+
+
+def test_antigravity_parse_cached_before_its_process_was_seen_is_reread(mocker, clean_state):
+    # The poll that captured agy's login menu ran on a process table from
+    # before the exec, so the parse was cached as a quiet shell. The next
+    # poll sees the process with no new output: it reads the screen rather
+    # than calling a login menu idle.
+    _antigravity_view(mocker, "login", now_ts=1000, activity=7, live=False)
+    view = _antigravity_view(mocker, "login", now_ts=1003, activity=7)
+    assert (view["agent"], view["state"]) == ("antigravity", "unknown")
+
+
 def test_antigravity_does_not_surface_claude_channel_attention(mocker, clean_state):
     mocker.patch(
         "periscope.window_view.channel_state_for",
