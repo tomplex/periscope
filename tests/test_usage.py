@@ -1017,9 +1017,28 @@ def test_parse_antigravity_usage_is_unavailable_for_a_shape_it_does_not_know(dat
     assert parse_antigravity_usage(data) == {"available": False}
 
 
-def test_fetch_antigravity_usage_leaves_no_log_file_behind(monkeypatch):
+def test_parse_antigravity_usage_leaves_out_only_the_bucket_it_cannot_read():
+    # An agy update that adds a window, or drops a field from one bucket, must
+    # not take the meters that still parse down with it.
+    import copy
+
+    from periscope.usage import parse_antigravity_usage
+
+    data = copy.deepcopy(_AGY_USAGE)
+    gemini = data["command"]["data"]["groups"][0]["buckets"]
+    gemini.append({"id": "gemini-daily", "window": "daily", "remaining_fraction": 0.5, "reset_time": "soon"})
+    del gemini[0]["reset_time"]
+    assert list(parse_antigravity_usage(data)["meters"]) == ["gemini-5h"]
+
+
+def test_fetch_antigravity_usage_leaves_no_log_file_and_no_agent_process(monkeypatch):
     # Without --log-file every call writes ~13 KB under ~/.gemini/antigravity-cli/log;
-    # agy takes the flag only before the subcommand.
+    # agy takes the flag only before the subcommand. And the child is not named
+    # `agy`: a process of that name under a pane makes the pane an Antigravity
+    # agent (agent_processes), which a dev server's own pane would become for
+    # the length of every fetch.
+    from periscope import agent_processes
+
     usage = _fresh_antigravity(monkeypatch)
     calls = []
 
@@ -1031,33 +1050,47 @@ def test_fetch_antigravity_usage_leaves_no_log_file_behind(monkeypatch):
     monkeypatch.setattr(usage.subprocess, "run", run)
     assert usage.fetch_antigravity_usage()["meters"]["gemini-5h"]["percent"] == 9
     ((argv, kw),) = calls
-    assert argv == ["/opt/bin/agy", "--log-file", "/dev/null", "usage", "--json"]
+    assert argv[1:] == ["--log-file", "/dev/null", "usage", "--json"]
+    assert kw["executable"] == "/opt/bin/agy"
     assert kw["timeout"] == 20
+    child = agent_processes.ProcessInfo(pid=2, ppid=1, started_at=0, exe=argv[0], argv=" ".join(argv), state="S")
+    assert agent_processes._agent_kind(child) is None
 
 
-def test_fetch_antigravity_usage_without_agy_is_silent(monkeypatch, caplog):
+def test_fetch_antigravity_usage_without_agy_has_nothing_to_show_and_says_nothing(monkeypatch, caplog):
     usage = _fresh_antigravity(monkeypatch)
     monkeypatch.setattr(usage.shutil, "which", lambda name: None)
     monkeypatch.setattr(usage.subprocess, "run", lambda *a, **kw: pytest.fail("no agy to run"))
-    assert usage.fetch_antigravity_usage() is None
+    assert usage.fetch_antigravity_usage() == {"available": False}
     assert caplog.records == []
 
 
-def test_fetch_antigravity_usage_warns_once_per_kind_of_failure(monkeypatch, caplog):
-    # A logged-out agy fails every minute; one line says so.
+def test_fetch_antigravity_usage_warns_once_per_kind_of_failure_until_it_works_again(monkeypatch, caplog):
+    # A logged-out agy fails every minute; one line says so, whatever changes
+    # in its message from one attempt to the next. A success ends the episode,
+    # so the next logout is logged too.
     usage = _fresh_antigravity(monkeypatch)
-    monkeypatch.setattr(usage.shutil, "which", lambda name: "/opt/bin/agy")
-    monkeypatch.setattr(
-        usage.subprocess,
-        "run",
-        lambda argv, **kw: usage.subprocess.CompletedProcess(
-            argv, 1, stdout="", stderr="You are not logged into Antigravity."
-        ),
+    results = iter(
+        [
+            (1, "", "10:01 not logged in"),
+            (1, "", "10:02 not logged in"),
+            (0, _json.dumps(_AGY_USAGE), ""),
+            (1, "", "11:00 not logged in"),
+        ]
     )
+
+    def run(argv, **kw):
+        code, out, err = next(results)
+        return usage.subprocess.CompletedProcess(argv, code, stdout=out, stderr=err)
+
+    monkeypatch.setattr(usage.shutil, "which", lambda name: "/opt/bin/agy")
+    monkeypatch.setattr(usage.subprocess, "run", run)
     assert usage.fetch_antigravity_usage() is None
     assert usage.fetch_antigravity_usage() is None
-    assert [r.levelname for r in caplog.records] == ["WARNING"]
-    assert "not logged into Antigravity" in caplog.text
+    assert [r.getMessage() for r in caplog.records] == ["antigravity usage fetch failed (exit 1): 10:01 not logged in"]
+    assert usage.fetch_antigravity_usage()["available"] is True
+    assert usage.fetch_antigravity_usage() is None
+    assert len(caplog.records) == 2
 
 
 def test_cached_antigravity_usage_starts_one_refresh_when_due(monkeypatch):
@@ -1085,6 +1118,16 @@ def test_refresh_antigravity_usage_keeps_the_last_numbers_through_a_failure(monk
     assert usage._antigravity["data"] == data
     assert usage._antigravity["in_flight"] is False
     assert usage._antigravity["next_at"] <= time.time() + usage.PLAN_USAGE_RETRY_S
+
+
+def test_refresh_antigravity_usage_drops_the_numbers_once_agy_is_gone(monkeypatch):
+    # Uninstalled is not a failed fetch: nothing will refresh the row, so it goes.
+    data = {"available": True, "meters": {}, "fetched_at": 1}
+    usage = _fresh_antigravity(monkeypatch, data=data, in_flight=True)
+    monkeypatch.setattr(usage.shutil, "which", lambda name: None)
+    usage._refresh_antigravity_usage_into_cache()
+    assert usage._antigravity["data"] == {"available": False}
+    assert usage._antigravity["next_at"] > time.time() + usage.PLAN_USAGE_RETRY_S
 
 
 def test_refresh_antigravity_usage_stamps_a_fetch_and_writes_no_samples(monkeypatch):
