@@ -9,40 +9,22 @@ import json
 import os
 import shlex
 import sqlite3
-import subprocess
 import time
 from pathlib import Path
 
 from fastapi import APIRouter
 
-from periscope import config, forks
+from periscope import config, forks, updater
 from periscope.codex_hook_config import EVENTS, codex_home, command_for
 from periscope.tmux_persist import status as resurrect_status
 
 router = APIRouter()
 
 
-def _git_short_sha() -> str:
-    """Captured at module load. Falls back to 'unknown' if git isn't on
-    PATH or the working tree isn't a git repo — the launchd PATH is
-    minimal and the worktree case is well-defined."""
-    try:
-        out = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=config.REPO_ROOT,
-            capture_output=True,
-            text=True,
-            timeout=2.0,
-        )
-        if out.returncode == 0:
-            return out.stdout.strip()
-    except (subprocess.SubprocessError, OSError):
-        pass
-    return "unknown"
-
-
 _BOOT_TS = time.time()
-_VERSION = _git_short_sha()
+# The boot snapshot of HEAD; 'unknown' when git can't answer (absent from the
+# launchd PATH), which `bin/periscope update` treats as success.
+_VERSION = updater.RUNNING["sha"] or "unknown"
 CODEX_HOOK_STALE_S = 7 * 24 * 60 * 60
 
 

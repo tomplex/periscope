@@ -11,11 +11,15 @@ def test_get_settings_returns_block(client, mocker):
     # editors_available rides along so the modal populates its dropdown from a
     # single request. Derived, never persisted.
     mocker.patch("periscope.routes.settings.detect_editors", return_value=["Cursor"])
+    # version rides along for the title row.
+    version = {"running": {"release": "v0.5.1", "ahead": 0, "sha": "7b431b67"}, "checkout": None}
+    mocker.patch("periscope.updater.version", return_value=version)
     r = client.get("/api/settings")
     assert r.status_code == 200
     assert r.json() == {
         "settings": {"cleanup_idle_days": 14},
         "editors_available": ["Cursor"],
+        "version": version,
     }
 
 

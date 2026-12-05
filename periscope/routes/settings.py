@@ -6,7 +6,7 @@ import re
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, StrictInt
 
-from periscope import config
+from periscope import config, updater
 from periscope.editors import detect_editors
 from periscope.store import get_accounts, get_settings, update_settings
 
@@ -24,7 +24,9 @@ def settings_get():
     # editors_available rides along so the modal populates its dropdown from
     # one request. It is derived (a scan of /Applications), never persisted —
     # an editor uninstalled since the setting was written just drops out.
-    return {"settings": get_settings(), "editors_available": detect_editors()}
+    # version is read now too, so a checkout moved since boot shows as a
+    # pending restart in the title row.
+    return {"settings": get_settings(), "editors_available": detect_editors(), "version": updater.version()}
 
 
 class SettingsPatch(BaseModel):

@@ -2014,6 +2014,20 @@ body.modal-open { overflow: hidden; }
   color: var(--fg-0);
   font: inherit;
 }
+/* Settings' title row: the running version (overlays/VersionLine.jsx). Outranks
+   `.settings-modal-head button`, which sizes the × close. fg-2, not fg-3: it is a
+   control at rest, and fg-3 reads 2.6:1 on the card. */
+.settings-modal-head .settings-version {
+  display: inline-flex; align-items: baseline; gap: 0.4em; margin: 0 6px 0 auto; padding: 1px 4px;
+  border: 0; border-radius: 3px; background: none; cursor: pointer; white-space: nowrap;
+  font: 400 11px/1.4 var(--sans); color: var(--fg-2); transition: color 0.12s;
+}
+.settings-modal-head .settings-version:hover { color: var(--fg-1); }
+.settings-modal-head .settings-version:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.settings-version-ref { font-family: var(--mono); font-size: 10px; }
+.settings-version-sep { color: var(--fg-3); }
+.settings-version-flag { color: var(--fg-1); transition: color 0.12s; }
+.settings-version:hover .settings-version-flag { color: var(--fg-0); }
 .settings-idle-close { margin-bottom: 0.75em; }
 .settings-idle-close-row { display: flex; align-items: baseline; gap: 0.5em; font-size: 0.9em; }
 /* ID-qualified to outrank #settings-form label / input, which are full-width blocks. */
