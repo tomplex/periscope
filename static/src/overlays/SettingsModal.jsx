@@ -17,6 +17,7 @@ import { modalRequest } from "./modalRequest.js";
 import { NotifySettings } from "./NotifySettings.jsx";
 import { TabColourPicker } from "./TabColourPicker.jsx";
 import { TamaPicker } from "./TamaPicker.jsx";
+import { VersionLine } from "./VersionLine.jsx";
 
 const open = signal(false);
 
@@ -41,6 +42,7 @@ export function SettingsModal() {
   const [editor, setEditor] = useState("");
   const [editorsAvailable, setEditorsAvailable] = useState([]);
   const [roots, setRoots] = useState("");   // textarea text, one root per line
+  const [version, setVersion] = useState(null);
 
   useEffect(() => {
     const btn = document.getElementById("settings-btn");
@@ -51,10 +53,12 @@ export function SettingsModal() {
   useEffect(() => {
     if (!open.value) return;
     setError("");
+    setVersion(null);  // a failed load must not show the last open's version
     (async () => {
       const { data: body, error: err } = await modalRequest("load settings", "/api/settings");
       if (err) { setError(err); return; }
       const s = body.settings || {};
+      setVersion(body.version ?? null);
       setIdleDays(s.cleanup_idle_days ?? 14);
       setLayoutDefault(s.worktree_layout_default ?? "sibling");
       setOverrides(Object.entries(s.worktree_layout_overrides || {}).map(([repo, layout]) => ({ repo, layout })));
@@ -120,6 +124,7 @@ export function SettingsModal() {
       <div class="settings-modal-card">
         <header class="settings-modal-head">
           <h2>🛠 settings</h2>
+          <VersionLine version={version} />
           <button id="settings-modal-close" title="close" onClick={close}>×</button>
         </header>
         <form id="settings-form" onSubmit={handleSubmit}>
