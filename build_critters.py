@@ -33,6 +33,8 @@ else, so a new SVG fails loudly instead of drawing wrong):
     and data-limb-color (optionally data-limb-outline, data-limb-tip="spade"); a <g class="hold-rest">
     is what a holding pose hides (a resting tail curled up instead); a `<g class="hold-arms">` is the
     side arms a two-handed hold (the controller) puts on the prop.
+  - what a hat hides (an antenna, ears, horns) is a `<g class="hat-hides">`, at any depth: Nox's and
+    Octocat's ears sit inside both copies of their outlined head.
   - a critter's legs are a `<g class="legs">` (legs that stride and hide when seated) or
     `<g class="legs-kept">` (legs that stride but stay when seated — Nox's toes, Jelly's tentacles).
 """
@@ -60,6 +62,7 @@ MOODS = {"mood-calm": "calm", "mood-grumpy": "grumpy", "mood-furious": "furious"
 FACES = {"face-happy": "happy", "face-x": "x", "face-worried": "worried", "face-down": "down"}
 HOLD_REST = "hold-rest"  # what a holding pose hides: the resting tail it curls up instead
 HOLD_ARMS = "hold-arms"  # the side arms a two-handed hold (the controller) puts on the prop
+HAT_HIDES = "hat-hides"  # what a hat hides: an antenna, ears, horns
 LEGS = "legs"  # legs that stride, and a seated critter hides (critters.js strideRoot, placement)
 LEGS_KEPT = "legs-kept"  # legs that stride but stay when it sits: Nox's toes, Jelly's tentacles
 LIMB_STYLES = ("arm", "tentacle", "tail")
@@ -87,11 +90,11 @@ def paint(el: ET.Element) -> dict:
 def mood_of(el: ET.Element) -> str | None:
     cls = el.get("class")
     # these layers aren't drawn by mood
-    if cls is None or cls in FACES or cls in (HOLD_REST, HOLD_ARMS, LEGS, LEGS_KEPT):
+    if cls is None or cls in FACES or cls in (HOLD_REST, HOLD_ARMS, HAT_HIDES, LEGS, LEGS_KEPT):
         return None
     if cls not in MOODS:
         raise ValueError(
-            f"unknown class {cls!r} (expected one of {sorted({*MOODS, *FACES, HOLD_REST, HOLD_ARMS, LEGS, LEGS_KEPT})!r})"
+            f"unknown class {cls!r} (expected one of {sorted({*MOODS, *FACES, HOLD_REST, HOLD_ARMS, HAT_HIDES, LEGS, LEGS_KEPT})!r})"
         )
     return MOODS[cls]
 
@@ -437,6 +440,8 @@ def _convert(cid: str, svg: Path, sheet: Sheet) -> dict:
                 raise ValueError(f"{svg.name}: {HOLD_REST} must be a <g>, not a <rect>")
             if el.get("class") == HOLD_ARMS:
                 raise ValueError(f"{svg.name}: {HOLD_ARMS} must be a <g>, not a <rect>")
+            if el.get("class") == HAT_HIDES:
+                raise ValueError(f"{svg.name}: {HAT_HIDES} must be a <g>, not a <rect>")
             if el.get("class") == LEGS:
                 raise ValueError(f"{svg.name}: {LEGS} must be a <g>, not a <rect>")
             if el.get("class") == LEGS_KEPT:
@@ -503,6 +508,8 @@ def _convert(cid: str, svg: Path, sheet: Sheet) -> dict:
                 out["rest"] = True
             if el.get("class") == HOLD_ARMS:
                 out["arms"] = True
+            if el.get("class") == HAT_HIDES:
+                out["hatHides"] = True
             if el.get("class") == LEGS:
                 out["legs"] = True
             if el.get("class") == LEGS_KEPT:

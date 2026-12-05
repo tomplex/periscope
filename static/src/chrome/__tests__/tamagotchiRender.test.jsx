@@ -927,6 +927,15 @@ describe("critters at their pastimes", () => {
     expect(scene(nox, "cycle")).toContain(`transform="${hatTransform(nox.sprite)}"><g class="tama-helmet"`);
   });
 
+  it("puts its antenna under a hat or headwear, but not under the snowcap", () => {
+    const scope = critterById("scope");
+    const periscope = '<rect x="11" y="1" width="5" height="2"';
+    expect(scene(scope, "run", { season: "summer" })).toContain(periscope);
+    expect(scene(scope, "run", { season: "winter" })).toContain(periscope); // the snowcap: snow, not a hat
+    expect(scene(scope, "run", { occasion: "yearend" })).not.toContain(periscope);
+    expect(scene(scope, "cycle")).not.toContain(periscope); // the helmet
+  });
+
   it("seats the head props on the critter's head at a pastime too", () => {
     const seat = `transform="${hatTransform(nox.sprite)}">`;
     expect(scene(nox, "sled", { season: "winter" })).toContain(`${seat}<rect class="tama-snowcap"`);

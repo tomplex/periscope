@@ -29,14 +29,15 @@ const flushStroke = (a) => (a?.stroke ? { stroke: FLUSH, "stroke-width": a["stro
 // In flush mode (`flush`, Critter's furious wash): mood layers and paths are
 // left out; rects and groups carry no fill of their own (the wrapper's
 // `tama-flush` fill applies) but keep a stroke, recoloured via `flushStroke`
-// above; every other visibility rule (`rest`, `paws`, `seated`, `hide`,
-// `asleep`) still applies and still threads through the recursion.
-function Node({ n, mood, asleep, hide, tint, rest, paws, seated, flush }) {
+// above; every other visibility rule (`rest`, `paws`, `seated`, `hatted`,
+// `hide`, `asleep`) still applies and still threads through the recursion.
+function Node({ n, mood, asleep, hide, tint, rest, paws, seated, hatted, flush }) {
   if (flush && n.mood) return null; // mood layers aren't body: the furious layer is redrawn separately, crisp
   if (n.mood && n.mood !== mood) return null;
   if (rest && n.rest) return null;
   if (paws && n.arms) return null;
   if (seated && n.legs && !n.keepSeated) return null;
+  if (hatted && n.hatHides) return null;
   if ((asleep || hide) && n.role === "glint") return null;
   if (hide && n.role === "eye") return null;
   if (n.r) {
@@ -55,7 +56,7 @@ function Node({ n, mood, asleep, hide, tint, rest, paws, seated, flush }) {
     }
     return (
       <g class={n.anim || n.cls} {...flushStroke(n.a)}>
-        {n.g.map((c, i) => <Node key={i} n={c} mood={mood} asleep={asleep} hide={hide} rest={rest} paws={paws} seated={seated} flush />)}
+        {n.g.map((c, i) => <Node key={i} n={c} mood={mood} asleep={asleep} hide={hide} rest={rest} paws={paws} seated={seated} hatted={hatted} flush />)}
       </g>
     );
   }
@@ -68,7 +69,7 @@ function Node({ n, mood, asleep, hide, tint, rest, paws, seated, flush }) {
   // ever animated.
   return (
     <g class={n.anim || n.cls} data-mood={n.mood} data-role={n.role} {...painted(n.a, tint)}>
-      {n.g.map((c, i) => <Node key={i} n={c} mood={mood} asleep={asleep} hide={hide} tint={tint} rest={rest} paws={paws} seated={seated} />)}
+      {n.g.map((c, i) => <Node key={i} n={c} mood={mood} asleep={asleep} hide={hide} tint={tint} rest={rest} paws={paws} seated={seated} hatted={hatted} />)}
     </g>
   );
 }
@@ -95,12 +96,13 @@ function Node({ n, mood, asleep, hide, tint, rest, paws, seated, flush }) {
 // (HOLDING has no `code`) — if they ever did, a limb-cheerer would draw two
 // limbs. `seated`: the legs it hides sitting go (critters.js placement
 // lowers it onto the seat); `stride`: its legs step (critters.js strideRoot).
+// `hatted`: its antenna, ears or horns go under the hat.
 // Furious, its silhouette washes red like Clawd's flush (`tama-flush`), with
 // its role-tagged eyes/lids and own furious face drawn once, crisp, on top of
 // the wash (Nox's and Moss's role-less eyes have no role to redraw, so they
 // just take the tint, like the approved draft), and gritted teeth in its
 // shouting mouth (critters.js teethGlyph).
-export function Critter({ sprite, mood = "calm", asleep = false, face = null, startle = false, tint = 0, worn = null, holding = null, tip = null, paws = false, cheer = false, seated = false, stride = false, children }) {
+export function Critter({ sprite, mood = "calm", asleep = false, face = null, startle = false, tint = 0, worn = null, holding = null, tip = null, paws = false, cheer = false, seated = false, stride = false, hatted = false, children }) {
   const hide = EYE_FACES.has(face);
   const reach = tip ?? (holding && HOLDS[holding] ? holdTip(sprite, holding) : null);
   const rest = !!reach || (cheer && cheersWithLimb(sprite));
@@ -123,7 +125,7 @@ export function Critter({ sprite, mood = "calm", asleep = false, face = null, st
     // ghost-blinking the eyes. Entering or leaving furious now remounts the
     // whole critter, so every copy starts together.
     <g key={furious ? "furious" : "calm"} class="critter" data-face={face || undefined} data-worn={worn || undefined} data-holding={holding || undefined}>
-      {bodyNodes.map((n, i) => <Node key={i} n={n} mood={mood} asleep={asleep} hide={hide} tint={tint} rest={rest} paws={paws} seated={seated} />)}
+      {bodyNodes.map((n, i) => <Node key={i} n={n} mood={mood} asleep={asleep} hide={hide} tint={tint} rest={rest} paws={paws} seated={seated} hatted={hatted} />)}
       {face && faceGlyphs(sprite, face).map((n, i) => <Node key={`face-${i}`} n={n} mood={mood} tint={tint} />)}
       {worn && wornGlyphs(sprite, worn).map((n, i) => <Node key={`worn-${i}`} n={n} mood={mood} tint={tint} />)}
       {startle && startleGlyph(sprite, !!reach).map((n, i) => <Node key={`startle-${i}`} n={n} mood={mood} tint={tint} />)}
@@ -132,11 +134,11 @@ export function Critter({ sprite, mood = "calm", asleep = false, face = null, st
       {cheer && cheerGlyphs(sprite).map((n, i) => <Node key={`cheer-${i}`} n={n} mood={mood} tint={tint} />)}
       {furious && (
         <g class="tama-flush" fill={FLUSH} opacity="0.5">
-          {rootNodes.map((n, i) => <Node key={i} n={n} mood={mood} hide={hide} rest={rest} paws={paws} seated={seated} flush />)}
+          {rootNodes.map((n, i) => <Node key={i} n={n} mood={mood} hide={hide} rest={rest} paws={paws} seated={seated} hatted={hatted} flush />)}
           {reach && limbGlyphs(sprite, holding, reach).map((n, i) => <Node key={`hold-${i}`} n={n} mood={mood} flush />)}
         </g>
       )}
-      {furious && faceNodes.map((n, i) => <Node key={`fu-${i}`} n={n} mood={mood} asleep={asleep} hide={hide} tint={tint} rest={rest} paws={paws} seated={seated} />)}
+      {furious && faceNodes.map((n, i) => <Node key={`fu-${i}`} n={n} mood={mood} asleep={asleep} hide={hide} tint={tint} rest={rest} paws={paws} seated={seated} hatted={hatted} />)}
       {furious && teethGlyph(sprite).map((n, i) => <Node key={`teeth-${i}`} n={n} mood={mood} tint={tint} />)}
     </g>
   );

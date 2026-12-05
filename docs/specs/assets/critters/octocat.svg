@@ -19,14 +19,18 @@
           </g>
         </g>
         <g fill="#24292f" stroke="#6e7781" stroke-width="1">
-          <rect x="4" y="2" width="1" height="2"></rect><rect x="5" y="3" width="1" height="1"></rect>
-          <rect x="15" y="2" width="1" height="2"></rect><rect x="14" y="3" width="1" height="1"></rect>
+          <g class="hat-hides">
+            <rect x="4" y="2" width="1" height="2"></rect><rect x="5" y="3" width="1" height="1"></rect>
+            <rect x="15" y="2" width="1" height="2"></rect><rect x="14" y="3" width="1" height="1"></rect>
+          </g>
           <rect x="4" y="4" width="12" height="1"></rect><rect x="3" y="5" width="14" height="7"></rect>
           <rect x="4" y="12" width="12" height="2"></rect>
         </g>
         <g fill="#24292f">
-          <rect x="4" y="2" width="1" height="2"></rect><rect x="5" y="3" width="1" height="1"></rect>
-          <rect x="15" y="2" width="1" height="2"></rect><rect x="14" y="3" width="1" height="1"></rect>
+          <g class="hat-hides">
+            <rect x="4" y="2" width="1" height="2"></rect><rect x="5" y="3" width="1" height="1"></rect>
+            <rect x="15" y="2" width="1" height="2"></rect><rect x="14" y="3" width="1" height="1"></rect>
+          </g>
           <rect x="4" y="4" width="12" height="1"></rect><rect x="3" y="5" width="14" height="7"></rect>
           <rect x="4" y="12" width="12" height="2"></rect>
         </g>

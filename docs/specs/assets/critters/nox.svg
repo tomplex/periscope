@@ -9,18 +9,22 @@
           <g fill="#1a1c20"><rect x="15" y="16" width="3" height="1"></rect><rect x="17" y="12" width="1" height="4"></rect><rect x="16" y="11" width="1" height="1"></rect></g>
         </g>
         <g fill="#1a1c20" stroke="#4a4f57" stroke-width="1">
-          <rect x="5" y="3" width="1" height="2"></rect><rect x="6" y="4" width="1" height="1"></rect>
-          <rect x="14" y="3" width="1" height="2"></rect><rect x="13" y="4" width="1" height="1"></rect>
+          <g class="hat-hides">
+            <rect x="5" y="3" width="1" height="2"></rect><rect x="6" y="4" width="1" height="1"></rect>
+            <rect x="14" y="3" width="1" height="2"></rect><rect x="13" y="4" width="1" height="1"></rect>
+          </g>
           <rect x="5" y="5" width="10" height="1"></rect><rect x="4" y="6" width="12" height="5"></rect><rect x="5" y="11" width="10" height="1"></rect>
           <rect x="6" y="12" width="8" height="1"></rect><rect x="5" y="13" width="10" height="5"></rect>
         </g>
         <g fill="#1a1c20">
-          <rect x="5" y="3" width="1" height="2"></rect><rect x="6" y="4" width="1" height="1"></rect>
-          <rect x="14" y="3" width="1" height="2"></rect><rect x="13" y="4" width="1" height="1"></rect>
+          <g class="hat-hides">
+            <rect x="5" y="3" width="1" height="2"></rect><rect x="6" y="4" width="1" height="1"></rect>
+            <rect x="14" y="3" width="1" height="2"></rect><rect x="13" y="4" width="1" height="1"></rect>
+          </g>
           <rect x="5" y="5" width="10" height="1"></rect><rect x="4" y="6" width="12" height="5"></rect><rect x="5" y="11" width="10" height="1"></rect>
           <rect x="6" y="12" width="8" height="1"></rect><rect x="5" y="13" width="10" height="5"></rect>
         </g>
-        <g fill="#f2a7c3" opacity="0.8"><rect x="5.2" y="4.2" width="0.6" height="0.7"></rect><rect x="14.2" y="4.2" width="0.6" height="0.7"></rect></g>
+        <g fill="#f2a7c3" opacity="0.8" class="hat-hides"><rect x="5.2" y="4.2" width="0.6" height="0.7"></rect><rect x="14.2" y="4.2" width="0.6" height="0.7"></rect></g>
         <rect x="6" y="5" width="3" height="1" fill="#2c3036"></rect>
         <g fill="#3a3f46" class="legs-kept"><rect x="6" y="17" width="2" height="1"></rect><rect x="12" y="17" width="2" height="1"></rect></g>
         <g fill="#5c626b"><rect x="1.8" y="8.8" width="2.2" height="0.4"></rect><rect x="1.8" y="10" width="2.2" height="0.4"></rect><rect x="16" y="8.8" width="2.2" height="0.4"></rect><rect x="16" y="10" width="2.2" height="0.4"></rect></g>

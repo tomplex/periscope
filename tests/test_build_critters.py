@@ -508,6 +508,27 @@ def test_a_hold_rest_group_is_marked_rest(tmp_path):
         )
 
 
+def test_a_hat_hides_group_is_marked_at_any_depth(tmp_path):
+    ears = '<g fill="#111111"><g class="hat-hides"><rect x="1" y="1" width="1" height="1"/></g></g>'
+    s = build_critters.convert("t", _svg(tmp_path, BODY + EYE + ears), build_critters.Sheet())
+    assert {"g": [{"r": [1, 1, 1, 1]}], "hatHides": True} in s["root"][-1]["g"]
+    with pytest.raises(ValueError, match="hat-hides"):
+        build_critters.convert(
+            "t",
+            _svg(tmp_path, BODY + EYE + '<rect class="hat-hides" x="1" y="1" width="1" height="1"/>'),
+            build_critters.Sheet(),
+        )
+
+
+def _hat_hides(ns):
+    return any(n.get("hatHides") or _hat_hides(n.get("g", [])) for n in ns)
+
+
+def test_a_hat_hides_the_antennas_ears_and_horns_of_the_shipped_critters():
+    hatted = {cid for cid in build_critters.CRITTERS if _hat_hides(_sprite(cid)["root"])}
+    assert hatted == {"scope", "faradaysie", "nox", "ember", "volt", "octocat"}
+
+
 def test_a_hold_arms_group_is_marked_arms(tmp_path):
     arms = '<g class="hold-arms"><rect x="1" y="1" width="1" height="1"/></g>'
     s = build_critters.convert("t", _svg(tmp_path, BODY + EYE + arms), build_critters.Sheet())

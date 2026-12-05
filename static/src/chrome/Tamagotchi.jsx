@@ -689,6 +689,9 @@ export function TamaScene({
   // (critters.js wornGlyphs); Clawd's Goggles and Scarf fit only Clawd.
   const worn = sprite && p?.Held === Goggles ? "goggles" : sprite && p?.Held === Scarf ? "scarf" : null;
   const holding = sprite ? HOLDING[activity] ?? null : null;
+  // CritterHats draws a hat or the pastime's headwear: the antenna, ears or
+  // horns go under it. The snowcap is snow, so they poke through it.
+  const hatted = !!(sprite && (hat || p?.Headwear));
   // Where a critter's tip is, for the props drawn outside its wrapper (the
   // spoon into the pot, the leash to the dog): through the same `place` the
   // wrapper uses, so Spoon and Dog get a point and never a placement.
@@ -729,7 +732,7 @@ export function TamaScene({
              transform={`translate(${place.tx} ${place.ty}) scale(${place.scale})`}>
             <Critter sprite={sprite} mood={moody ? mood : "calm"} asleep={asleep} face={critterFace}
                      startle={pose === "bell" && !deskBell} worn={worn} holding={holding} tip={tip} paws={!!p?.paws}
-                     cheer={atDesk && celebrating} seated={sitting} stride={!!p?.stride}>
+                     cheer={atDesk && celebrating} seated={sitting} stride={!!p?.stride} hatted={hatted}>
               {fret && (
                 // Undoes the wrapper's placement exactly, so the bass draws at
                 // Clawd's fixed scene coordinates while still bobbing as the
