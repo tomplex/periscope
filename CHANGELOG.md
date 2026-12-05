@@ -3,6 +3,14 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.5.1 — 2026-12-05
+
+- **Critters.** A hat or a helmet now hides the critter's antenna, ears or
+  horns, so they no longer stick out through the Santa hat. The winter
+  snowcap still shows them. When a critter runs, or looks worried at its
+  desk, its sweat drop sits on its face, beside its eye. Clawd does not
+  change.
+
 ## v0.5.0 — 2026-12-04
 
 Antigravity agents now sit beside Claude and Codex, and periscope can close
