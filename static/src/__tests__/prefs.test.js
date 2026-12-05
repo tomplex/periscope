@@ -128,6 +128,6 @@ describe("tab colours", () => {
     await prefs.loadPrefs();
     expect(prefs.getTabTint().id).toBe("default");
     await prefs.setTabTint("quiet");
-    expect(prefs.getTabTint()).toEqual({ id: "quiet", name: "Quiet", wash: 9 });
+    expect(prefs.getTabTint()).toEqual({ id: "quiet", name: "Quiet", wash: 6 });
   });
 });

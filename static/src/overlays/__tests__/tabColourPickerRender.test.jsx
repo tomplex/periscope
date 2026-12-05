@@ -20,7 +20,7 @@ describe("<TabColourPicker>", () => {
 
   it("previews each tile at its own strength", () => {
     const html = render(<TabColourPicker />);
-    expect([...html.matchAll(/--tab-wash:(\d+)%/g)].map((m) => m[1])).toEqual(["9", "13", "18"]);
+    expect([...html.matchAll(/--tab-wash:(\d+)%/g)].map((m) => m[1])).toEqual(["6", "13", "25"]);
   });
 
   it("checks Default when nothing is picked", () => {
