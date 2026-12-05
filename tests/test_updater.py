@@ -133,6 +133,38 @@ def test_check_lists_every_release_when_none_is_behind_head(monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(
+    ("described", "release", "ahead"),
+    [
+        ("v0.5.1-0-g7b431b67", "v0.5.1", 0),  # on the release commit itself
+        ("v0.5.1-2-ga1b2c3d4", "v0.5.1", 2),
+        ("v1.0.0-rc1-3-gabc1234", "v1.0.0-rc1", 3),  # a tag with dashes
+        (None, None, 0),  # no release behind HEAD yet
+    ],
+)
+def test_head_version_reads_the_release_and_the_commits_since(monkeypatch, described, release, ahead):
+    monkeypatch.setattr(updater, "_git", _git_stub({"describe": described, "rev-parse": "a1b2c3d4"}))
+    assert updater.head_version() == {"release": release, "ahead": ahead, "sha": "a1b2c3d4"}
+
+
+def test_head_version_is_unknown_when_git_cannot_answer(monkeypatch):
+    monkeypatch.setattr(updater, "_git", lambda *args, **kwargs: None)
+    assert updater.head_version() == {"release": None, "ahead": 0, "sha": None}
+
+
+def test_version_names_the_checkout_only_once_head_moved_since_boot(monkeypatch):
+    running = {"release": "v0.5.0", "ahead": 1, "sha": "deec049a"}
+    monkeypatch.setattr(updater, "RUNNING", running)
+    monkeypatch.setattr(updater, "_git", _git_stub({"describe": "v0.5.0-1-gdeec049a", "rev-parse": "deec049a"}))
+    assert updater.version() == {"running": running, "checkout": None}
+    # A merge landed on disk; the server still runs deec049a until its restart.
+    monkeypatch.setattr(updater, "_git", _git_stub({"describe": "v0.5.1-0-g7b431b67", "rev-parse": "7b431b67"}))
+    assert updater.version() == {
+        "running": running,
+        "checkout": {"release": "v0.5.1", "ahead": 0, "sha": "7b431b67"},
+    }
+
+
 def test_release_notes_stop_on_the_version_not_a_prefix_of_it():
     # v0.1 is not v0.1.0: a heading matches on its whole first word.
     assert len(updater.release_notes(CHANGELOG, "v0.1")) == 3

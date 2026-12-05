@@ -67,6 +67,35 @@ def _git(*args: str, timeout: float = 10.0) -> str | None:
     return out.stdout.strip() if out.returncode == 0 else None
 
 
+# `--long` keeps "-0-g<sha>" on a release commit itself, so one pattern reads a
+# release and the commits after it. A tag may hold dashes (`v1.0.0-rc1`).
+_DESCRIBED = re.compile(r"(?P<release>.+)-(?P<ahead>\d+)-g[0-9a-f]+")
+
+
+def head_version() -> dict:
+    """HEAD's version: the newest release behind it (None before the first
+    tag), the commits since that release, and the short SHA (None when git
+    can't answer: absent from the launchd PATH, or not a checkout)."""
+    described = _DESCRIBED.fullmatch(_git("describe", "--tags", "--long", "--match", "v*", "HEAD", timeout=2.0) or "")
+    return {
+        "release": described["release"] if described else None,
+        "ahead": int(described["ahead"]) if described else 0,
+        "sha": _git("rev-parse", "--short", "HEAD", timeout=2.0),
+    }
+
+
+# Read once at import: the code this process runs. HEAD moves under a running
+# server (a merge before its restart), and only this snapshot still names it.
+RUNNING = head_version()
+
+
+def version() -> dict:
+    """The running version, and the checkout's when HEAD has moved since boot:
+    the code on disk then waits for a restart."""
+    checkout = head_version()
+    return {"running": RUNNING, "checkout": checkout if checkout["sha"] != RUNNING["sha"] else None}
+
+
 def release_notes(changelog: str, current: str | None) -> list[dict]:
     """CHANGELOG.md's `## vX.Y.Z …` sections newer than `current`, newest
     first. `current` absent from the file (or None — no release behind HEAD)
