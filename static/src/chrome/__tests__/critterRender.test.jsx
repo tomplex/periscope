@@ -112,6 +112,12 @@ describe("<Critter>", () => {
     expect(furious(false) - furious(true)).toBe(2 * k);
   });
 
+  it("draws the run's sweat drop only when asked", () => {
+    const sprite = critterById("scope").sprite;
+    expect(count(draw({ sprite, sweat: true }), 'class="tama-sweat"')).toBe(1);
+    expect(draw({ sprite })).not.toContain("tama-sweat");
+  });
+
   it("draws the bell's \"!\" only when startled", () => {
     const sprite = critterById("volt").sprite;
     expect(draw({ sprite, startle: true })).toContain('class="tama-startle"');

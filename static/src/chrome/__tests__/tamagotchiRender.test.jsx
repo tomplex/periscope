@@ -8,7 +8,7 @@ import { prefsSignal } from "../../prefs.js";
 import { accounts, usage, wallSpans, walls } from "../../store.js";
 import {
   CLAWD_HEIGHT, CRITTER_HEIGHT, CRITTERS, cheerGlyphs, critterById, hatTransform, holdTip, holdTipInScene, hueRotate,
-  limbGlyphs, placement, r4, sceneToSprite, spriteBox,
+  limbGlyphs, placement, r4, sceneToSprite, spriteBox, sweatGlyph,
 } from "../critters.js";
 import { BELL_REACH, KEYS_REACH } from "../TamaDuty.jsx";
 import { Tamagotchi, TamaScene } from "../Tamagotchi.jsx";
@@ -934,6 +934,16 @@ describe("critters at their pastimes", () => {
     expect(scene(scope, "run", { season: "winter" })).toContain(periscope); // the snowcap: snow, not a hat
     expect(scene(scope, "run", { occasion: "yearend" })).not.toContain(periscope);
     expect(scene(scope, "cycle")).not.toContain(periscope); // the helmet
+  });
+
+  it("sweats on its own face on the run, not where Clawd's drop flies", () => {
+    const scope = critterById("scope");
+    const run = scene(scope, "run", { season: "summer" });
+    expect(run.split('class="tama-sweat"').length - 1).toBe(1);
+    expect(run).toContain(`d="${sweatGlyph(scope.sprite).p}"`);
+    expect(render(<TamaScene activity="run" season="summer" />)).toContain('d="M25 7.6');
+    expect(scene(scope, "run", { season: "winter" })).not.toContain("tama-sweat");
+    expect(scene(scope, "run", { season: "autumn", trick: true })).not.toContain("tama-sweat");
   });
 
   it("seats the head props on the critter's head at a pastime too", () => {

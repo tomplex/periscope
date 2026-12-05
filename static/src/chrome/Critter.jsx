@@ -2,7 +2,7 @@
 // 20×20 units. Motion is the classes in static/critters.css; the caller places
 // and scales it (Tamagotchi.jsx in the header, TamaPicker.jsx in Settings).
 
-import { cheerGlyphs, cheersWithLimb, EYE_FACES, FLUSH, faceGlyphs, HOLDS, holdTip, hueRotate, limbGlyphs, r4, startleGlyph, strideRoot, teethGlyph, wornGlyphs } from "./critters.js";
+import { cheerGlyphs, cheersWithLimb, EYE_FACES, FLUSH, faceGlyphs, HOLDS, holdTip, hueRotate, limbGlyphs, r4, startleGlyph, strideRoot, sweatGlyph, teethGlyph, wornGlyphs } from "./critters.js";
 
 // A friend's colours (TamaPastimes.jsx): every fill and stroke turned by
 // `tint` degrees. No tint draws the critter's own paint, untouched.
@@ -96,13 +96,14 @@ function Node({ n, mood, asleep, hide, tint, rest, paws, seated, hatted, flush }
 // (HOLDING has no `code`) — if they ever did, a limb-cheerer would draw two
 // limbs. `seated`: the legs it hides sitting go (critters.js placement
 // lowers it onto the seat); `stride`: its legs step (critters.js strideRoot).
-// `hatted`: its antenna, ears or horns go under the hat.
+// `hatted`: its antenna, ears or horns go under the hat. `sweat`: the run's
+// drop on its face (critters.js sweatGlyph).
 // Furious, its silhouette washes red like Clawd's flush (`tama-flush`), with
 // its role-tagged eyes/lids and own furious face drawn once, crisp, on top of
 // the wash (Nox's and Moss's role-less eyes have no role to redraw, so they
 // just take the tint, like the approved draft), and gritted teeth in its
 // shouting mouth (critters.js teethGlyph).
-export function Critter({ sprite, mood = "calm", asleep = false, face = null, startle = false, tint = 0, worn = null, holding = null, tip = null, paws = false, cheer = false, seated = false, stride = false, hatted = false, children }) {
+export function Critter({ sprite, mood = "calm", asleep = false, face = null, startle = false, tint = 0, worn = null, holding = null, tip = null, paws = false, cheer = false, seated = false, stride = false, hatted = false, sweat = false, children }) {
   const hide = EYE_FACES.has(face);
   const reach = tip ?? (holding && HOLDS[holding] ? holdTip(sprite, holding) : null);
   const rest = !!reach || (cheer && cheersWithLimb(sprite));
@@ -126,6 +127,7 @@ export function Critter({ sprite, mood = "calm", asleep = false, face = null, st
     // whole critter, so every copy starts together.
     <g key={furious ? "furious" : "calm"} class="critter" data-face={face || undefined} data-worn={worn || undefined} data-holding={holding || undefined}>
       {bodyNodes.map((n, i) => <Node key={i} n={n} mood={mood} asleep={asleep} hide={hide} tint={tint} rest={rest} paws={paws} seated={seated} hatted={hatted} />)}
+      {sweat && <Node n={sweatGlyph(sprite)} mood={mood} tint={tint} />}
       {face && faceGlyphs(sprite, face).map((n, i) => <Node key={`face-${i}`} n={n} mood={mood} tint={tint} />)}
       {worn && wornGlyphs(sprite, worn).map((n, i) => <Node key={`worn-${i}`} n={n} mood={mood} tint={tint} />)}
       {startle && startleGlyph(sprite, !!reach).map((n, i) => <Node key={`startle-${i}`} n={n} mood={mood} tint={tint} />)}
