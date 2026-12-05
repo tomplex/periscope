@@ -34,7 +34,9 @@ const FRIEND_CELLS = { body: gridCells(BODY.map(flip)), legs: gridCells(STANCE.m
 
 // ---- the run: motion lines streaming off Clawd, sweat unless it's cold -----
 // A Halloween round (the ghost run) goes out in a sheet, so no sweat shows.
-export function RunTrail({ season, trick }) {
+export const sweatsOnRun = (season, trick) => season !== "winter" && !trick;
+// The drop flies off Clawd's head; a critter wears its own (Critter's `sweat`).
+export function RunTrail({ season, trick, critter }) {
   return (
     <>
       <g class="tama-motion" fill="var(--fg-3)">
@@ -42,7 +44,7 @@ export function RunTrail({ season, trick }) {
         <rect x="2.4" y="13.6" width="3.6" height="0.5" />
         <rect x="0.6" y="16.6" width="4.6" height="0.5" />
       </g>
-      {season !== "winter" && !trick && <path class="tama-sweat" d="M25 7.6 q1.1 1.7 0 2.5 q-1.1 -0.8 0 -2.5z" fill="#7fb6e6" />}
+      {sweatsOnRun(season, trick) && !critter.sprite && <path class="tama-sweat" d="M25 7.6 q1.1 1.7 0 2.5 q-1.1 -0.8 0 -2.5z" fill="#7fb6e6" />}
     </>
   );
 }

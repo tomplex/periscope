@@ -3,8 +3,10 @@
   <!-- Mood layers: show .mood-<current> (and .mood-not-furious unless furious); hide the others. Default shown: calm. -->
       <g>
         <animateTransform attributeName="transform" type="translate" values="0 0;0 -0.6;0 0" dur="1.2s" data-bob="calm 1.2s · grumpy 0.6s · furious 0.2s" repeatCount="indefinite" calcMode="discrete"></animateTransform>
-        <g fill="#f72f96"><rect x="12" y="0" width="1" height="1"></rect><rect x="11" y="1" width="3" height="1"></rect><rect x="10" y="2" width="5" height="1"></rect><rect x="12" y="3" width="1" height="2"></rect></g>
-        <g fill="#e4baff"><rect x="7" y="0" width="1" height="2"><animate attributeName="opacity" values="1;0.55;1" dur="1.6s" repeatCount="indefinite"></animate></rect><rect x="5" y="2" width="5" height="1"><animate attributeName="opacity" values="1;0.55;1" dur="1.6s" repeatCount="indefinite"></animate></rect><rect x="6" y="3" width="3" height="1"><animate attributeName="opacity" values="1;0.55;1" dur="1.6s" repeatCount="indefinite"></animate></rect><rect x="7" y="4" width="1" height="1"><animate attributeName="opacity" values="1;0.55;1" dur="1.6s" repeatCount="indefinite"></animate></rect></g>
+        <g class="hat-hides">
+          <g fill="#f72f96"><rect x="12" y="0" width="1" height="1"></rect><rect x="11" y="1" width="3" height="1"></rect><rect x="10" y="2" width="5" height="1"></rect><rect x="12" y="3" width="1" height="2"></rect></g>
+          <g fill="#e4baff"><rect x="7" y="0" width="1" height="2"><animate attributeName="opacity" values="1;0.55;1" dur="1.6s" repeatCount="indefinite"></animate></rect><rect x="5" y="2" width="5" height="1"><animate attributeName="opacity" values="1;0.55;1" dur="1.6s" repeatCount="indefinite"></animate></rect><rect x="6" y="3" width="3" height="1"><animate attributeName="opacity" values="1;0.55;1" dur="1.6s" repeatCount="indefinite"></animate></rect><rect x="7" y="4" width="1" height="1"><animate attributeName="opacity" values="1;0.55;1" dur="1.6s" repeatCount="indefinite"></animate></rect></g>
+        </g>
         <g fill="#b641ff"><rect x="7" y="5" width="6" height="1"></rect><rect x="5" y="6" width="10" height="1"></rect><rect x="4" y="7" width="12" height="7"></rect><rect x="5" y="14" width="10" height="1"></rect></g>
         <rect x="6" y="15" width="8" height="1" fill="#6d1ba0"></rect>
         <rect x="6" y="6" width="3" height="1" fill="#e4baff"></rect>

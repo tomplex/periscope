@@ -100,6 +100,24 @@ describe("<Critter>", () => {
     expect(html).toContain(`stroke="${sprite.ink}"`);
   });
 
+  // Each rect a hat hides, counted as Node draws it.
+  const hatHidden = (nodes, under = false) =>
+    nodes.reduce((k, n) => k + (n.r ? (under ? 1 : 0) : hatHidden(n.g || [], under || !!n.hatHides)), 0);
+
+  it.each(sprites)("%s hides its antenna, ears or horns under a hat, and nothing else", (_id, sprite) => {
+    const k = hatHidden(sprite.root);
+    expect(count(draw({ sprite }), "<rect") - count(draw({ sprite, hatted: true }), "<rect")).toBe(k);
+    // Furious, the red wash redraws the body: the hat hides them there too.
+    const furious = (hatted) => count(draw({ sprite, mood: "furious", hatted }), "<rect");
+    expect(furious(false) - furious(true)).toBe(2 * k);
+  });
+
+  it("draws the run's sweat drop only when asked", () => {
+    const sprite = critterById("scope").sprite;
+    expect(count(draw({ sprite, sweat: true }), 'class="tama-sweat"')).toBe(1);
+    expect(draw({ sprite })).not.toContain("tama-sweat");
+  });
+
   it("draws the bell's \"!\" only when startled", () => {
     const sprite = critterById("volt").sprite;
     expect(draw({ sprite, startle: true })).toContain('class="tama-startle"');

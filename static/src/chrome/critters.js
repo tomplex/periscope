@@ -117,24 +117,17 @@ function brows(eyes) {
 // (`sprite.anchors`), in the critter's `ink`, unless its SVG drew its own
 // (`sprite.faces`). Two node fields ride alongside the tree's `r` rects and
 // `g` groups, for Critter.jsx to draw the same way: `p` (an SVG path's `d`)
-// and `cls` (a CSS class). The worried face's sweat drop is always generated:
-// it's the head's, not the eyes'.
+// and `cls` (a CSS class). The worried face's sweat drop is always generated
+// (sweatGlyph), even under the critter's own worried brows.
 export function faceGlyphs(sprite, face) {
-  const { eyes, head } = sprite.anchors;
+  const { eyes } = sprite.anchors;
   const ink = sprite.ink;
   const own = sprite.faces?.[face];
   if (face === "worried") {
-    const sweat = {
-      // A curve, unlike the eyes' and brows' straight strokes: those keep the
-      // scene's crispEdges (Tamagotchi.jsx's root svg), which drops the
-      // anti-aliasing a drop this small needs, leaving it stair-stepped.
-      p: `M${r4(head.right - 0.4)} ${r4(head.top + 1)} q1.2 1.8 0 2.7 q-1.2 -0.9 0 -2.7z`,
-      cls: "tama-sweat", a: { fill: "#7fb6e6", "shape-rendering": "geometricPrecision" },
-    };
     // 0.6, not the eyes' 0.75: also sprite units, ~0.45 scene units at
     // CRITTER_HEIGHT against Clawd's fixed 0.4 — a touch thinner reads
     // better than the eyes' glyphs.
-    return [...(own || [{ g: brows(eyes), a: stroked(ink, 0.6) }]), sweat];
+    return [...(own || [{ g: brows(eyes), a: stroked(ink, 0.6) }]), sweatGlyph(sprite)];
   }
   if (own) return [...own];
   if (face === "happy") {
@@ -155,6 +148,23 @@ export function faceGlyphs(sprite, face) {
     return [{ a: { fill: ink }, g: eyes.map(({ x, y, w, h }) => ({ r: [x, r4(y + 0.45 * h), w, r4(0.55 * h)] })) }];
   }
   return [];
+}
+
+// A sweat drop on the face (the worried face's, the run's), beside the outer
+// eye's top, not off `anchors.head`: that box holds the antenna, ears or horns
+// a hat hides. Kept under the head's top (the hat seat): Nox's eyes sit one
+// unit below it, so the drop would poke out above the head.
+export function sweatGlyph(sprite) {
+  const { eyes, hat } = sprite.anchors;
+  const x = Math.max(...eyes.map((e) => e.x + e.w)) + 1;
+  const y = Math.max(Math.min(...eyes.map((e) => e.y)) - 1.6, hat.top + 0.4);
+  return {
+    // A curve, unlike the eyes' and brows' straight strokes: those keep the
+    // scene's crispEdges (Tamagotchi.jsx's root svg), which drops the
+    // anti-aliasing a drop this small needs, leaving it stair-stepped.
+    p: `M${r4(x)} ${r4(y)} q1.2 1.8 0 2.7 q-1.2 -0.9 0 -2.7z`,
+    cls: "tama-sweat", a: { fill: "#7fb6e6", "shape-rendering": "geometricPrecision" },
+  };
 }
 
 // The bell's "!" away from the desk, beside the critter's own head: Clawd's

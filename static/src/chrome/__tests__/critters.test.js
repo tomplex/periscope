@@ -20,6 +20,7 @@ import {
   spriteBox,
   startleGlyph,
   strideRoot,
+  sweatGlyph,
   teethGlyph,
   wornGlyphs,
 } from "../critters.js";
@@ -332,6 +333,15 @@ describe("faceGlyphs", () => {
     expect(worried[0]).toEqual(own[0]);
     expect(worried.at(-1).cls).toBe("tama-sweat");
     expect(nox.faces.worried).toBeDefined();
+  });
+
+  it.each(sprites.map((c) => [c.id, c.sprite]))("%s sweats on its face: right of its eyes, under its head's top", (_id, sprite) => {
+    const [x, y] = nums(sweatGlyph(sprite).p);
+    const { eyes, hat } = sprite.anchors;
+    // The drop is 1.2 wide, centred on x: clear of the outer eye.
+    expect(x - 0.6).toBeGreaterThan(Math.max(...eyes.map((e) => e.x + e.w)));
+    // Not up by the antenna, ears or horns a hat hides (anchors.head counts them).
+    expect(y).toBeGreaterThan(hat.top);
   });
 
   it("draws nothing for a face it doesn't know", () => {
