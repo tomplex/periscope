@@ -241,7 +241,7 @@ Six colours the user gives a pane, to group sessions by their own meaning: Rose
   OKLab, as far as Ticket Purple sits from Worktree Violet.
 - A colour tints the whole block a pane shows as: its tree card, its Next card and its
   PINNED row. The mix goes `in srgb` into the surface under it, at Settings → Tab colours'
-  strength (`--tab-wash`: Quiet 9%, Default 13%, Strong 18%).
+  strength (`--tab-wash`: Quiet 6%, Default 13%, Strong 25%).
 - The selected card names its colour in a chip, in the colour, like the account chip. The
   user can rename each colour, for example Iris → "ci".
 - A swatch is a bar with 2px corners, 14 × 9px, in the pane menu's strip.

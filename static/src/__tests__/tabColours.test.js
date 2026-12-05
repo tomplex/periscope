@@ -5,7 +5,7 @@ import { tabTintById } from "../tabColours.js";
 
 describe("tabTintById", () => {
   it("finds a known tint and falls back to Default", () => {
-    expect(tabTintById("strong").wash).toBe(18);
+    expect(tabTintById("strong").wash).toBe(25);
     expect(tabTintById(undefined).id).toBe("default");
     expect(tabTintById("loud").id).toBe("default");
   });

@@ -15,9 +15,9 @@ export const TAB_COLOURS = [
 // How much of the colour goes into the card's surface: styles.css --tab-wash,
 // which main.jsx sets from the pick.
 export const TAB_TINTS = [
-  { id: "quiet", name: "Quiet", wash: 9 },
+  { id: "quiet", name: "Quiet", wash: 6 },
   { id: "default", name: "Default", wash: 13 },
-  { id: "strong", name: "Strong", wash: 18 },
+  { id: "strong", name: "Strong", wash: 25 },
 ];
 
 // The longest name a colour can take; routes/prefs.py holds the same limit
