@@ -3,6 +3,47 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.5.0 — 2026-12-04
+
+Antigravity agents now sit beside Claude and Codex, and periscope can close
+idle Claude panes at night.
+
+- **Antigravity.** A pane that runs `agy` is an Antigravity agent. The rail
+  shows it as working, idle or done, with its own label and glyph, and the
+  narrator gives it a status line and a name. The launcher and the omnibox
+  can start one: it starts as plain `agy` in the window's folder. Resume is
+  refused for an Antigravity pane.
+- **Usage.** The usage pill has a row for Google's Antigravity quota, and
+  each row starts with its brand mark. When no Claude account has meters,
+  the pill shows Claude's estimate.
+- **Idle close.** Settings → "Close idle Claude panes after N weekdays"
+  closes a Claude pane that had no prompt or reply for that many weekdays.
+  It runs once a night, at 04:00. It keeps a pane with unsent text in its
+  input box, or with background shells. Below the setting, a line names the
+  panes that close tonight. It is off until you type a number. History says
+  when idle close closed a session, and a resume gives the pane back its
+  name and profile.
+- **Resume.** The dashboard and the `resume_session` tool refuse a session
+  that a live Claude already runs. Move to account B still works.
+- **Omnibox.** Each repo has its own section: open the main checkout, new
+  worktree, new track. Other worktrees come after it, and each path shows
+  once. Tab completes a typed path, and its subdirectories show as rows.
+- **Start from another app.** `POST /api/linear/start` no longer needs a
+  `ticket`, so an app can start Claude on a pull request with no Linear
+  issue. `POST /api/linear/resume` opens an issue's Claude session again, in
+  the folder where it started, and links the issue to the card. todo-hub's
+  Start in periscope uses both.
+- **Safer restarts.** Each start of periscope copies `state.json` and
+  `periscope.db` to `~/.config/periscope/backups/<time>/` before it deletes
+  rows, and keeps the newest 10. `docs/tmux-persistence.md` describes the
+  recovery. After a tmux server restart, a restored pane gets its card back
+  once its Claude starts.
+- **Smaller things.** `opentelemetry-api` 1.46 and later no longer make
+  every request fail. Login Items lists the launchd job as periscope. The
+  app turns off WebKit's own autocorrect and text substitution. The pane
+  menu and Settings spell "color" the US way. The tamagotchi's year-end
+  season starts on December 1.
+
 ## v0.4.0 — 2026-11-23
 
 The rail now puts what wants you first, and another app can start a Claude
