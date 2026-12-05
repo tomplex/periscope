@@ -432,8 +432,8 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
    leaving --tama-gap of breathing room to them and to the window edge.
    The overhang is a decision, not a side effect: 2px from the top, the 150px
    widget ends 28px below the 124px header, over the right-hand side of the
-   pane header — a left-aligned, wrapping flex row whose right end is empty at
-   any sane width — and well above the tab bar (~58px down), where the
+   pane header, which keeps that end clear (.detail-pane-header) — and well
+   above the tab bar (~58px down), where the
    Transcript/Terminal toggle sits. The negative bottom margin keeps the
    widget's margin box (120px) under the rows' 123px, so it never sets the
    header's height. */
@@ -2492,6 +2492,9 @@ body.col-resizing iframe { pointer-events: none; }
    pane's header before it moved to the tab bar, kept so the move shifted
    nothing below the header. */
 .detail-pane-header[data-agent="claude"] { min-height: 32.6px; }
+/* The 6x tamagotchi hangs over this header's right end (.tama): wrap before
+   it — its 210px box, plus --tama-gap (18px) on each side. */
+body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-right: calc(210px + 2 * 18px); }
 .detail-pane-header .hsep { opacity: .5; }
 .detail-pane-header .header-pr, .detail-pane-header .header-linear {
   color: var(--fg-1); text-decoration: none; font-family: var(--mono);
