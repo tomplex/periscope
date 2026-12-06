@@ -168,10 +168,10 @@ async function handleDetailPaste(e) {
   }
 }
 
-// Header for the pane detail — branch · PR · CI · Linear · git · model · ctx% ·
-// API error. PR/Linear anchors are real links; they sit inside a
-// non-clickable header so no stopPropagation is needed here (unlike the rail
-// rows).
+// Header for the pane detail — repo · branch · PR+CI · Linear · git · model ·
+// ctx% · ↻ · API error · resources, then the lineage and status lines.
+// PR/Linear anchors are real links; they sit inside a non-clickable header so
+// no stopPropagation is needed here (unlike the rail rows).
 export function PaneHeader({ w }) {
   // Delegation lineage — which pane spawned this one. Lives here (its own
   // line above the status summary), not on the rail card: it's orientation
@@ -182,51 +182,29 @@ export function PaneHeader({ w }) {
     && (windows.value || []).some((x) => x.pid === w.spawned_by);
 
   const parts = [];
-  // Session: shown only when it isn't just the branch repeated (the
-  // worktree-pane case — session and branch are literally the same string
-  // there, which produced a triple-printed line per the screenshot). For
-  // non-worktree panes session is meaningful ("personal", "default"), so
-  // keep it then.
-  if (w.session && w.session !== w.branch) {
-    parts.push(<span><b>{w.session}</b></span>);
-  }
-  if (w.cwd) {
-    const segs = w.cwd.split("/").filter(Boolean);
-    // Slugified-branch heuristic: when the last cwd segment is just the
-    // branch with slashes flipped to hyphens (the standard worktree
-    // layout), the segment is fully redundant with the branch chip — show
-    // only the parent (the project name, e.g. "fdy") instead.
-    const last = segs[segs.length - 1] || "";
-    const branchSlug = w.branch ? w.branch.replace(/[/\\]/g, "-") : null;
-    let tail;
-    if (branchSlug && last === branchSlug && segs.length >= 2) {
-      tail = segs[segs.length - 2];
-    } else {
-      tail = segs.length >= 2 ? segs.slice(-2).join("/") : (segs[0] || w.cwd);
-    }
-    // Empty tail (root cwd) — skip the chip entirely.
-    if (tail) {
-      parts.push(
-        <>
-          {parts.length > 0 && <span class="hsep">·</span>}
-          <span
-            class="header-cwd-reveal"
-            title={`Reveal ${w.cwd} in Finder`}
-            onClick={async () => {
-              try {
-                await fetch(
-                  `/api/fs/open?session=${encodeURIComponent(w.session)}&index=${w.index}&path=.&action=reveal`,
-                  { method: "POST" },
-                );
-              } catch (_) { /* best-effort */ }
-            }}
-          >{tail}</span>
-        </>
-      );
-    }
+  // The repo, not the session or the path's tail: the session said
+  // "periscope" on most panes, and a worktree folder repeats the branch. The
+  // tooltip keeps both.
+  const folder = w.repo_label || w.cwd?.split("/").filter(Boolean).pop();
+  if (folder) {
+    parts.push(
+      <button
+        type="button"
+        class="header-cwd-reveal"
+        title={`Reveal ${w.cwd} in Finder\ntmux session: ${w.session}`}
+        onClick={async () => {
+          try {
+            await fetch(
+              `/api/fs/open?session=${encodeURIComponent(w.session)}&index=${w.index}&path=.&action=reveal`,
+              { method: "POST" },
+            );
+          } catch (_) { /* best-effort */ }
+        }}
+      >{folder}</button>
+    );
   }
   if (w.branch) {
-    parts.push(<><span class="hsep">·</span><span>{w.branch}</span></>);
+    parts.push(<span class="header-branch">{w.branch}</span>);
   }
   if (w.pr) {
     const href = prUrl(w.repo_slug, w.pr);
@@ -237,54 +215,49 @@ export function PaneHeader({ w }) {
     const prLink = href
       ? <a class={`header-pr ${prMeta.cls}`} href={href} target="_blank" rel="noopener">{inner}</a>
       : <span class={`header-pr ${prMeta.cls}`}>{inner}</span>;
-    parts.push(<><span class="hsep">·</span>{prLink}</>);
+    parts.push(prLink);
   }
   const lin = linearTicket(w);
   if (lin) {
-    parts.push(
-      <>
-        <span class="hsep">·</span>
-        <a class="header-linear" href={lin.href} target="_blank" rel="noopener" title={lin.tip}>{lin.id}</a>
-      </>
-    );
+    parts.push(<a class="header-linear" href={lin.href} target="_blank" rel="noopener" title={lin.tip}>{lin.id}</a>);
   }
   if (w.git && w.git !== "clean") {
-    parts.push(<><span class="hsep">·</span><span class="header-git">{w.git}</span></>);
+    parts.push(<span class="header-git">{w.git}</span>);
   }
   if (w.agent === "claude") {
     // Claude panes get pickers that change the running session; they show the
     // status line's model when it parses (sessionPickers.modelShown).
-    parts.push(<><span class="hsep">·</span><SessionPickers w={w} /></>);
+    parts.push(<SessionPickers w={w} />);
   } else if (w.agent && w.model) {
-    parts.push(<><span class="hsep">·</span><span>{w.model.replace(/\s*\(.*\)/, "")}</span></>);
+    parts.push(<span>{w.model.replace(/\s*\(.*\)/, "")}</span>);
   }
   if (w.agent && w.context_pct != null) {
-    parts.push(<><span class="hsep">·</span><span>{w.context_pct}%</span></>);
+    parts.push(<span>{w.context_pct}%</span>);
   }
-  if (w.agent === "claude" && w.mem) {
-    const mh = memHint(w.mem);
-    parts.push(<><span class="hsep">·</span><span class={`header-mem ${mh.cls}`} title={mh.title}>↻ {mh.label}</span></>);
+  const mh = w.agent === "claude" && memHint(w.mem);
+  if (mh) {
+    parts.push(<span class={`header-mem ${mh.cls}`} title={mh.title}>↻ {mh.label}</span>);
   }
   if (w.api_error) {
-    parts.push(<><span class="hsep">·</span><span class="header-api-error" title="Claude hit an API error and has written nothing since">⚠ API error</span></>);
+    parts.push(<span class="header-api-error" title="Claude hit an API error and has written nothing since">⚠ API error</span>);
   }
   // After ↻ and API-error: its fixed width (styles.css .header-res) can't
   // shift either chip.
   if (w.res) {
     parts.push(
-      <>
-        <span class="hsep">·</span>
-        <span class="header-res" title="this pane's whole process tree: memory footprint, and its share of the machine's CPU (100% = every core busy)">
-          {`${fmtMem(w.res.mem_mb)} mem · ${fmtCpu(w.res.cpu_pct)} cpu`}
-        </span>
-      </>
+      <span class="header-res" title="this pane's whole process tree: memory footprint, and its share of the machine's CPU (100% = every core busy)">
+        {`${fmtMem(w.res.mem_mb)} mem · ${fmtCpu(w.res.cpu_pct)} cpu`}
+      </span>
     );
   }
+  // A button only while the lead runs: a gone lead has nothing to reveal.
+  const Lineage = spawnerLive ? "button" : "span";
   return (
     <header id="detail-pane-header" class="detail-pane-header" data-agent={w.agent || undefined}>
-      {parts.map((p, _i) => <>{p}</>)}
+      {parts.map((p, i) => <>{i > 0 && <span class="hsep">·</span>}{p}</>)}
       {w.spawner_name && (
-        <span
+        <Lineage
+          type={spawnerLive ? "button" : undefined}
           class={`header-lineage${spawnerLive ? "" : " lineage-gone"}`}
           title={spawnerLive
             ? `spawned by ${w.spawner_name} — click to reveal`
@@ -295,7 +268,7 @@ export function PaneHeader({ w }) {
                 setLastSelected({ kind: "pane", pid: w.spawned_by });
               }
             : undefined}
-        >↳ launched by {w.spawner_name}</span>
+        >↳ launched by {w.spawner_name}</Lineage>
       )}
       {w.status_line && (
         <span

@@ -171,9 +171,7 @@ export function PaneRow({
     w.status_at && Math.floor(Date.now() / 1000) - w.status_at > STATUS_STALE_S;
   const model = shortModel(w.model);
   const prHref = w.pr ? prUrl(w.repo_slug, w.pr) : null;
-  // ↻ only when memory tripped it. Age alone tripped it on most panes and said
-  // nothing new; the detail header still shows either.
-  const mh = w.mem?.trigger === "mem" ? memHint(w.mem) : null;
+  const mh = memHint(w.mem);
   const age = rowAge(w, blip, waitingSince);
   const why = blipWhy(w, blip);
   // A compact row shows context only once it's in a warning band.
