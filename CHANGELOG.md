@@ -3,6 +3,30 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.6.0 — 2026-12-05
+
+Settings now tells you which periscope you run, and the pane header names
+the repo.
+
+- **Version.** The Settings title row shows the running release and its
+  commit, for example `periscope v0.6.0 · 1a2b3c4d`. Between releases it
+  adds the commits since the last release: `v0.6.0 + 2 commits`. When the
+  checkout has new code that the server has not loaded, the row says
+  "restart pending", and its tooltip names the command to run. Click the
+  row to copy the version.
+- **Pane header.** The header names the pane's repo, not its tmux session
+  and folder, so it is shorter. Its tooltip gives the full path and the
+  session, and a click still shows the folder in Finder. The branch is in
+  the monospace font. The status line, "launched by" and a closed PR are
+  easier to read, and git changes are no longer orange. Tab reaches the
+  repo name and "launched by". The ↻ chip shows only when a Claude uses too
+  much memory, on the rail card and in the header; a pane's age alone no
+  longer shows it.
+- **Tab colours.** The Quiet and Strong tints are now 6% and 25% (before,
+  9% and 18%), so the three strengths look different.
+- **Tamagotchi.** With three rows of pins, the large tamagotchi no longer
+  covers the end of the pane header: the header wraps before it.
+
 ## v0.5.1 — 2026-12-05
 
 - **Critters.** A hat or a helmet now hides the critter's antenna, ears or
