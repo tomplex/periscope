@@ -362,7 +362,6 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
 .rail-mem { flex: 0 0 auto; font-size: 10px; cursor: help; }
 .rail-mem.mem-warn, .header-mem.mem-warn { color: var(--s-working); }
 .rail-mem.mem-bad, .header-mem.mem-bad { color: var(--s-danger); }
-.header-mem.mem-age { color: var(--fg-3); }
 /* A rail row's age (RailRows rowAge): how long it has waited for you, or how
    long since its last turn finished. An unanswered question ramps with age
    (attention.js waitTier) — a pane parked for an hour must not read like one
@@ -377,13 +376,13 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
    header (its own line above the status summary), quiet: it is orientation,
    not a status. Click reveals the lead in the rail. */
 .header-lineage {
-  flex-basis: 100%; min-width: 0; font-size: 11px; color: var(--fg-3);
+  flex-basis: 100%; min-width: 0; font-size: 11px; color: var(--fg-2);
   cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .header-lineage:hover { color: var(--fg-1); }
 /* Lead has exited: still worth showing (it names the thread), but there is
    nothing to reveal. */
-.header-lineage.lineage-gone { cursor: default; opacity: 0.55; }
+.header-lineage.lineage-gone { cursor: default; color: var(--fg-3); }
 .header-lineage.lineage-gone:hover { color: var(--fg-3); }
 
 /* Fallback single-pill (used when only the JSONL estimator has data). */
@@ -2510,6 +2509,16 @@ body.col-resizing iframe { pointer-events: none; }
    it — its 210px box, plus --tama-gap (18px) on each side. */
 body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-right: calc(210px + 2 * 18px); }
 .detail-pane-header .hsep { opacity: .5; }
+/* The folder and the lineage are buttons for the keyboard but read as text.
+   :where() keeps this under their own font and colour rules. */
+:where(.detail-pane-header) button {
+  font: inherit; color: inherit; background: none; border: 0; padding: 0;
+  text-align: left; cursor: pointer;
+}
+:where(.detail-pane-header) button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.detail-pane-header .header-branch { font-family: var(--mono); }
+/* fg-3 here is 2.2:1 on bg-0. */
+.detail-pane-header .header-pr.is-closed { color: var(--fg-2); }
 .detail-pane-header .header-pr, .detail-pane-header .header-linear {
   color: var(--fg-1); text-decoration: none; font-family: var(--mono);
 }
@@ -2521,7 +2530,8 @@ body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-rig
 .detail-pane-header .header-ci.ci-ok { color: var(--s-success); }
 .detail-pane-header .header-ci.ci-bad { color: var(--s-danger); }
 .detail-pane-header .header-ci.ci-running { color: var(--s-working); }
-.detail-pane-header .header-git { color: var(--s-needs); font-family: var(--mono); }
+/* Grey, not Ping Orange: uncommitted changes are not "needs you". */
+.detail-pane-header .header-git { color: var(--fg-2); font-family: var(--mono); }
 .detail-pane-header .header-api-error { color: var(--s-danger); }
 /* Fixed box so crossing 10% CPU or 1 GB (fmtCpu/fmtMem's format breaks)
    can't wrap the header and resize the terminal. Sized to the widest form,
@@ -2542,7 +2552,7 @@ body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-rig
 
 /* Narrator status in the detail header — untruncated, own wrapped line
    (flex-basis 100% forces the wrap in the flex-wrap header). */
-.detail-pane-header .header-status { flex-basis: 100%; color: var(--fg-3); }
+.detail-pane-header .header-status { flex-basis: 100%; color: var(--fg-2); }
 
 .side-section { margin-bottom: 10px; }
 .side-label { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; opacity: .5; margin-bottom: 3px; }
@@ -2886,7 +2896,7 @@ body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-rig
    badge surface (pill, detail header, review queue). */
 .pane-pill-pr.is-merged, .header-pr.is-merged, .rq-pr-link.is-merged { color: var(--worktree); }
 .pane-pill-pr.is-closed, .header-pr.is-closed, .rq-pr-link.is-closed { color: var(--fg-3); text-decoration: line-through; }
-.header-pr-state { opacity: 0.7; font-size: 0.9em; }
+.header-pr-state { font-size: 0.9em; }
 .pane-pill-linear, .rq-linear { color: var(--linear); }
 /* Which subscription a pane bills; absent on the default account. Teal — clear
    of Linear's purple (280) and the repo-icon blue (232). */
@@ -3623,14 +3633,14 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 .files-row-pinned .files-path { color: var(--fg-1); font-weight: 600; }
 .files-row-pinned .files-op { opacity: 1; }
 .header-cwd-reveal {
-  font-family: var(--mono);   /* a cwd path */
+  font-family: var(--mono);   /* the repo name */
   cursor: pointer;
-  text-decoration: underline dotted rgba(255,255,255,0.3);
+  text-decoration: underline dotted var(--line-strong);
   text-underline-offset: 3px;
 }
 .header-cwd-reveal:hover {
   color: var(--fg-1);
-  text-decoration-color: rgba(255,255,255,0.6);
+  text-decoration-color: var(--fg-2);
 }
 
 /* Inline preview tab — fills the terminal column inside .detail-pane-body

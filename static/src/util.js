@@ -103,18 +103,16 @@ export function shortestUniqueSuffix(name, allNames) {
 
 // Cycle-hint chip content (rail ↻ chip + detail header). `mem` is the
 // server's `w.mem` ({tier: "warn"|"bad", trigger: "mem"|"age", gb, age_s})
-// or null/undefined — the server only sends it when a threshold tripped, so
-// null → no chip. The label leads with whichever limit tripped.
+// or null/undefined. Only a memory trip gets a chip: age alone said nothing new.
 export function memHint(mem) {
-  if (!mem) return null;
+  if (mem?.trigger !== "mem") return null;
   const days = Math.floor(mem.age_s / 86400);
   const hours = Math.floor((mem.age_s % 86400) / 3600);
   const up = days > 0 ? `${days}d ${hours}h` : `${hours}h`;
   return {
-    label: mem.trigger === "mem" ? `${mem.gb}G` : `${days}d`,
+    label: `${mem.gb}G`,
     title: `Claude is using ${mem.gb}GB after ${up} — consider exiting and resuming this session`,
-    // Age alone is grey: it says nothing new, and amber means working.
-    cls: mem.trigger === "age" ? "mem-age" : `mem-${mem.tier}`,
+    cls: `mem-${mem.tier}`,
   };
 }
 

@@ -446,6 +446,7 @@ describe("delegation lineage placement", () => {
     expect(html).toContain("header-lineage");
     expect(html).toContain("↳ launched by world-model-driver");
     expect(html).not.toContain("lineage-gone");   // live lead stays clickable
+    expect(html).toContain('<button type="button" class="header-lineage"');
     // lineage precedes the status summary in flow (both are full-width lines)
     expect(html.indexOf("header-lineage")).toBeLessThan(html.indexOf("header-status"));
   });
@@ -466,6 +467,31 @@ describe("delegation lineage placement", () => {
     windows.value = [];
     const w = paneWin({ pid: "solo1", index: 0, target: "managed:0", name: "claude", pane_id: "%1" });
     expect(render(<PaneHeader w={w} />)).not.toContain("lineage");
+  });
+
+  it("names the repo, with the folder and the session in its tooltip", () => {
+    windows.value = [];
+    const w = paneWin({ pid: "p1", index: 0, target: "managed:0", pane_id: "%1", cwd: "/dev/myproj/.worktrees/fix" });
+    const html = render(<PaneHeader w={w} />);
+    expect(html).toContain('<button type="button" class="header-cwd-reveal"');
+    expect(html).toContain(">myproj</button>");
+    expect(html).toContain("Reveal /dev/myproj/.worktrees/fix in Finder");
+    expect(html).toContain("tmux session: managed");
+    expect(html).not.toContain("<b>");
+  });
+
+  it("names the folder when the pane is not in a repo", () => {
+    const w = paneWin({ pid: "p1", index: 0, target: "managed:0", pane_id: "%1",
+                        repo_key: null, repo_label: "", branch: null, cwd: "/Users/me/Downloads" });
+    expect(render(<PaneHeader w={w} />)).toContain(">Downloads</button>");
+  });
+
+  it("shows ↻ only when memory tripped it", () => {
+    const pane = (mem) => paneWin({ pid: "p1", index: 0, target: "managed:0", pane_id: "%1", mem });
+    expect(render(<PaneHeader w={pane({ tier: "warn", trigger: "age", gb: 0.5, age_s: 3 * 86400 })} />))
+      .not.toContain("header-mem");
+    expect(render(<PaneHeader w={pane({ tier: "bad", trigger: "mem", gb: 4.2, age_s: 3600 })} />))
+      .toContain("↻ 4.2G");
   });
 });
 
