@@ -172,7 +172,7 @@ export function trackKind(trackId, windows, tracks = []) {
 
 // ~-relative path for chips. Pure string transform (the frontend doesn't
 // know $HOME): collapses a leading /Users/<u> or /home/<u>.
-function tildify(p) {
+export function tildify(p) {
   return String(p || "").replace(/^\/(?:Users|home)\/[^/]+/, "~");
 }
 

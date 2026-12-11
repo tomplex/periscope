@@ -20,13 +20,8 @@ import { selectReviewsQueue } from "../split/alertFeed.js";
 import { reviews, windows } from "../store.js";
 import { FilterBar } from "./FilterBar.jsx";
 import { PanelToggles } from "./PanelToggles.jsx";
-import { ResourcePill } from "./ResourcePill.jsx";
-import { SpawnAccountPicker } from "./SpawnAccountPicker.jsx";
-import { SpawnEffortPicker } from "./SpawnEffortPicker.jsx";
-import { SpawnModelPicker } from "./SpawnModelPicker.jsx";
+import { Meters } from "./Meters.jsx";
 import { Tamagotchi } from "./Tamagotchi.jsx";
-import { UpdatePill } from "./UpdatePill.jsx";
-import { UsagePill } from "./UsagePill.jsx";
 
 // One dropdown open at a time among the toggle-style menus (+ new, ⋯). The
 // state-filter dropdown manages itself in <FilterBar>.
@@ -113,17 +108,7 @@ export function Header() {
         <span class="brand">
           periscope<i class="brand-cursor"></i>
         </span>
-        <UsagePill />
-        <ResourcePill />
-        {/* The spawn pins stack as one block to the right of the usage
-            meters and the resource pill: account, model, effort, labels
-            aligned so the chips read as a 3-row table. */}
-        <div class="spawn-pins">
-          <SpawnAccountPicker />
-          <SpawnModelPicker />
-          <SpawnEffortPicker />
-        </div>
-        <UpdatePill />
+        <Meters />
       </div>
       <nav class="filters" id="filters">
         <a

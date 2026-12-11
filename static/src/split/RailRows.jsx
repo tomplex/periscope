@@ -35,6 +35,13 @@ function ciClass(ci) {
   return "neutral";
 }
 
+// A PR chip's text: the number and, on an open PR, the CI glyph in its colour
+// (moot on a merged or closed PR, so a stale ✓/✗ can't ride a landed one).
+export function PrChipText({ w }) {
+  const ci = w.ci && !prStateMeta(w.pr_state).cls;
+  return <>#{w.pr}{ci ? <span class={`pane-ci pane-ci-${ciClass(w.ci)}`}> {w.ci}</span> : null}</>;
+}
+
 // Status-line model field carries a parenthetical context window ("Opus 4.8
 // (1M context)"); the rail badge only wants the model name.
 function shortModel(m) {
@@ -182,11 +189,9 @@ export function PaneRow({
   // PR + Linear as clickable chips: PR on line 1 (compact) or the footer
   // (expanded), Linear on the bottom line or the footer. stop-prop so
   // clicking the chip opens the link without also selecting the pane (#4).
-  // CI glyph is moot on a merged/closed PR — suppress it so a stale ✓/✗ can't
-  // ride a landed PR.
   const prMeta = prStateMeta(w.pr_state);
   const prTitle = `PR #${w.pr}${prMeta.suffix}`;
-  const prInner = <>#{w.pr}{w.ci && !prMeta.cls ? <span class={`pane-ci pane-ci-${ciClass(w.ci)}`}> {w.ci}</span> : null}</>;
+  const prInner = <PrChipText w={w} />;
   const prChip = w.pr && (
     prHref
       ? <a class={`pane-pill pane-pill-pr ${prMeta.cls}`} href={prHref} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()} title={prTitle}>{prInner}</a>

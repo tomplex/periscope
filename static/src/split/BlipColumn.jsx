@@ -8,13 +8,8 @@
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { PanelIcon } from "../chrome/PanelToggles.jsx";
-import { ResourcePill } from "../chrome/ResourcePill.jsx";
-import { SpawnAccountPicker } from "../chrome/SpawnAccountPicker.jsx";
-import { SpawnEffortPicker } from "../chrome/SpawnEffortPicker.jsx";
-import { SpawnModelPicker } from "../chrome/SpawnModelPicker.jsx";
+import { Meters } from "../chrome/Meters.jsx";
 import { Tamagotchi } from "../chrome/Tamagotchi.jsx";
-import { UpdatePill } from "../chrome/UpdatePill.jsx";
-import { UsagePill } from "../chrome/UsagePill.jsx";
 import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { useEscape } from "../hooks/useEscape.js";
 import * as prefs from "../prefs.js";
@@ -24,10 +19,9 @@ import { paneLabel, prStateMeta } from "../util.js";
 import { nextEntries, openNextEntry, selectPane, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
 import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
-import { mergeLiveAndPrefs, stripTracks } from "./railTree.js";
+import { PrChipText } from "./RailRows.jsx";
+import { mergeLiveAndPrefs, stripTracks, tildify } from "./railTree.js";
 import { blipState } from "./SonarStrip.jsx";
-
-const homeRel = (path) => path?.replace(/^\/(Users|home)\/[^/]+/, "~");
 
 // The branch, its diff stats against HEAD (git_pr's "+adds -dels ?new *ahead")
 // and the PR. Nothing without a branch: the pane is not in a repo.
@@ -38,7 +32,7 @@ function GitLine({ w }) {
     <span class="blip-col-git">
       <span class="blip-col-branch">{w.branch}</span>
       {w.git && w.git !== "clean" && <span>{w.git}</span>}
-      {w.pr && <span class={`pane-pill pane-pill-pr ${pr.cls}`}>#{w.pr}{w.ci && !pr.cls ? ` ${w.ci}` : ""}</span>}
+      {w.pr && <span class={`pane-pill pane-pill-pr ${pr.cls}`}><PrChipText w={w} /></span>}
     </span>
   );
 }
@@ -46,7 +40,7 @@ function GitLine({ w }) {
 function Tile({ w, blip, state, said, isSel, wide, onClick, onFly }) {
   const show = (e) => onFly({ w, state, said, rect: e.currentTarget.getBoundingClientRect() });
   // Everything the wide tile and the flyout show, since a screen reader gets neither.
-  const label = [`${paneLabel(w)}: ${state}`, homeRel(w.cwd), w.branch, w.git !== "clean" && w.git, w.pr && `PR #${w.pr}`]
+  const label = [`${paneLabel(w)}: ${state}`, tildify(w.cwd), w.branch, w.git !== "clean" && w.git, w.pr && `PR #${w.pr}`]
     .filter(Boolean).join(", ");
   return (
     <button type="button" class={`blip-col-tile${isSel ? " is-selected" : ""}`} onClick={onClick}
@@ -56,7 +50,7 @@ function Tile({ w, blip, state, said, isSel, wide, onClick, onFly }) {
       {wide && (
         <>
           <span class="blip-col-tile-name">{paneLabel(w)}</span>
-          {w.cwd && <span class="blip-col-dir"><bdi>{homeRel(w.cwd)}</bdi></span>}
+          {w.cwd && <span class="blip-col-dir"><bdi>{tildify(w.cwd)}</bdi></span>}
           <GitLine w={w} />
         </>
       )}
@@ -72,7 +66,7 @@ function Flyout({ w, state, said, rect }) {
     <div class="blip-fly" style={place} aria-hidden="true">
       <div class="blip-fly-name">{paneLabel(w)}</div>
       <div class="blip-fly-state">{state}</div>
-      {w.cwd && <div class="blip-col-dir">{homeRel(w.cwd)}</div>}
+      {w.cwd && <div class="blip-col-dir">{tildify(w.cwd)}</div>}
       <GitLine w={w} />
       {said && <div class="blip-fly-said">{said}</div>}
     </div>
@@ -179,26 +173,19 @@ export function BlipColumn() {
                   aria-label={moreHint} title={moreHint} onClick={() => setMore((v) => !v)}>⋯</button>
           <div id="blip-col-pop" class="blip-col-pop" hidden={!more}>
             <div class="topbar">
-              <UsagePill />
-              <ResourcePill />
-              <div class="spawn-pins">
-                <SpawnAccountPicker />
-                <SpawnModelPicker />
-                <SpawnEffortPicker />
-              </div>
-              <UpdatePill />
+              <Meters />
             </div>
             <div class="blip-col-actions" onClick={() => setMore(false)}>
-              <button type="button" class="tb-dd-item" onClick={() => window.__periscopeOpenOmnibox?.()}>
+              <button type="button" class="tb-dd-item" title="open a repo, worktree, or PR" onClick={() => window.__periscopeOpenOmnibox?.()}>
                 + new <span class="ps-kbd">⌘K</span>
               </button>
-              <button type="button" class="tb-dd-item" onClick={selectReviewsQueue}>
+              <button type="button" class="tb-dd-item" title="open branches, walkthroughs, review comments" onClick={selectReviewsQueue}>
                 reviews{unresolved ? <span class="rail-review-badge">{unresolved}</span> : null}
               </button>
-              <a class="tb-dd-item" href="/history">history <span class="ps-kbd">⌘/</span></a>
-              <button type="button" id="cleanup-btn" class="tb-dd-item">cleanup</button>
+              <a class="tb-dd-item" href="/history" title="search conversation history (⌘/)">history <span class="ps-kbd">⌘/</span></a>
+              <button type="button" id="cleanup-btn" class="tb-dd-item" title="archive worktrees with merged PRs, deleted branches, or idle activity">cleanup</button>
               <button type="button" id="settings-btn" class="tb-dd-item">settings</button>
-              <button type="button" id="open-commands" class="tb-dd-item">commands</button>
+              <button type="button" id="open-commands" class="tb-dd-item" title="edit + claude / + shell / + ... commands">commands</button>
             </div>
           </div>
         </div>
