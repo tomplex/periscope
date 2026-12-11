@@ -136,11 +136,13 @@ export function BlipColumn() {
   const moreRef = useRef(null);
   usePopoverDismiss(moreRef, more, () => setMore(false));
   const unresolved = unresolvedTotal(reviews.value);
+  const railHint = `${railOpen ? "Hide" : "Show"} every pane (⌘B)`;
+  const moreHint = "Usage, new sessions, settings";
 
   return (
     <nav class={`blip-col${wide ? " is-wide" : ""}`} aria-label="Panes">
-      <button type="button" class="blip-col-home" aria-pressed={railOpen}
-              title={`${railOpen ? "Hide" : "Show"} every pane (⌘B)`} onClick={() => togglePanel("rail")}>
+      <button type="button" class="blip-col-home" aria-pressed={railOpen} aria-label={`periscope: ${railHint}`}
+              title={railHint} onClick={() => togglePanel("rail")}>
         {wide && <span class="brand">periscope</span>}
         <i class="brand-cursor"></i>
       </button>
@@ -173,7 +175,7 @@ export function BlipColumn() {
         </button>
         <div class="blip-col-more" ref={moreRef}>
           <button type="button" class="blip-col-btn" aria-expanded={more} aria-controls="blip-col-pop"
-                  title="Usage, new sessions, settings" onClick={() => setMore((v) => !v)}>⋯</button>
+                  aria-label={moreHint} title={moreHint} onClick={() => setMore((v) => !v)}>⋯</button>
           <div id="blip-col-pop" class="blip-col-pop" hidden={!more}>
             <div class="topbar">
               <UsagePill />

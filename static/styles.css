@@ -4412,12 +4412,14 @@ body[data-layout="lean"] #detail-tab-bar { grid-area: 1 / 1; align-self: start; 
 /* One line while it fits; a narrow window or a high zoom wraps it rather than
    clipping the session pickers. */
 body[data-layout="lean"] #detail-pane-header {
-  grid-area: 1 / 2; flex-wrap: wrap; row-gap: 2px; align-items: center; white-space: nowrap;
+  grid-area: 1 / 2; flex-wrap: wrap; gap: 2px 14px; align-items: center; white-space: nowrap;
   overflow: hidden; border-bottom: 1px solid var(--line-soft); min-height: 0;
 }
 body[data-layout="lean"] #detail-pane-header > * { flex-shrink: 0; }
 /* The branch and the memory readout give way first (a 4ch basis that grows back to their width); the line wraps only when the pickers themselves do not fit. */
 body[data-layout="lean"] #detail-pane-header :is(.header-branch, .header-res) { flex: 1 1 4ch; min-width: 4ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
+/* The gap separates the items: a dot would start the line whenever the header wraps. */
+body[data-layout="lean"] #detail-pane-header > .hsep { display: none; }
 /* Alone on its line in a very narrow pane, the two pickers stack rather than clip. */
 body[data-layout="lean"] #detail-pane-header .header-session-picks { flex-shrink: 1; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
 body[data-layout="lean"] #detail-pane-header .header-status { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
