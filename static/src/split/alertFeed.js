@@ -21,6 +21,12 @@ export const alertItems = alerts;
 export const nextEntries = computed(() => buildNext(windows.value, alerts.value, dismissedAlertIds.value,
   dismissedNeedsPids.value, dismissedReadyPids.value, Math.floor(Date.now() / 1000)));
 
+// The panes Next lists as asking, and since when. Every blip takes its asks
+// from here (attention.paneBlip), so the strip, the blip column, Next's
+// stripes, PINNED and the tree rows can't disagree about a pane's state.
+export const waitingSince = computed(() =>
+  new Map(nextEntries.value.filter((e) => e.kind === "asks" && e.w).map((e) => [e.w.pid, e.since])));
+
 // Which pane the rail has selected, or null. railSelection is a string
 // highlight-key ("pane:<pid>" | "review:<repo>/<slug>" | "reviews" | null) —
 // only the pane form carries a pid.

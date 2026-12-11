@@ -3,7 +3,7 @@
 // (keys.js). State lives in split/panels.js.
 import { railHidden, sideHidden, togglePanel } from "../split/panels.js";
 
-function PanelIcon({ side, shown }) {
+export function PanelIcon({ side, shown }) {
   return (
     <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true">
       <rect x="0.5" y="0.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" />

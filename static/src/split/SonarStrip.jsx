@@ -10,13 +10,13 @@ import { useFrozenRows } from "./layoutFreeze.js";
 
 const LEGEND = ["asks", "broken", "done", "working", "idle", "shell"];
 
-// What a blip says to a screen reader and in its tooltip: the pane's reason,
-// and how long ago a finished or idle pane last finished.
-function blipLabel(w, blip) {
+// A blip's state in words, for its label and the blip column's flyout: the
+// pane's reason, and how long ago a finished or idle pane last finished.
+export function blipState(w, blip) {
   const reason = blipReason(w, blip);
-  if (reason === "done") return `${paneLabel(w)}: done ${relTime(w.completed_at)} ago`;
-  if (reason === "idle" && w.completed_at) return `${paneLabel(w)}: idle ${relTime(w.completed_at)}`;
-  return `${paneLabel(w)}: ${reason}`;
+  if (reason === "done") return `done ${relTime(w.completed_at)} ago`;
+  if (reason === "idle" && w.completed_at) return `idle ${relTime(w.completed_at)}`;
+  return reason;
 }
 
 // `tracks`: [{ id, label, panes: [w] }] in the tree's order. `blipOf(w)` is
@@ -55,7 +55,7 @@ export function SonarStrip({ tracks, blipOf, selectedKey, scope, onScope, onSele
               {panes.map((w) => {
                 const k = `pane:${w.pid}`;
                 const blip = blipOf(w);
-                const said = blipLabel(w, blip);
+                const said = `${paneLabel(w)}: ${blipState(w, blip)}`;
                 return (
                   <button
                     key={k}

@@ -18,7 +18,6 @@ import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { unresolvedTotal } from "../review/walkthrough.js";
 import { selectReviewsQueue } from "../split/alertFeed.js";
 import { reviews, windows } from "../store.js";
-import { track } from "../track.js";
 import { FilterBar } from "./FilterBar.jsx";
 import { PanelToggles } from "./PanelToggles.jsx";
 import { ResourcePill } from "./ResourcePill.jsx";
@@ -89,20 +88,6 @@ function Counts() {
 }
 
 export function Header() {
-  // ⌘/ (or ⌃/) → /history. The Tab keybinding (grid ↔ split cycle)
-  // was retired with the grid view.
-  useEffect(() => {
-    function onKey(e) {
-      if ((e.metaKey || e.ctrlKey) && e.key === "/") {
-        track("key.shortcut", { key: "cmd+/" });
-        e.preventDefault();
-        window.location.href = "/history";
-      }
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
-
   // Keep --header-h synced to THIS (visible, Preact) header's height. The
   // vanilla header is display:none in Preact mode, so querySelector(".periscope-
   // header") in Alerts would measure 0 and collapse #split-view to top:0
