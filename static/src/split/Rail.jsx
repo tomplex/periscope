@@ -39,11 +39,11 @@ import { ActivitySection, NextQueue, PinnedSection } from "./AttentionSections.j
 import { nextEntries, selectReview, selectReviewsQueue } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
 import { railFocused, railHovered } from "./layoutFreeze.js";
+import { PaneMenu } from "./PaneMenu.jsx";
 import { BranchRow, PaneRow, ReviewRow, TrackRow } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, trackKind, trackLabel } from "./railTree.js";
 import { SectionHeader } from "./SectionHeader.jsx";
 import { SonarStrip } from "./SonarStrip.jsx";
-import { PaneMenu } from "./PaneMenu.jsx";
 
 // Bridge to the launcher modal. A track header's + opens it via
 // window.__periscopeOpenLauncher; no-op if nothing is wired yet.

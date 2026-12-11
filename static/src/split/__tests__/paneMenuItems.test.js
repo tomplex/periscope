@@ -2,7 +2,7 @@
 // does, and what the card previews at each stop. A wrong key here runs an
 // action on the wrong pane, or lets a key fall through to a terminal.
 import { describe, expect, it } from "vitest";
-import { NO_COLOUR_STOP, paneMenuItems, paneMenuKey, stopPreview, SWATCHES } from "../paneMenuItems.js";
+import { NO_COLOUR_STOP, paneMenuItems, paneMenuKey, SWATCHES, stopPreview } from "../paneMenuItems.js";
 
 const ALL = paneMenuItems({ pinned: false, namePinned: false, move: "B", editor: "Cursor" });
 const BARE = paneMenuItems({ pinned: true, namePinned: true, move: null, editor: null });

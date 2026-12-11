@@ -16,7 +16,7 @@ import { editor, windows } from "../store.js";
 import { TAB_COLOUR_NAME_MAX, TAB_COLOURS } from "../tabColours.js";
 import { paneLabel } from "../util.js";
 import { canOpenInEditor, openInEditorTitle } from "./openInEditor.js";
-import { paneMenuItems, paneMenuKey, stopPreview, SWATCHES } from "./paneMenuItems.js";
+import { paneMenuItems, paneMenuKey, SWATCHES, stopPreview } from "./paneMenuItems.js";
 
 // { pid, w, rect, actions, returnFocus } while open. `rect` is what it opens
 // from: the ⋯ button's box, or the right-click's point. `actions` are the

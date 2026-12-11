@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   activityAt, activityLabel, BODY, BRUNCH, clockLabel, codingMood, dayFlags, dayKey, gridCells, headlineAt, hourLabel,
   isFirstDayOfSeason, LEGS, MEALS, moodReason, msUntilNextChange, noteKey, occasionAt, occasionShown, PASTIMES,
-  SCHEDULE, sceneKey, seasonAt, seasonStart, upNext, walledAt, WEEKEND,
+  SCHEDULE, sceneKey, seasonAt, seasonStart, upNext, WEEKEND,walledAt, 
 } from "../tamagotchi.js";
 
 const at = (h, m = 0) => new Date(2026, 9, 21, h, m, 0, 0); // a Wednesday
