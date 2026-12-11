@@ -235,7 +235,7 @@ describe("<Rail> render smoke", () => {
 describe("<Rail> awaiting-reply marker", () => {
   // The pane row must carry the unanswered-question signal on its own, not
   // only on its Next card. Drives the real wiring: store.alerts -> alertFeed's
-  // nextEntries -> Rail.jsx waitingSince -> paneBlip -> PaneRow stripe and age.
+  // nextEntries -> alertFeed.waitingSince -> paneBlip -> PaneRow stripe and age.
   const paneWin = (over = {}) => ({
     pid: "aa11", session: "managed", index: 0, target: "managed:0",
     name: "claude", agent: "claude", state: "idle", track_id: "/dev/myproj",

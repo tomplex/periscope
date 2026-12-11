@@ -1,6 +1,7 @@
-// Navigator (rail) and context column (inspector) visibility. UI prefs, so a
-// hidden panel stays hidden across reloads; computed so readers re-render only
-// when the boolean flips, not on every prefs write.
+// Navigator (rail) and context column (inspector) visibility. In the classic
+// layout they are UI prefs, so a hidden panel stays hidden across reloads; in
+// lean they are transient (below). Computed so readers re-render only when the
+// boolean flips, not on every prefs write.
 //
 // The navigator hides by CSS and stays mounted (its scroll position and
 // attention-freeze state survive). The context column unmounts, which also
@@ -11,8 +12,9 @@ import { getPanelHidden, setPanelHidden } from "../prefs.js";
 // The lean layout (/?layout=lean): no header, a blip column for navigation.
 export const LEAN = new URLSearchParams(globalThis.location?.search).get("layout") === "lean";
 
-// Lean opens both panels over the terminal, closed at each load and never
-// saved: the prefs belong to the classic layout, which may be open in another tab.
+// Lean closes both panels at each load and never saves them: the prefs belong
+// to the classic layout, which may be open in another tab. Only the rail opens
+// over the terminal.
 const leanOpen = { rail: signal(false), side: signal(false) };
 
 export const railHidden = computed(() => (LEAN ? !leanOpen.rail.value : getPanelHidden("rail")));
