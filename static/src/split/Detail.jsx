@@ -204,7 +204,7 @@ export function PaneHeader({ w }) {
     );
   }
   if (w.branch) {
-    parts.push(<span class="header-branch">{w.branch}</span>);
+    parts.push(<span class="header-branch" title={w.branch}>{w.branch}</span>);
   }
   if (w.pr) {
     const href = prUrl(w.repo_slug, w.pr);
