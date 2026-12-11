@@ -4390,15 +4390,17 @@ a.rq-pr-link:hover, .rq-linear:hover { text-decoration: underline; }
 .rq-search:focus { outline: none; border-color: var(--accent); }
 
 /* ─── Lean layout (/?layout=lean, split/BlipColumn.jsx) ─────────────────────
-   No header: a 52px blip column on the left, the detail beside it. The rail
-   slides out over the terminal (panels.js keeps it closed at load), and the
-   pane header and the tab bar share one row. */
-body[data-layout="lean"] #split-view { top: 0; left: 52px; --rail-w-eff: 0px; }
+   No header: the blip column on the left (narrow, or wide with names), the
+   detail beside it. The rail slides out over the terminal (panels.js keeps it
+   closed at load), and the pane header and the tab bar share one row. */
+body[data-layout="lean"] { --blip-col-w: 52px; }
+body[data-layout="lean"]:has(.blip-col.is-wide) { --blip-col-w: 264px; }
+body[data-layout="lean"] #split-view { top: 0; left: var(--blip-col-w); --rail-w-eff: 0px; }
 body[data-layout="lean"] .col-resize-rail { display: none; }
 /* The blip column is the sonar: the rail needs neither the strip nor its legend. */
 body[data-layout="lean"] #rail .sonar { display: none; }
 body[data-layout="lean"] #rail {
-  position: fixed; top: 0; bottom: 0; left: 52px; z-index: 20;
+  position: fixed; top: 0; bottom: 0; left: var(--blip-col-w); z-index: 20;
   width: clamp(240px, var(--rail-w, 320px), 50vw);
   border-right: 1px solid var(--line);
   box-shadow: 12px 0 32px oklch(0 0 0 / 0.35);
@@ -4414,7 +4416,7 @@ body[data-layout="lean"] #detail-pane-header .header-status { flex-shrink: 1; mi
 body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 
 .blip-col {
-  position: fixed; top: 0; bottom: 0; left: 0; width: 52px; z-index: 2;
+  position: fixed; top: 0; bottom: 0; left: 0; width: var(--blip-col-w); z-index: 2;
   display: flex; flex-direction: column; align-items: center;
   padding: 8px 0; background: var(--bg-0); border-right: 1px solid var(--line-soft);
 }
@@ -4430,11 +4432,18 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-label {
   writing-mode: vertical-rl; transform: rotate(180deg); justify-self: center; align-self: start;
   max-height: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-3);
+  font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-2);
 }
 .blip-col-label.is-track { color: var(--effort); }
 .blip-col-blips { display: flex; flex-direction: column; gap: 3px; }
-.blip-col .blip { width: 19px; height: 19px; border-radius: var(--r-sm); }
+.blip-col-tile {
+  width: 19px; height: 19px; padding: 0; border: 0; border-radius: var(--r-sm);
+  background: none; color: inherit; font: inherit; text-align: left;
+  display: grid; place-items: center; cursor: pointer;
+}
+.blip-col-tile:hover { background: var(--bg-1-hi); }
+.blip-col-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.blip-col-tile.is-selected { box-shadow: 0 0 0 1px var(--accent); }
 .blip-col-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .blip-col-btn {
   width: 32px; height: 26px; border: 0; border-radius: var(--r-sm); background: none;
@@ -4444,7 +4453,7 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-btn:focus-visible, .blip-col-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .blip-col .tama { width: 40px; height: 28px; margin: 0; border-width: 2px; border-radius: 8px; }
 .blip-col-pop {
-  position: fixed; left: 58px; bottom: 8px; z-index: 30; width: max-content; max-width: min(620px, 80vw);
+  position: fixed; left: calc(var(--blip-col-w) + 6px); bottom: 8px; z-index: 30; width: max-content; max-width: min(620px, 80vw);
   padding: 10px; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md);
   box-shadow: 0 8px 24px oklch(0 0 0 / 0.35);
 }
@@ -4455,10 +4464,36 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-actions { display: flex; flex-direction: column; padding-top: 6px; }
 .blip-col-actions .tb-dd-item { text-decoration: none; }
 .blip-fly {
-  position: fixed; left: 58px; z-index: 30; pointer-events: none; max-width: 340px;
+  position: fixed; left: calc(var(--blip-col-w) + 6px); z-index: 30; pointer-events: none; max-width: 340px;
   padding: 6px 10px; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md);
   box-shadow: 0 8px 24px oklch(0 0 0 / 0.35);
 }
 .blip-fly-name { color: var(--fg-0); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .blip-fly-state { color: var(--fg-2); font-size: 12px; }
 .blip-fly-said { color: var(--fg-1); font-size: 12px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Wide: a tile per pane with its name, state and narrator line, the track
+   names across, and Clawd as wide as the column. */
+.blip-col.is-wide { align-items: stretch; }
+.blip-col.is-wide .blip-col-home { width: auto; margin: 0 8px; padding: 0 8px; display: flex; align-items: center; gap: 4px; }
+.blip-col.is-wide .blip-col-group { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 10px 8px; }
+.blip-col.is-wide .blip-col-label { writing-mode: horizontal-tb; transform: none; justify-self: stretch; max-height: none; padding: 0 8px; }
+.blip-col.is-wide .blip-col-blips { gap: 2px; }
+.blip-col.is-wide .blip-col-tile {
+  width: 100%; height: auto; padding: 6px 8px;
+  grid-template-columns: 13px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px;
+  justify-items: stretch; align-items: center;
+}
+.blip-col.is-wide .blip-col-tile > .blip { justify-self: center; }
+.blip-col.is-wide .blip-col-tile.is-selected { background: var(--bg-1); }
+.blip-col-tile-name { color: var(--fg-0); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blip-col-tile-state { color: var(--fg-2); font-size: 11px; white-space: nowrap; }
+.blip-col-tile-said {
+  grid-column: 2 / 4; color: var(--fg-2); font-size: 12px; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.blip-col.is-wide .blip-col-foot { flex-direction: row; flex-wrap: wrap; padding: 8px; }
+.blip-col.is-wide .tama {
+  box-sizing: border-box; flex: 0 0 100%; width: 100%; height: auto; aspect-ratio: 142 / 102;
+  border-width: 3px; border-radius: 16px;
+}

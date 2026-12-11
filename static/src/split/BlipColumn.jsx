@@ -1,7 +1,8 @@
-// The lean layout's navigator (/?layout=lean): a 52px column with every pane
-// as a blip, grouped by track, and what wants you on top. Hovering a blip names
-// it. The full rail slides out over the terminal (⌘B or the cursor), and the
-// header's controls live in the ⋯ popover at the foot, beside Clawd.
+// The lean layout's navigator (/?layout=lean): every pane as a tile, grouped by
+// track, and what wants you on top. Narrow, a tile is its blip and hovering
+// names it; wide, it shows the name, the state and the narrator line, and
+// Clawd fills the column. The full rail slides out over the terminal (⌘B or the
+// cursor), and the header's controls live in the ⋯ popover at the foot.
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { PanelIcon } from "../chrome/PanelToggles.jsx";
@@ -23,6 +24,24 @@ import { paneBlip } from "./attention.js";
 import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
 import { mergeLiveAndPrefs, stripTracks } from "./railTree.js";
 import { blipState } from "./SonarStrip.jsx";
+
+function Tile({ w, blip, state, said, isSel, wide, onClick, onFly }) {
+  const show = (e) => onFly({ w, state, said, top: e.currentTarget.getBoundingClientRect().top });
+  const hover = wide ? {} : { onPointerEnter: show, onFocus: show, onPointerLeave: () => onFly(null), onBlur: () => onFly(null) };
+  return (
+    <button type="button" class={`blip-col-tile${isSel ? " is-selected" : ""}`} onClick={onClick}
+            aria-label={wide ? undefined : `${paneLabel(w)}: ${state}`} aria-current={isSel ? "true" : undefined} {...hover}>
+      <span class={`blip blip-${blip}`} aria-hidden="true"></span>
+      {wide && (
+        <>
+          <span class="blip-col-tile-name">{paneLabel(w)}</span>
+          <span class="blip-col-tile-state">{state}</span>
+          {said && <span class="blip-col-tile-said">{said}</span>}
+        </>
+      )}
+    </button>
+  );
+}
 
 function Group({ label, isTrack, children }) {
   return (
@@ -46,16 +65,11 @@ export function BlipColumn() {
   const next = nextEntries.value.filter((e) => e.w);
   const railOpen = !railHidden.value;
   const sideOpen = !sideHidden.value;
+  const wide = prefs.getBlipColumnWide();
+  const narrator = (w) => w.status_rail || w.status_line;
 
-  // The hovered or focused blip's pane, beside the column.
+  // The hovered or focused tile's pane, beside the narrow column.
   const [fly, setFly] = useState(null);
-  const blipProps = (w, state) => {
-    const show = (e) => setFly({ w, state, top: e.currentTarget.getBoundingClientRect().top });
-    return {
-      "aria-label": `${paneLabel(w)}: ${state}`,
-      onPointerEnter: show, onFocus: show, onPointerLeave: () => setFly(null), onBlur: () => setFly(null),
-    };
-  };
 
   // The slid-out rail closes on a pick, a click outside it, or Escape.
   useEffect(() => effect(() => { void railSelection.value; closeLeanRail(); }), []);
@@ -75,17 +89,18 @@ export function BlipColumn() {
   const unresolved = unresolvedTotal(reviews.value);
 
   return (
-    <nav class="blip-col" aria-label="Panes">
+    <nav class={`blip-col${wide ? " is-wide" : ""}`} aria-label="Panes">
       <button type="button" class="blip-col-home" aria-pressed={railOpen}
               title={`${railOpen ? "Hide" : "Show"} every pane (⌘B)`} onClick={() => togglePanel("rail")}>
+        {wide && <span class="brand">periscope</span>}
         <i class="brand-cursor"></i>
       </button>
       <div class="blip-col-groups">
         {next.length > 0 && (
           <Group label="next">
             {next.map((e) => (
-              <button type="button" key={e.key} class={`blip blip-${e.kind}`}
-                      onClick={() => openNextEntry(e)} {...blipProps(e.w, e.message || e.kind)}></button>
+              <Tile key={e.key} w={e.w} blip={e.kind} state={e.kind} said={e.message || narrator(e.w)}
+                    wide={wide} onClick={() => openNextEntry(e)} onFly={setFly} />
             ))}
           </Group>
         )}
@@ -93,11 +108,9 @@ export function BlipColumn() {
           <Group key={t.id} label={t.label} isTrack>
             {t.panes.map((w) => {
               const blip = paneBlip(w, nowS, waiting.has(w.pid));
-              const isSel = selected === `pane:${w.pid}`;
               return (
-                <button type="button" key={w.pid} class={`blip blip-${blip}${isSel ? " is-selected" : ""}`}
-                        aria-current={isSel ? "true" : undefined}
-                        onClick={() => selectPane(w)} {...blipProps(w, blipState(w, blip))}></button>
+                <Tile key={w.pid} w={w} blip={blip} state={blipState(w, blip)} said={narrator(w)}
+                      isSel={selected === `pane:${w.pid}`} wide={wide} onClick={() => selectPane(w)} onFly={setFly} />
               );
             })}
           </Group>
@@ -136,13 +149,18 @@ export function BlipColumn() {
             </div>
           </div>
         </div>
+        <button type="button" class="blip-col-btn" aria-pressed={wide}
+                title={wide ? "Narrow the column to blips" : "Widen the column: names, states and Clawd"}
+                onClick={() => { setFly(null); prefs.setBlipColumnWide(!wide); }}>
+          <PanelIcon side="left" shown={wide} />
+        </button>
         <Tamagotchi />
       </div>
-      {fly && (
+      {fly && !wide && (
         <div class="blip-fly" style={{ top: `${fly.top - 6}px` }} role="tooltip">
           <div class="blip-fly-name">{paneLabel(fly.w)}</div>
           <div class="blip-fly-state">{fly.state}</div>
-          {(fly.w.status_rail || fly.w.status_line) && <div class="blip-fly-said">{fly.w.status_rail || fly.w.status_line}</div>}
+          {fly.said && <div class="blip-fly-said">{fly.said}</div>}
         </div>
       )}
     </nav>

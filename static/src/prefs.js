@@ -432,6 +432,15 @@ export function setPanelHidden(which, hidden) {
   return patchUI({ [`${which}_hidden`]: hidden });
 }
 
+// The lean layout's blip column: wide (tiles with names) or narrow (blips only).
+export function getBlipColumnWide() {
+  return !!P().ui?.blip_column_wide;
+}
+
+export function setBlipColumnWide(wide) {
+  return patchUI({ blip_column_wide: wide });
+}
+
 // Per-pane detail-mode toggle (split view). Reactive via prefsSignal — read
 // directly in components for live updates. Map shape: { [pid]: "terminal" | "transcript" }.
 export function getDetailMode(pid) {
