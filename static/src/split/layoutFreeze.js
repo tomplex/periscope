@@ -19,7 +19,8 @@ import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 
 // True while the pointer is inside the rail, and while keyboard focus is (a
-// card you've tabbed to mustn't move either). Set by <Rail>, read through
+// card you've tabbed to mustn't move either). Set by <Rail> and the lean
+// layout's <BlipColumn>, read through
 // useFrozenRows. Signals rather than props so nothing between them has to
 // re-render to pass them down.
 export const railHovered = signal(false);

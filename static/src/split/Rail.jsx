@@ -40,7 +40,7 @@ import { selectReview, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
 import { railFocused, railHovered } from "./layoutFreeze.js";
 import { BranchRow, PaneRow, ReviewRow, TrackRow } from "./RailRows.jsx";
-import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, stripTracks, trackKind, trackLabel } from "./railTree.js";
+import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, sonarRows, trackKind, trackLabel } from "./railTree.js";
 import { SectionHeader } from "./SectionHeader.jsx";
 import { SonarStrip } from "./SonarStrip.jsx";
 import { PaneMenu } from "./PaneMenu.jsx";
@@ -189,11 +189,11 @@ export function Rail() {
       tabsByTrack: prefs.getTabsByTrack(),
     }, allTracks
   );
-  const sonarRows = stripTracks(trackOrder, tabsByTrack, live, allTracks);
+  const sonar = sonarRows(trackOrder, tabsByTrack, live, allTracks);
   // A scope whose track has emptied or gone is cleared, not just bypassed: the
   // strip has no line left to show it, so the track's next pane mustn't narrow
   // the tree again without warning.
-  const scoped = sonarRows.some((t) => t.id === trackScope);
+  const scoped = sonar.some((t) => t.id === trackScope);
   useEffect(() => {
     if (!scoped && trackScope !== "all") setTrackScope("all");
   }, [scoped, trackScope]);
@@ -485,7 +485,7 @@ export function Rail() {
       onFocusOut={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) railFocused.value = false; }}
     >
       <SonarStrip
-        tracks={sonarRows}
+        rows={sonar}
         blipOf={blipOf}
         selectedKey={selectedKey}
         scope={trackScope}

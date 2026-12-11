@@ -147,7 +147,7 @@ export function trackLabel(trackId, windows, tracks = []) {
 
 // One line per track that has panes, its panes in tree order: the sonar
 // strip's rows and the lean layout's blip column.
-export function stripTracks(trackOrder, tabsByTrack, windows, tracks = []) {
+export function sonarRows(trackOrder, tabsByTrack, windows, tracks = []) {
   const byPid = Object.fromEntries(windows.map((w) => [w.pid, w]));
   return trackOrder
     .filter((t) => (tabsByTrack[t] || []).length > 0)
