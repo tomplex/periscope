@@ -2,28 +2,14 @@
 
 import json as _json
 
-import httpx
-
 from periscope import store, usage
 
 # --- plan usage: read from Headroom over local HTTP ---------------------------
 
 
-class _Resp:
-    def __init__(self, body, status=200):
-        self._body, self.status_code = body, status
-
-    def json(self):
-        return self._body
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise httpx.HTTPStatusError("bad", request=None, response=None)
-
-
 def _headroom_answers(monkeypatch, body):
     monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "warned": False})
-    monkeypatch.setattr(usage.httpx, "get", lambda url, **kw: _Resp(body))
+    monkeypatch.setattr(usage, "_ask_headroom", lambda path, **kw: body)
     usage._refresh_headroom()
 
 
@@ -37,10 +23,10 @@ def test_cached_plan_usage_is_headrooms_reading_for_each_registered_account(monk
 def test_cached_plan_usage_drops_the_reading_when_headroom_stops_answering(monkeypatch, clean_state, caplog):
     _headroom_answers(monkeypatch, {"claude": {"default": {"available": True, "meters": {}}}})
 
-    def refused(url, **kw):
-        raise httpx.ConnectError("refused")
+    def refused(path, **kw):
+        raise ConnectionRefusedError("refused")
 
-    monkeypatch.setattr(usage.httpx, "get", refused)
+    monkeypatch.setattr(usage, "_ask_headroom", refused)
     usage._refresh_headroom()
     usage._refresh_headroom()
     # A stale reading must not keep steering launches; one warning per outage.
@@ -64,17 +50,20 @@ def test_refresh_plan_usage_now_asks_headroom_for_that_account(monkeypatch):
     asked = []
     reading = {"available": True, "fetched_at": 9, "meters": {}}
 
-    def post(url, **kw):
-        asked.append((url, kw["params"]))
-        return _Resp(reading)
+    def ask(path, **kw):
+        asked.append((path, kw["post"]))
+        return reading
 
-    monkeypatch.setattr(usage.httpx, "post", post)
+    monkeypatch.setattr(usage, "_ask_headroom", ask)
     assert usage.refresh_plan_usage_now("b") == reading
-    assert asked == [("http://127.0.0.1:17380/refresh", {"account": "b"})]
+    assert asked == [("/refresh?account=b", True)]
 
 
 def test_refresh_plan_usage_now_is_none_when_headroom_refuses(monkeypatch):
-    monkeypatch.setattr(usage.httpx, "post", lambda url, **kw: _Resp("unknown account", status=404))
+    def refused(path, **kw):
+        raise OSError("HTTP Error 404")
+
+    monkeypatch.setattr(usage, "_ask_headroom", refused)
     assert usage.refresh_plan_usage_now("nope") is None
 
 

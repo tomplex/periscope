@@ -13,10 +13,10 @@ the gatherers that hand plan usage to `launch_policy`.
 import json
 import threading
 import time
+import urllib.parse
+import urllib.request
 from dataclasses import replace
 from pathlib import Path
-
-import httpx
 
 from periscope import config, launch_policy, store
 from periscope.cost_pressure import (
@@ -42,12 +42,18 @@ _headroom: dict = {"next_at": 0.0, "data": None, "in_flight": False, "warned": F
 _headroom_lock = threading.Lock()
 
 
+def _ask_headroom(path: str, *, post: bool = False, timeout: float) -> dict:
+    """One call to Headroom; raises on anything but a 2xx JSON answer.
+    urllib, not httpx: httpx logs every request at INFO, a line per read."""
+    req = urllib.request.Request(HEADROOM_URL + path, method="POST" if post else "GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.load(resp)
+
+
 def _refresh_headroom() -> None:
     data = None
     try:
-        resp = httpx.get(f"{HEADROOM_URL}/usage", timeout=2)
-        resp.raise_for_status()
-        data = resp.json()
+        data = _ask_headroom("/usage", timeout=2)
     except Exception as e:
         # Once per outage, not once per 15s.
         if not _headroom["warned"]:
@@ -86,9 +92,7 @@ def refresh_plan_usage_now(account: str) -> AccountUsage | None:
     the payload's `fetched_at` against its event time and retry. None when
     Headroom does not answer or does not know the account."""
     try:
-        resp = httpx.post(f"{HEADROOM_URL}/refresh", params={"account": account}, timeout=20)
-        resp.raise_for_status()
-        return resp.json()
+        return _ask_headroom(f"/refresh?account={urllib.parse.quote(account)}", post=True, timeout=20)
     except Exception as e:
         log.warning("plan usage: Headroom refresh of %s failed: %r", account, e)
         return None
