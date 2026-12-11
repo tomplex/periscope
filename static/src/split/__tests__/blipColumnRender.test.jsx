@@ -63,11 +63,14 @@ describe("<BlipColumn> tiles", () => {
     tracks.value = [];
     prefsSignal.value = { ...prefsSignal.value, ui: { blip_column_wide: true } };
     railSelection.value = "pane:p1";
-    windows.value = [paneWin({ cwd: "/dev/myproj/api", git: "+3 -1", pr: 42, pr_state: "OPEN", ci: "✗" })];
+    // A CI-broken pane also shows in Next; only its track tile is the selected one.
+    windows.value = [paneWin({ cwd: "/dev/myproj/api", git: "+3 -1", pr: 42, pr_state: "open", ci: "✗" })];
     const html = render(<BlipColumn />);
-    const [tile] = tileTags(html);
-    expect(attr(tile, "class")).toContain("is-selected");
-    expect(attr(tile, "aria-current")).toBe("true");
+    const tiles = tileTags(html);
+    expect(tiles).toHaveLength(2);
+    const current = tiles.filter((t) => attr(t, "aria-current") === "true");
+    expect(current).toHaveLength(1);
+    expect(attr(current[0], "class")).toContain("is-selected");
     expect(html).toContain('<span class="blip-col-dir"><bdi>/dev/myproj/api</bdi></span>');
     expect(html).toContain("<span>+3 -1</span>");
     expect(html).toContain('class="pane-ci pane-ci-bad"');
