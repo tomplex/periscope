@@ -74,7 +74,6 @@ async def lifespan(_app: FastAPI):
 
     _bg("activity-prune", activity.prune)
     _bg("ui-events-prune", activity.prune_ui_events)
-    _bg("usage-samples-prune", activity.prune_usage_samples)
 
     def _pane_sessions_housekeeping() -> None:
         imported = activity.migrate_legacy_pane_sessions()
@@ -111,7 +110,7 @@ async def lifespan(_app: FastAPI):
 
     _bg("alert-rehydrate", _rehydrate_alerts)
     # Kick off cache prewarms eagerly so the first /api/state poll already
-    # has PR badges and the usage bars populated.
+    # has PR badges and plan usage (launch routing reads it).
     _bg("prewarm-pr", prewarm_pr_cache)
     _bg("prewarm-usage", cached_plan_usage)
     # MCP unix-socket listener bound only by the :17374 (prod) instance.

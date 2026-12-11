@@ -123,7 +123,7 @@ def _worker(monkeypatch, *, resets_at, returncode=0, raise_subprocess=False):
     monkeypatch.setattr(
         poke.usage,
         "refresh_plan_usage_now",
-        lambda aid, cfg: {
+        lambda aid: {
             "available": True,
             "fetched_at": int(poke.time.time()) + 1,
             "meters": {"session": {"percent": 1, "resets_at": resets_at}},
@@ -160,7 +160,7 @@ def test_poke_account_records_an_unverified_poke_when_the_reset_did_not_move(mon
 
 
 def test_poke_account_retries_once_for_a_reading_that_postdates_the_poke(monkeypatch):
-    # A background refresh in flight at verify time makes refresh_plan_usage_now
+    # A fetch that failed at verify time makes refresh_plan_usage_now
     # yield the PRE-poke cache; verifying against that would log a false
     # "not anchored". The first stale reading is retried once after a wait.
     at = int(poke.time.time())
@@ -168,7 +168,7 @@ def test_poke_account_retries_once_for_a_reading_that_postdates_the_poke(monkeyp
     stale = {"available": True, "fetched_at": at - 100, "meters": {"session": {"percent": 0, "resets_at": None}}}
     fresh = {"available": True, "fetched_at": at + 5, "meters": {"session": {"percent": 1, "resets_at": at + 5 * 3600}}}
     readings = iter([stale, fresh])
-    monkeypatch.setattr(poke.usage, "refresh_plan_usage_now", lambda aid, cfg: next(readings))
+    monkeypatch.setattr(poke.usage, "refresh_plan_usage_now", lambda aid: next(readings))
     slept = []
     monkeypatch.setattr(poke.time, "sleep", slept.append)
     poke.poke_account("b", "/Users/x/.claude-b")
@@ -180,7 +180,7 @@ def test_poke_account_gives_up_after_two_stale_readings_without_a_false_alarm(mo
     at = int(poke.time.time())
     seen = _worker(monkeypatch, resets_at=None)
     stale = {"available": True, "fetched_at": at - 100, "meters": {"session": {"percent": 0, "resets_at": None}}}
-    monkeypatch.setattr(poke.usage, "refresh_plan_usage_now", lambda aid, cfg: dict(stale))
+    monkeypatch.setattr(poke.usage, "refresh_plan_usage_now", lambda aid: dict(stale))
     monkeypatch.setattr(poke.time, "sleep", lambda s: None)
     poke.poke_account("b", "/Users/x/.claude-b")
     entry = seen["record"][1]

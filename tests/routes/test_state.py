@@ -16,7 +16,6 @@ def test_state_empty(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
 
     r = client.get("/api/state")
@@ -24,7 +23,7 @@ def test_state_empty(client, mocker, clean_state):
     body = r.json()
     assert body["windows"] == []
     assert "ts" in body
-    assert "usage" in body
+    assert "usage_plan" in body
 
 
 def test_state_with_window(client, mocker, clean_state):
@@ -47,7 +46,6 @@ def test_state_with_window(client, mocker, clean_state):
     _patch(mocker, "parse_pane", return_value={"agent": None, "spinner": None, "state": "shell"})
     _patch(mocker, "cached_git_state", return_value={"branch": "main"})
     _patch(mocker, "cached_pr_state", return_value={"pr": None})
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
     _patch(mocker, "all_pane_ids", return_value={"%7", "%8"})
     gc = _patch(mocker, "_channel_gc")
@@ -72,7 +70,6 @@ def test_state_skips_channel_gc_when_no_panes(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
     _patch(mocker, "all_pane_ids", return_value=set())
     gc = _patch(mocker, "_channel_gc")
@@ -90,7 +87,6 @@ def test_state_resume_gc_drops_stale(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
 
     client.get("/api/state")
@@ -185,7 +181,6 @@ def test_state_merges_narrator_status_lines(client, mocker, clean_state, fresh_a
     # Hermeticity: left unmocked, the first call walks the real
     # ~/.claude/projects and spawns a real OAuth HTTP thread (same patches
     # as test_state_empty / test_state_with_window).
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value=None)
     _patch(
         mocker,
@@ -224,7 +219,6 @@ def test_state_merges_status_rail_when_present(client, mocker, clean_state, fres
     _patch(mocker, "_attach_git_then_resolve_pids")
     _patch(mocker, "all_projects", return_value={})
     # Hermeticity: same usage patches as test_state_merges_narrator_status_lines.
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value=None)
     _patch(
         mocker,
@@ -247,7 +241,6 @@ def test_state_includes_workspaces(client, mocker, clean_state, fresh_activity_d
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
 
     body = client.get("/api/state").json()
@@ -266,7 +259,6 @@ def test_state_includes_tracks_registry(client, mocker, clean_state, fresh_activ
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
 
     body = client.get("/api/state").json()
@@ -281,7 +273,6 @@ def test_state_includes_alerts_so_the_dashboard_needs_no_alert_poll(client, mock
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
     mocker.patch(
         "periscope.channels.recent_alerts",
@@ -298,7 +289,6 @@ def test_state_publishes_the_chooser_answer(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
     body = client.get("/api/state").json()
     # The chooser reads usage.cached_plan_usage directly (the _patch above only
@@ -320,7 +310,6 @@ def test_state_publishes_the_effort_pin(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
     assert client.get("/api/state").json()["spawn_effort"] is None
     store.update_settings({"spawn_effort": "high"})
@@ -335,7 +324,6 @@ def test_state_carries_the_poke_log(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
     store.record_poke("b", {"date": "2026-09-08", "at": 5, "resets_at": 18005, "verified": True})
     body = client.get("/api/state").json()
@@ -346,7 +334,6 @@ def test_state_serves_the_registry_without_config_dirs_and_move_targets(client, 
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     mocker.patch("periscope.usage.cached_plan_usage", return_value={})
     clean_state["accounts"].append({"id": "c", "config_dir": "/x/.claude-c"})
 
@@ -360,7 +347,6 @@ def test_state_has_no_move_targets_with_one_account(client, mocker, clean_state)
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     mocker.patch("periscope.usage.cached_plan_usage", return_value={})
     clean_state["accounts"] = clean_state["accounts"][:1]
 
@@ -378,7 +364,6 @@ def test_state_keeps_the_walls_stretch_past_the_refresh_that_drops_them(client, 
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
     walls = mocker.patch.object(usage, "walls", return_value={"until": 1_792_603_799})
     mocker.patch.object(usage.time, "time", return_value=1_792_598_410)
@@ -413,7 +398,6 @@ def _patch_one_window(mocker):
     _patch(mocker, "parse_pane", return_value={"agent": None, "spinner": None, "state": "shell"})
     _patch(mocker, "cached_git_state", return_value={"branch": "main"})
     _patch(mocker, "cached_pr_state", return_value={"pr": None})
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
     _patch(mocker, "all_pane_ids", return_value={"%7"})
     _patch(mocker, "_channel_gc")
@@ -451,7 +435,6 @@ def test_state_reports_what_the_poll_cost(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
     _patch(mocker, "all_pane_ids", return_value=set())
 
@@ -490,7 +473,6 @@ def test_a_poll_slower_than_the_ttls_forks_ps_and_list_panes_once(client, mocker
     capture = mocker.patch("periscope.window_view.capture", side_effect=slow_capture)
     _patch(mocker, "cached_git_state", return_value={"branch": "main"})
     _patch(mocker, "cached_pr_state", return_value={"pr": None})
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
     gc = _patch(mocker, "_channel_gc")
 
@@ -513,7 +495,6 @@ def test_a_select_request_rides_the_state_blob(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_claude_usage", return_value={})
     _patch(mocker, "cached_plan_usage", return_value={})
 
     assert client.get("/api/state").json()["select"] is None

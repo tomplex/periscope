@@ -140,12 +140,10 @@ def poke_account(account_id: str, config_dir: str) -> None:
                 log.warning("poke %s: claude exited %d: %s", account_id, proc.returncode, (proc.stderr or "")[-300:])
         except (subprocess.SubprocessError, OSError) as e:
             log.warning("poke %s: subprocess failed: %s", account_id, e)
-        # refresh_plan_usage_now yields the CACHED payload when a background
-        # refresh already holds the slot (and after a failed fetch) — a
-        # pre-poke reading would log a false "not anchored" WARNING. Insist on
-        # a fetch that postdates the poke; one retry covers a refresh that was
-        # mid-flight when we asked.
-        payload = _post_poke_usage(account_id, config_dir, at=at)
+        # refresh_plan_usage_now answers with the previous reading after a
+        # failed fetch — a pre-poke reading would log a false "not anchored"
+        # WARNING. Insist on a fetch that postdates the poke; one retry.
+        payload = _post_poke_usage(account_id, at=at)
         session = (payload.get("meters") or {}).get("session") or {}
         resets_at = session.get("resets_at")
         ok = verified(resets_at, at=at)
@@ -180,12 +178,12 @@ def poke_account(account_id: str, config_dir: str) -> None:
         _in_flight.discard(account_id)
 
 
-def _post_poke_usage(account_id: str, config_dir: str, *, at: int) -> AccountUsage:
+def _post_poke_usage(account_id: str, *, at: int) -> AccountUsage:
     """The account's usage as fetched AFTER `at`, or {} when two attempts
     could not get one (the verify then records `verified: False` with a
     null reset — honest, and it does not re-poke)."""
     for attempt in range(2):
-        payload = usage.refresh_plan_usage_now(account_id, config_dir) or {}
+        payload = usage.refresh_plan_usage_now(account_id) or {}
         if (payload.get("fetched_at") or 0) >= at:
             return payload
         if attempt == 0:
