@@ -13,8 +13,8 @@ import { AGENT_META, paneLabel, relTime, shortestUniqueSuffix } from "../util.js
 import { alertItems, dismissalFor, markDoneCardsSeen, nextEntries, openNextEntry, revealPane, selectPane } from "./alertFeed.js";
 import { buildActivity, prunedStateDismissals, resolvePinned, waitTier } from "./attention.js";
 import { useFrozenRows } from "./layoutFreeze.js";
-import { shownTabColour, tabColourClass } from "./PaneMenu.jsx";
 import { SectionHeader } from "./SectionHeader.jsx";
+import { shownTabColour, tabColourClass } from "./PaneMenu.jsx";
 
 // Cards shown before the rest fold into "+N".
 const NEXT_SHOWN = 3;

@@ -8,10 +8,10 @@
 
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { prefsSignal } from "../../prefs.js";
 import {
   accounts, alerts, dismissedAlertIds, dismissedNeedsPids, moveTargets, projects, railSelection, tracks, windows,
 } from "../../store.js";
+import { prefsSignal } from "../../prefs.js";
 import { PaneHeader } from "../Detail.jsx";
 import { closePaneMenu, openPaneMenu } from "../PaneMenu.jsx";
 import { Rail } from "../Rail.jsx";
