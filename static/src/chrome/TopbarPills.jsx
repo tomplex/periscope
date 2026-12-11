@@ -1,6 +1,6 @@
-// The top bar's meters: plan usage, the resource pill, the spawn pins and the
-// update pill. The classic header and the lean layout's ⋯ popover both show
-// them, so a new meter goes here once.
+// The topbar's pills: plan usage, resources, the spawn pins and the update.
+// The classic header and the lean layout's ⋯ popover both show them, so a new
+// topbar item goes here once.
 import { ResourcePill } from "./ResourcePill.jsx";
 import { SpawnAccountPicker } from "./SpawnAccountPicker.jsx";
 import { SpawnEffortPicker } from "./SpawnEffortPicker.jsx";
@@ -8,7 +8,7 @@ import { SpawnModelPicker } from "./SpawnModelPicker.jsx";
 import { UpdatePill } from "./UpdatePill.jsx";
 import { UsagePill } from "./UsagePill.jsx";
 
-export function Meters() {
+export function TopbarPills() {
   return (
     <>
       <UsagePill />

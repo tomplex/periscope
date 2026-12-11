@@ -3,13 +3,13 @@
 // the name, the working directory, then the branch, diff stats and PR; Clawd
 // fills the column. Hovering or focusing either shows the full card, with the
 // narrator line. The full rail slides out over the terminal (⌘B or the cursor).
-// The ⋯ popover at the foot holds the meters, + new, reviews, history, cleanup,
+// The ⋯ popover at the foot holds the topbar, + new, reviews, history, cleanup,
 // settings and commands; the state filter and the counts are not in lean.
 import { effect } from "@preact/signals";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
-import { Meters } from "../chrome/Meters.jsx";
 import { PanelIcon } from "../chrome/PanelToggles.jsx";
 import { Tamagotchi } from "../chrome/Tamagotchi.jsx";
+import { TopbarPills } from "../chrome/TopbarPills.jsx";
 import { updatePopoverOpen } from "../chrome/UpdatePill.jsx";
 import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { useEscape } from "../hooks/useEscape.js";
@@ -19,7 +19,7 @@ import { projects, railSelection, reviews, tracks, windows, workspaces } from ".
 import { paneLabel, prStateMeta } from "../util.js";
 import { nextEntries, openNextEntry, selectPane, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
-import { railFocused, railHovered, useFrozenRows } from "./layoutFreeze.js";
+import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
 import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
 import { PrChipText } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, sonarRows, tildify } from "./railTree.js";
@@ -39,10 +39,10 @@ function GitLine({ w }) {
   );
 }
 
-// `tile`: { key, w, blip, words, said, open }.
+// `tile`: { key, w, blip, words, narration, open }.
 function Tile({ tile, isSel, wide, fly }) {
-  const { w, blip, words, said } = tile;
-  const saidId = useId();
+  const { w, blip, words, narration } = tile;
+  const narrationId = useId();
   const show = (e) => fly.show({ key: tile.key, rect: e.currentTarget.getBoundingClientRect() });
   // What the wide tile and the flyout show, since a screen reader gets neither:
   // the facts as the name, the narrator line as the description.
@@ -50,11 +50,10 @@ function Tile({ tile, isSel, wide, fly }) {
     .filter(Boolean).join(", ");
   return (
     <button type="button" class={`blip-col-tile${isSel ? " is-selected" : ""}`} onClick={tile.open}
-            aria-label={label} aria-describedby={said ? saidId : undefined} aria-current={isSel ? "true" : undefined}
-            onPointerEnter={show} onFocus={show} onPointerLeave={fly.hide} onBlur={fly.close}
-            onKeyDown={(e) => { if (e.key === "Escape") fly.close(); }}>
+            aria-label={label} aria-describedby={narration ? narrationId : undefined} aria-current={isSel ? "true" : undefined}
+            onPointerEnter={show} onFocus={show} onPointerLeave={fly.hide} onBlur={fly.close}>
       <span class={`blip blip-${blip}`} aria-hidden="true"></span>
-      {said && <span id={saidId} hidden>{said}</span>}
+      {narration && <span id={narrationId} hidden>{narration}</span>}
       {wide && (
         <>
           <span class="blip-col-tile-name">{paneLabel(w)}</span>
@@ -69,7 +68,7 @@ function Tile({ tile, isSel, wide, fly }) {
 // The hovered or focused tile's full card, beside the column: below the tile
 // in the top half of the window, above it in the bottom half.
 function Flyout({ tile, rect, fly }) {
-  const { w, words, said } = tile;
+  const { w, words, narration } = tile;
   const place = rect.top < innerHeight / 2 ? { top: `${rect.top - 6}px` } : { bottom: `${innerHeight - rect.bottom - 6}px` };
   return (
     <div class="blip-fly" style={place} aria-hidden="true" onPointerEnter={fly.keep} onPointerLeave={fly.hide}>
@@ -77,15 +76,15 @@ function Flyout({ tile, rect, fly }) {
       <div class="blip-fly-words">{words}</div>
       {w.cwd && <div class="blip-col-dir">{tildify(w.cwd)}</div>}
       <GitLine w={w} />
-      {said && <div class="blip-fly-said">{said}</div>}
+      {narration && <div class="blip-fly-narration">{narration}</div>}
     </div>
   );
 }
 
-function Group({ label, isTrack, children }) {
+function Group({ label, title = label, isTrack, children }) {
   return (
     <div class="blip-col-group">
-      <span class={`blip-col-label${isTrack ? " is-track" : ""}`} title={label}>{label}</span>
+      <span class={`blip-col-label${isTrack ? " is-track" : ""}`} title={title}>{label}</span>
       <span class="blip-col-blips">{children}</span>
     </div>
   );
@@ -100,48 +99,52 @@ export function BlipColumn() {
     trackOrder: prefs.getTrackOrder(),
     tabsByTrack: prefs.getTabsByTrack(),
   }, tracks.value);
-  // The tiles hold still while you aim at the column, as the rail's rows do.
-  const { rows: next } = useFrozenRows(nextEntries.value.filter((e) => e.w));
+  // Next and the track order hold still while you aim at the column, as the
+  // rail's Next and strip do.
+  const { rows: next, stale: nextStale } = useFrozenRows(nextEntries.value.filter((e) => e.w));
   const { rows: sonar } = useFrozenRows(sonarRows(trackOrder, tabsByTrack, live, tracks.value), (t) => t.id);
   const railOpen = !railHidden.value;
   const sideOpen = !sideHidden.value;
   const wide = prefs.getBlipColumnWide();
   const narrator = (w) => w.status_rail || w.status_line;
 
+  // A done entry's time is its notify(done) event's, as the rail's Next card shows.
   const nextTiles = next.map((e) => ({
-    key: `next:${e.key}`, w: e.w, blip: e.kind, words: blipWords(e.w, e.kind), said: e.message || narrator(e.w),
-    open: () => openNextEntry(e),
+    key: `next:${e.key}`, w: e.w, blip: e.kind, words: blipWords(e.w, e.kind, e.since),
+    narration: e.message || narrator(e.w), open: () => openNextEntry(e),
   }));
   const groups = sonar.map((t) => ({
     ...t,
     tiles: t.panes.map((w) => {
       const blip = paneBlip(w, nowS, waiting.has(w.pid));
-      return { key: `pane:${w.pid}`, w, blip, words: blipWords(w, blip), said: narrator(w), open: () => selectPane(w) };
+      return { key: `pane:${w.pid}`, w, blip, words: blipWords(w, blip), narration: narrator(w), open: () => selectPane(w) };
     }),
   }));
 
   // The card shows its tile's current data, and goes when the tile does. It
-  // stays while the pointer crosses from the tile onto it.
+  // stays while the pointer crosses from the tile onto it, and Escape closes
+  // it. Not over the open rail, whose rows say the same.
   const [flyAt, setFlyAt] = useState(null);
-  const flyTile = flyAt && [...nextTiles, ...groups.flatMap((g) => g.tiles)].find((t) => t.key === flyAt.key);
+  const flyTile = !railOpen && flyAt && [...nextTiles, ...groups.flatMap((g) => g.tiles)].find((t) => t.key === flyAt.key);
   const flyTimer = useRef(0);
+  const closeFly = useCallback(() => { clearTimeout(flyTimer.current); setFlyAt(null); }, []);
   const fly = {
     show: (at) => { clearTimeout(flyTimer.current); setFlyAt(at); },
     keep: () => clearTimeout(flyTimer.current),
     hide: () => { clearTimeout(flyTimer.current); flyTimer.current = setTimeout(() => setFlyAt(null), 150); },
-    close: () => { clearTimeout(flyTimer.current); setFlyAt(null); },
+    close: closeFly,
   };
+  useEscape(closeFly, !!flyTile);
 
-  // The slid-out rail closes on a pick, a click or focus outside it, or Escape.
-  // A click on the selected row is a pick that changes no selection.
-  useEffect(() => effect(() => { void railSelection.value; closeLeanRail(); }), []);
+  // The slid-out rail closes on a pick (selectKey, selectPane), a click or
+  // focus outside it, or Escape. A pick of the selected pane closes it too, so
+  // lean renames a pane from its menu, not by a double-click.
   useEscape(closeLeanRail, railOpen);
   // Focus goes into the rail when it opens (its rows take clicks, not focus,
   // so the rail itself takes it), and back when it closes, unless it moved on.
   const opener = useRef(null);
   useEffect(() => {
     const rail = document.getElementById("rail");
-    if (!rail) return;
     if (railOpen) {
       opener.current = document.activeElement;
       rail.tabIndex = -1;
@@ -153,16 +156,12 @@ export function BlipColumn() {
   }, [railOpen]);
   useEffect(() => {
     if (!railOpen) return;
-    const rail = document.getElementById("rail");
     const away = (e) => { if (!e.target.closest("#rail, .blip-col-home")) closeLeanRail(); };
-    const repick = (e) => { if (e.target.closest(".selected, .is-selected")) closeLeanRail(); };
     document.addEventListener("pointerdown", away);
     document.addEventListener("focusin", away);
-    rail.addEventListener("click", repick);
     return () => {
       document.removeEventListener("pointerdown", away);
       document.removeEventListener("focusin", away);
-      rail.removeEventListener("click", repick);
     };
   }, [railOpen]);
 
@@ -170,20 +169,17 @@ export function BlipColumn() {
   // their buttons by id when they mount (Overlays.jsx).
   const [more, setMore] = useState(false);
   const moreRef = useRef(null);
-  const closeMore = useCallback(() => setMore(false), []);
+  // The update menu lives in this popover, so it closes with it.
+  const closeMore = useCallback(() => { setMore(false); updatePopoverOpen.value = false; }, []);
   usePopoverDismiss(moreRef, more, closeMore);
-  // Clawd's parcel opens the update popover, which lives in this one.
+  // Clawd's parcel opens the update menu.
   useEffect(() => effect(() => { if (updatePopoverOpen.value) setMore(true); }), []);
   const unresolved = unresolvedTotal(reviews.value);
   const moreHint = "Usage, new sessions, settings";
 
   return (
     <nav class={`blip-col${wide ? " is-wide" : ""}`} aria-label="Panes"
-         // The rail's layout-freeze latch (Rail.jsx, layoutFreeze.js).
-         onMouseEnter={() => { railHovered.value = true; }}
-         onMouseLeave={() => { railHovered.value = false; fly.hide(); }}
-         onFocusIn={(e) => { railFocused.value = e.target.matches(":focus-visible"); }}
-         onFocusOut={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) railFocused.value = false; }}>
+         {...freezeLatch} onMouseLeave={(e) => { freezeLatch.onMouseLeave(e); fly.hide(); }}>
       <button type="button" class="blip-col-home" aria-pressed={railOpen} aria-label="periscope: every pane (⌘B)"
               title={`${railOpen ? "Hide" : "Show"} every pane (⌘B)`} onClick={() => togglePanel("rail")}>
         {wide && <span class="brand">periscope</span>}
@@ -191,7 +187,8 @@ export function BlipColumn() {
       </button>
       <div class="blip-col-groups">
         {nextTiles.length > 0 && (
-          <Group label="next">
+          <Group label={nextStale ? "next · paused" : "next"}
+                 title={nextStale ? "Updates paused: move the pointer or focus out of the column to apply" : undefined}>
             {nextTiles.map((t) => <Tile key={t.key} tile={t} wide={wide} fly={fly} />)}
           </Group>
         )}
@@ -212,7 +209,7 @@ export function BlipColumn() {
                   aria-label={moreHint} title={moreHint} onClick={() => setMore((v) => !v)}>⋯</button>
           <div id="blip-col-pop" class="blip-col-pop" hidden={!more}>
             <div class="topbar">
-              <Meters />
+              <TopbarPills />
             </div>
             <div class="blip-col-actions" onClick={closeMore}>
               <button type="button" class="tb-dd-item" title="open a repo, worktree, or PR" onClick={() => window.__periscopeOpenOmnibox?.()}>

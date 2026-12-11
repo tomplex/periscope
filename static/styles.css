@@ -4480,8 +4480,12 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-pop .topbar { background: none; padding: 0 0 8px; gap: 8px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); }
 /* The header's .usage takes the bar's slack; a popover sized to its content has none. */
 .blip-col-pop .usage { flex: none; }
-/* The popover sits at the window's foot, so the meters' menus open upward. */
-.blip-col-pop .tb-dd-menu { top: auto; bottom: calc(100% + 4px); left: 0; right: auto; max-height: calc(100vh - 24px); overflow-y: auto; }
+/* The popover sits at the window's foot, so the topbar's menus open upward,
+   from the popover's left edge (a pill can sit anywhere in it), and stay on
+   screen: the popover is well under 40vh tall. */
+.blip-col-pop .pill-dd { position: static; }
+.blip-col-pop .tb-dd-menu { top: auto; bottom: calc(100% + 4px); left: 0; right: auto; max-height: 60vh; overflow-y: auto; }
+.blip-col-pop .tb-dd-menu.update-menu { max-width: calc(100vw - var(--blip-col-w) - 12px); }
 /* One row of actions at the bottom, nearest the ⋯ button that opened them. */
 .blip-col-actions { display: flex; flex-wrap: wrap; gap: 2px; padding-top: 6px; margin-left: -8px; }
 .blip-col-actions .tb-dd-item { padding: 4px 8px; text-decoration: none; }
@@ -4490,7 +4494,7 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-fly-words { color: var(--fg-2); font-size: 12px; margin-bottom: 4px; }
 .blip-fly .blip-col-dir { direction: ltr; white-space: normal; overflow-wrap: anywhere; }
 .blip-fly .blip-col-git { flex-wrap: wrap; white-space: normal; }
-.blip-fly-said { color: var(--fg-1); font-size: 12px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.blip-fly-narration { color: var(--fg-1); font-size: 12px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Wide: a tile per pane with its name, working directory and git line, the
    track names across, and Clawd as wide as the column. */

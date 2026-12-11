@@ -20,8 +20,8 @@ import { selectReviewsQueue } from "../split/alertFeed.js";
 import { reviews, windows } from "../store.js";
 import { FilterBar } from "./FilterBar.jsx";
 import { PanelToggles } from "./PanelToggles.jsx";
-import { Meters } from "./Meters.jsx";
 import { Tamagotchi } from "./Tamagotchi.jsx";
+import { TopbarPills } from "./TopbarPills.jsx";
 
 // One dropdown open at a time among the toggle-style menus (+ new, ⋯). The
 // state-filter dropdown manages itself in <FilterBar>.
@@ -108,7 +108,7 @@ export function Header() {
         <span class="brand">
           periscope<i class="brand-cursor"></i>
         </span>
-        <Meters />
+        <TopbarPills />
       </div>
       <nav class="filters" id="filters">
         <a

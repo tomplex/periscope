@@ -10,6 +10,7 @@ import { alerts, dismissedAlertIds, dismissedNeedsPids, dismissedReadyPids, rail
 import { onNotificationClick } from "../tauri.js";
 import { buildNext, isSoftQuestion, nextToOpen } from "./attention.js";
 import { releaseFreeze } from "./layoutFreeze.js";
+import { closeLeanRail } from "./panels.js";
 
 // The pushed feed IS the read model — re-exported so consumers keep importing
 // alerts from the module that owns their semantics.
@@ -48,6 +49,7 @@ export function revealPane(target) {
 // Select a live window inline in the rail, as clicking its row does.
 export function selectPane(w) {
   if (!w?.pid) return;
+  closeLeanRail();
   railSelection.value = `pane:${w.pid}`;
   prefs.setLastSelected({ kind: "pane", pid: w.pid });
 }

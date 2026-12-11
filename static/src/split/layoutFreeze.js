@@ -19,12 +19,21 @@ import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 
 // True while the pointer is inside the rail, and while keyboard focus is (a
-// card you've tabbed to mustn't move either). Set by <Rail> and the lean
-// layout's <BlipColumn>, read through
+// card you've tabbed to mustn't move either). Set by freezeLatch, read through
 // useFrozenRows. Signals rather than props so nothing between them has to
 // re-render to pass them down.
-export const railHovered = signal(false);
-export const railFocused = signal(false);
+const railHovered = signal(false);
+const railFocused = signal(false);
+
+// The latch's handlers, spread on <Rail> and the lean layout's <BlipColumn>.
+// Only :focus-visible counts, so a button a mouse click focused doesn't keep
+// the list held once the pointer leaves.
+export const freezeLatch = {
+  onMouseEnter: () => { railHovered.value = true; },
+  onMouseLeave: () => { railHovered.value = false; },
+  onFocusIn: (e) => { railFocused.value = e.target.matches(":focus-visible"); },
+  onFocusOut: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) railFocused.value = false; },
+};
 
 // Bumped when you act on what Next lists, wherever from: opening an entry (its
 // card, ⌘J) or dismissing one (its ×, a banner's Mark seen). That is a user

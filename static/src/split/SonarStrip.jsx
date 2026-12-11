@@ -11,10 +11,11 @@ import { useFrozenRows } from "./layoutFreeze.js";
 const LEGEND = ["asks", "broken", "done", "working", "idle", "shell"];
 
 // A blip's words, for its label and the blip column's flyout: the pane's
-// reason, and how long ago a finished or idle pane last finished.
-export function blipWords(w, blip) {
+// reason, and how long ago a finished or idle pane last finished. `doneAt`
+// is a Next entry's time, which for a notify(done) event is the event's.
+export function blipWords(w, blip, doneAt = w.completed_at) {
   const reason = blipReason(w, blip);
-  if (reason === "done") return `done ${relTime(w.completed_at)} ago`;
+  if (reason === "done") return `done ${relTime(doneAt)} ago`;
   if (reason === "idle" && w.completed_at) return `idle ${relTime(w.completed_at)}`;
   return reason;
 }

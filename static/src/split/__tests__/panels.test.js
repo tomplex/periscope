@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { setPanelHidden } = vi.hoisted(() => ({ setPanelHidden: vi.fn() }));
-vi.mock("../../prefs.js", () => ({ getPanelHidden: () => false, setPanelHidden }));
+vi.mock("../../prefs.js", () => ({ getPanelHidden: () => false, setPanelHidden, setLastSelected: vi.fn() }));
 
 // LEAN is read once, from the URL, when the module loads.
 const load = async (search) => {
@@ -28,6 +28,18 @@ describe("panels", () => {
     togglePanel("side");
     expect(sideHidden.value).toBe(false);
     expect(setPanelHidden).not.toHaveBeenCalled();
+  });
+
+  it("closes the lean rail on a pick, the selected pane's too", async () => {
+    const { railHidden, togglePanel } = await load("?layout=lean");
+    const { selectPane } = await import("../alertFeed.js");
+    const w = { pid: "p1" };
+    togglePanel("rail");
+    selectPane(w);
+    expect(railHidden.value).toBe(true);
+    togglePanel("rail");
+    selectPane(w);
+    expect(railHidden.value).toBe(true);
   });
 
   it("writes the pref in the classic layout", async () => {
