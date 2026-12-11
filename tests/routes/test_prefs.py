@@ -191,7 +191,6 @@ def test_patch_prefs_ui_notify_round_trips(client, clean_state):
         "done": False,
         "ci_failed": True,
         "pr_merged": True,
-        "usage": False,
         "quiet_when_focused": True,
         "group": True,
         "badge": False,

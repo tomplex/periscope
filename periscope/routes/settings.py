@@ -41,8 +41,6 @@ class SettingsPatch(BaseModel):
     spawn_model: str | None = None
     spawn_effort: str | None = None
     editor: str | None = None
-    poke_at: str | None = None
-    poke_grace_min: int | None = None
     repo_roots: list[str] | None = None
     linear_team_keys: list[str] | None = None
 
@@ -132,26 +130,6 @@ def settings_patch(body: SettingsPatch):
             patch["spawn_effort"] = v
         else:
             raise HTTPException(400, f"spawn_effort {v!r} is not an effort level")
-
-    if "poke_at" in sent:
-        v = body.poke_at
-        # "" disables; null pops the key (back to the 08:00 default) — the two
-        # cannot share a meaning because update_settings deletes null keys.
-        if v is None or v == "" or _HHMM.match(v):
-            patch["poke_at"] = v
-        else:
-            raise HTTPException(400, f"poke_at must be HH:MM (24h) or empty: {v!r}")
-
-    if "poke_grace_min" in sent:
-        v = body.poke_grace_min
-        # Bounded so a typo cannot make the catch-up window span the day: past
-        # ~90 min a late poke shortens the first work block instead of
-        # helping it (periscope.poke), and 12h is already past any useful
-        # value.
-        if v is None or 1 <= v <= 720:
-            patch["poke_grace_min"] = v
-        else:
-            raise HTTPException(400, f"poke_grace_min must be 1..720: {v!r}")
 
     if "repo_roots" in sent:
         v = body.repo_roots

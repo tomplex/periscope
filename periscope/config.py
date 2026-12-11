@@ -125,7 +125,7 @@ def effort_level(effort: str | None) -> str:
 
 def claude_subprocess_env(*, config_dir: str) -> dict[str, str]:
     """The environment for a `claude` subprocess periscope runs itself
-    (background-commander jobs, the session poke).
+    (background-commander jobs).
 
     The Anthropic API-key auth vars are STRIPPED: server.py load_dotenv()s
     ANTHROPIC_API_KEY into os.environ (for the narrator/rename SDK calls), and

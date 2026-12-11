@@ -23,7 +23,7 @@ from typing import TypedDict
 
 
 class Meter(TypedDict, total=False):
-    """One meter as `usage.parse_plan_usage` + `attach_projections` emit it."""
+    """One meter as Headroom reports it (`usage.cached_plan_usage`)."""
 
     label: str
     percent: int
@@ -96,7 +96,7 @@ def sublimit(meters: Mapping[str, Meter], model: str) -> Meter | None:
     """The per-model weekly sub-limit meter for `model`, or None.
 
     Matched by prefix, not exact key: sub-limit keys are slugified display
-    names (`usage.parse_plan_usage`), so "Fable" is `week_fable` today and
+    names (Headroom's), so "Fable" is `week_fable` today and
     "Fable 5.1" would be `week_fable_5_1` tomorrow — an exact lookup would
     silently stop walling that day while the pill kept showing 100%.
     """
@@ -146,7 +146,7 @@ def _soonest_back(meters: Mapping[str, Meter], models: tuple[str, ...]) -> int |
 
 def pressured(meters: Mapping[str, Meter], *, now: float) -> bool:
     """On pace to wall the 5h session within PRESSURE_HORIZON_S of `now`
-    (`attach_projections` sets `limit_at` only when the projected crossing
+    (Headroom sets `limit_at` only when the projected crossing
     precedes `resets_at`; a crossing further out than the horizon is a
     forecast, not pressure)."""
     limit_at = (meters.get("session") or {}).get("limit_at")

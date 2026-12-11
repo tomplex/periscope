@@ -20,45 +20,25 @@ needs_tmux = pytest.mark.skipif(not shutil.which("tmux"), reason="tmux not insta
 
 @pytest.fixture(autouse=True)
 def _no_plan_usage_refresh(monkeypatch):
-    """Stop cached_plan_usage() from spawning its real network+DB refresh thread
-    during tests.
+    """Stop usage's background threads from starting during tests.
 
-    On a cache miss cached_plan_usage() fires _bg("plan-usage", ...), which does
-    a live httpx fetch then record_usage_samples(...). As a leaked daemon that
-    thread writes into whichever per-test ACTIVITY_DB happens to be live when it
-    finishes — bleeding real usage_samples rows into unrelated tests AND racing
-    fresh_activity_db's connection close (use-after-free → the intermittent
-    CPython 3.14 sqlite segfault). It is reachable from any path that builds
-    /api/state, so patching one call site (e.g. periscope.app.cached_plan_usage)
-    isn't enough — routes.state holds its own binding.
-
-    The guard is neutering usage._bg itself, not seeding the cache: the cache is
-    now per account (account id -> (next_attempt, data)), so a seeded entry only
-    covers the accounts it names — any account the registry grows, or a test
-    that swaps the registry, would still spawn. A no-op _bg closes the hazard by
-    construction for every account and for the sibling pane-cost thread too.
-    Tests that exercise spawning monkeypatch _bg themselves, which overrides
-    this; the fresh cache/in-flight containers keep per-test state from leaking
-    into the module globals."""
+    cached_plan_usage() is reachable from any path that builds /api/state and,
+    when a read is due, fires _bg("headroom-usage", ...): a real HTTP call to
+    the developer's running Headroom, whose live meters would then steer
+    routing in unrelated tests. Patching one call site isn't enough —
+    routes.state holds its own binding — so the guard is a no-op usage._bg,
+    which covers the sibling pane-cost thread too. Tests that exercise
+    spawning monkeypatch _bg themselves, which overrides this; the fresh
+    containers keep per-test state out of the module globals."""
     try:
         from periscope import usage
     except ImportError:
         return
-    monkeypatch.setattr(usage, "_plan_cache", {}, raising=False)
-    monkeypatch.setattr(usage, "_plan_in_flight", set(), raising=False)
-    monkeypatch.setattr(usage, "_antigravity", {"next_at": 0.0, "data": None, "in_flight": False}, raising=False)
-    monkeypatch.setattr(usage, "_antigravity_warned", set(), raising=False)
+    monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0})
     monkeypatch.setattr(usage, "_bg", lambda *a, **kw: None, raising=False)
     monkeypatch.setattr(usage, "_cost_cache", (0.0, {}), raising=False)
     monkeypatch.setattr(usage, "_cost_in_flight", False, raising=False)
     monkeypatch.setattr(usage, "_base_ctx_cache", {}, raising=False)
-    # The session poke's worker thread does the same httpx + record_usage_samples
-    # write through usage.refresh_plan_usage_now — the same leaked-thread class.
-    # It imports _bg into its own namespace, so neuter it by that name too.
-    from periscope import poke
-
-    monkeypatch.setattr(poke, "_bg", lambda *a, **kw: None, raising=False)
-    monkeypatch.setattr(poke, "_in_flight", set(), raising=False)
     # The sweep's thread writes the activity DB, kills panes, and indexes into
     # the real ~/.claude/history.db (and can call Haiku).
     from periscope import idle_close
@@ -309,7 +289,6 @@ def clean_state(tmp_xdg_home, monkeypatch):
         "projects": {},
         "workspaces": {},
         "settings": {},
-        "poke_log": {},
         # Two accounts, so account-B paths are exercisable by default; the
         # seeding rule itself is tested in test_store.py.
         "accounts": [

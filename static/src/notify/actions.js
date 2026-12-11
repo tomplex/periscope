@@ -10,16 +10,12 @@
 // Allow / Deny / Reply / Ask agent to fix make an agent act: they POST to
 // routes/pane_actions.py, which re-checks the pane when pressed
 // (docs/superpowers/specs/2026-10-26-native-notifications-2b-design.md).
-import { accountLabel } from "../accounts.js";
-import { pickSpawnAccount } from "../chrome/SpawnAccountPicker.jsx";
-import { openUsageDetails } from "../chrome/UsagePill.jsx";
 import { openCleanupModal } from "../overlays/CleanupModal.jsx";
 import { showToast } from "../overlays/Toast.jsx";
 import { markReadySeen, revealPane, selectPane } from "../split/alertFeed.js";
 import { windows } from "../store.js";
 import { notify, openExternal } from "../tauri.js";
 import { postJson } from "../util.js";
-import { usageCategory } from "./copy.js";
 
 const act = (id, title, opts = {}) => Object.freeze({ id, title, ...opts });
 // `foreground` brings Periscope forward: only for buttons that show
@@ -27,32 +23,27 @@ const act = (id, title, opts = {}) => Object.freeze({ id, title, ...opts });
 const OPEN_PR = act("open_pr", "Open PR");
 const MARK_SEEN = act("mark_seen", "Mark seen");
 const CLEANUP = act("cleanup", "Clean up worktree", { foreground: true });
-const DETAILS = act("details", "Details", { foreground: true });
 const OPEN = act("open", "Open", { foreground: true });
 // `auth`: Touch ID or the password first when the screen is locked — every
 // button that lets an agent proceed or types into it; Deny only stops one.
 const FIX = act("fix", "Ask agent to fix", { auth: true });
 
-// The whole set: macOS replaces it on each registration. Move targets are
-// deduped and sorted so the feed's change check doesn't resend an identical
-// set because move_targets came back in another order.
+// The whole set: macOS replaces it on each registration.
 //
 // ONE button per category: macOS (Big Sur on) folds two or more actions into
 // an "Options" menu, so the main action only shows directly when it's alone.
-// The banner's click (openFromBanner) already opens the pane, the PR or the
-// usage details, so Open / Open PR / Details buttons beside a main action were
-// redundant anyway. Deny lost its button for the same reason: the click opens
+// The banner's click (openFromBanner) already opens the pane or the PR, so
+// Open / Open PR buttons beside a main action were redundant anyway. Deny lost its button for the same reason: the click opens
 // the pane, where the dialog's own No is one key away. runAction still handles
 // deny / open, so a banner posted before this change still works.
-export function categories({ accounts = [], moveTargets = {} } = {}) {
-  const set = [
+export function categories() {
+  return [
     // No "done" category: every done banner gets done_seen only.
     { id: "done_seen", actions: [MARK_SEEN] },
     { id: "ci_failed_pr", actions: [OPEN_PR] },
     { id: "pr_merged", actions: [CLEANUP] },
     { id: "pr_merged_cleanup", actions: [CLEANUP] },
     { id: "pr_merged_pr", actions: [OPEN_PR] },
-    { id: "usage", actions: [DETAILS] },
     { id: "needs_permission", actions: [act("allow", "Allow", { auth: true })] },
     { id: "needs_dialog", actions: [OPEN] },
     // A category's buttons are static, so the placeholder can't name the pane.
@@ -60,15 +51,10 @@ export function categories({ accounts = [], moveTargets = {} } = {}) {
     { id: "ci_failed", actions: [FIX] },
     { id: "ci_failed_fix", actions: [FIX] },
   ];
-  for (const to of [...new Set(Object.values(moveTargets || {}))].sort()) {
-    // accounts may come back null from a caller that hasn't loaded the registry yet.
-    set.push({ id: usageCategory(to), actions: [act("spawn_on", `Spawn on ${accountLabel(to, accounts || [])}`)] });
-  }
-  return set;
 }
 
 export const OPENERS = Object.freeze({
-  openExternal, openUsageDetails, pickSpawnAccount, openCleanupModal, markReadySeen, selectPane, revealPane,
+  openExternal, openCleanupModal, markReadySeen, selectPane, revealPane,
   post: postJson, toast: showToast, notify,
 });
 
@@ -199,14 +185,6 @@ export function runAction({ target, action, text, data } = {}, o = OPENERS) {
       case "open_pr":
         if (data.url) o.openExternal(data.url);
         else show();
-        return;
-      case "details":
-        o.openUsageDetails();
-        return;
-      case "spawn_on":
-        // pickSpawnAccount is async but can't reject today (apiCall swallows
-        // its errors), so there's nothing here for the catch below to see.
-        if (data.spawn_to) o.pickSpawnAccount(data.spawn_to);
         return;
       case "mark_seen":
         // A gone pane has no done card left to mark seen.

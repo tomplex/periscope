@@ -141,6 +141,15 @@ wheels = [
 ]
 
 [[package]]
+name = "claude-history"
+version = "0.1.0"
+source = { git = "https://github.com/tomplex/claude-history?rev=117168ab26b3ac596fb1ea69275f9d32cca61651#117168ab26b3ac596fb1ea69275f9d32cca61651" }
+dependencies = [
+    { name = "anthropic" },
+    { name = "python-dotenv" },
+]
+
+[[package]]
 name = "click"
 version = "8.3.3"
 source = { registry = "https://pypi.org/simple" }
@@ -511,6 +520,7 @@ version = "0.6.0"
 source = { virtual = "." }
 dependencies = [
     { name = "anthropic" },
+    { name = "claude-history" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "mcp" },
@@ -531,6 +541,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic" },
+    { name = "claude-history", git = "https://github.com/tomplex/claude-history?rev=117168ab26b3ac596fb1ea69275f9d32cca61651" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "mcp", specifier = "==1.27.*" },

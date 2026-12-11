@@ -124,13 +124,14 @@ badge counts what's waiting. **⋯ → settings** toggles each kind.
 
 ### Accounts and usage
 
-If you have more than one Claude subscription, periscope pools them. The
-header pill shows each account's 5-hour and weekly limits with reset
-countdowns. New sessions go to the account whose weekly limit resets soonest,
+If you have more than one Claude subscription, periscope pools them. It reads
+each account's 5-hour and weekly limits from
+[Headroom](https://github.com/tomplex/headroom), a menu-bar app that also
+shows them; without Headroom running, new sessions go to the default account.
+New sessions go to the account whose weekly limit resets soonest,
 skipping any that are walled or about to be, and header pins override the
 account, model and effort. A pane can move accounts mid-session (→B on its row
-resumes it there). At 08:00 each account gets a one-word Haiku message, so the
-5-hour window resets around lunch rather than whenever you first type.
+resumes it there).
 
 With one account all of this just hides.
 
@@ -138,7 +139,8 @@ With one account all of this just hides.
 
 - **History** (`/history`, ⌘/) - full-text search across every past Claude
   Code session, with project, branch and date filters and a resume button. See
-  [`history/README.md`](./history/README.md).
+  [claude-history](https://github.com/tomplex/claude-history), the indexer
+  periscope depends on.
 - **Narrator** - a one-line status per Claude pane, and window names that
   follow the work as it drifts. A name you set by hand (or an agent sets with
   `set_name`) sticks.
@@ -159,7 +161,8 @@ With one account all of this just hides.
 - Node and npm, to build the frontend at install
 - Optional: [`gh`](https://cli.github.com/), signed in, for PRs, CI and
   reviews. An Anthropic API key for the narrator, auto-rename and history
-  summaries. The Codex CLI.
+  summaries. The Codex CLI. [Headroom](https://github.com/tomplex/headroom),
+  for routing new sessions between accounts by their limits.
 
 ## Install
 
@@ -292,8 +295,8 @@ This started as my tool, and some of my setup is still in it:
   in this repo - [`docs/wrapper-profiles.md`](./docs/wrapper-profiles.md).
 - Extra Claude accounts are set up by hand -
   [`docs/second-account-setup.md`](./docs/second-account-setup.md).
-- A few settings only have an API (`PATCH /api/settings`): `poke_at` (`""`
-  turns the morning poke off), `linear_team_keys` and `bg_account`.
+- A few settings only have an API (`PATCH /api/settings`): `linear_team_keys`
+  and `bg_account`.
 
 ## Development
 
@@ -303,7 +306,7 @@ npm run dev     # backend on :17375 + Vite on http://127.0.0.1:5174/
 ```
 
 The dev backend keeps its own state files, never binds the MCP socket and
-never runs the background worker (narrator, poke, update checks), so it can
+never runs the background worker (narrator, update checks), so it can
 run next to the real one without touching it. Production serves the committed
 `static/dist/` bundle - after changing `static/src/`, run `npm run build` and
 commit the result.

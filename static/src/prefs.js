@@ -387,7 +387,7 @@ export function setFont(which, id) {
 // toggle defaults on; the whole set is written each time, because update_ui
 // merges only top-level keys.
 export const NOTIFY_DEFAULTS = {
-  needs_input: true, done: true, ci_failed: true, pr_merged: true, usage: true,
+  needs_input: true, done: true, ci_failed: true, pr_merged: true,
   quiet_when_focused: true, group: true, badge: true,
 };
 

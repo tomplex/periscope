@@ -10,7 +10,6 @@ vi.mock("../../tauri.js", () => ({
 }));
 const tauri = await import("../../tauri.js");
 const { railSelection, windows } = await import("../../store.js");
-const { usageExpanded } = await import("../../chrome/UsagePill.jsx");
 const { enabled, makeDelivery, openFromBanner, REGISTRATION_TIMEOUT_MS, runPass, startNotifyFeed } = await import("../feed.js");
 const { payloadFor } = await import("../copy.js");
 const { BURST_MS } = await import("../burst.js");
@@ -18,7 +17,6 @@ const { BURST_MS } = await import("../burst.js");
 afterEach(() => {
   windows.value = [];
   railSelection.value = null;
-  usageExpanded.value = false;
   vi.clearAllMocks();
 });
 
@@ -26,11 +24,6 @@ describe("openFromBanner", () => {
   it("opens a PR banner's link in the browser", () => {
     openFromBanner({ target: "s:1", data: { open: "url", url: "https://github.com/o/r/pull/7" } });
     expect(tauri.openExternal).toHaveBeenCalledWith("https://github.com/o/r/pull/7");
-  });
-
-  it("opens the usage pill for a usage banner", () => {
-    openFromBanner({ target: "", data: { open: "usage" } });
-    expect(usageExpanded.value).toBe(true);
   });
 
   it("selects the pane by pid, even after tmux renumbered it", () => {
@@ -78,7 +71,7 @@ describe("runPass", () => {
   const PREFS = { needs_input: true, done: true, quiet_when_focused: true, group: true, badge: true };
   const win = (over = {}) => ({ pid: "p1", target: "s:1", session: "s", name: "pane", state: "idle", ...over });
   const asks = (pid, since = 100) => win({ pid, target: `s:${pid}`, name: pid, state: "needs-input", needs_since: since });
-  const snapOf = (windows, over = {}) => ({ windows, alerts: [], plan: {}, accounts: [], ...over });
+  const snapOf = (windows, over = {}) => ({ windows, alerts: [], ...over });
   const fresh = (over = {}) => ({ state: null, recent: [], held: [], heldSince: null, lastBadge: undefined, editing: false, ...over });
   // Seed on `before`; returns the ctx the next pass starts from.
   const seeded = (before, over = {}) => {
@@ -193,31 +186,6 @@ describe("runPass", () => {
     expect(r.held).toHaveLength(2);
     expect(r.heldSince).toBe(1000 + BURST_MS);
     expect(r.timerAt).toBe(1000 + 2 * BURST_MS);
-  });
-
-  it("sends the category set on the first pass, then only when it changes", () => {
-    const accounts = [{ id: "default", label: "A" }, { id: "b", label: "B" }];
-    const first = runPass(fresh(), snapOf([win()], { accounts, moveTargets: { default: "b" } }), PREFS, 0);
-    expect(first.categories.map((c) => c.id)).toContain("usage_to_b");
-    const ctx = fresh({ state: first.state, lastBadge: first.lastBadge, lastCategories: first.lastCategories });
-    expect(runPass(ctx, snapOf([win()], { accounts, moveTargets: { default: "b" } }), PREFS, 1000).categories).toBeNull();
-    const moved = runPass(ctx, snapOf([win()], { accounts, moveTargets: { default: "b", b: "default" } }), PREFS, 1000);
-    expect(moved.categories.map((c) => c.id)).toContain("usage_to_default");
-  });
-
-  it("a thrown category-set build can't cost the pass", () => {
-    const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    const ctx = seeded([win()], { lastCategories: "prev" });
-    // accounts as a non-array reaches accountLabel's registry.find and
-    // throws — the category build must not take the badge, the sends, or the
-    // last-registered set with it.
-    const r = runPass(ctx, snapOf([asks("p1")], { accounts: {}, moveTargets: { default: "b" } }), PREFS, 1000);
-    expect(r.sends).toHaveLength(1);
-    expect(r.badge).toBe(1);
-    expect(r.categories).toBeNull();
-    expect(r.lastCategories).toBe("prev");
-    expect(err).toHaveBeenCalled();
-    err.mockRestore();
   });
 
   it("sends no categories before the first /api/state, but registers them on the first real pass", () => {

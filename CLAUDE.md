@@ -8,9 +8,12 @@ dashboard over the host's tmux sessions. `uv run server.py` reads its
 dependencies from the PEP-723 header in `server.py` and serves `static/` as-is.
 
 Bolted on alongside the dashboard:
-- **`history/`** — indexes every Claude Code conversation under
-  `~/.claude/projects/` into SQLite + FTS5 (`/history`, `/api/history/*`);
-  verbs and hook installation in `history/README.md`.
+- **the `history` package** — a dependency
+  ([claude-history](https://github.com/tomplex/claude-history), pinned to one
+  commit in `pyproject.toml` AND `server.py`'s header): indexes every Claude
+  Code conversation under `~/.claude/projects/` into SQLite + FTS5. Periscope
+  keeps the `/history` page, `/api/history/*`, and imports it for the pane
+  transcript view and idle close.
 - **`channel_shim.py`** + `periscope/channels.py` — an in-process MCP server
   over a unix socket; each Claude pane spawns the shim, which proxies
   stdio↔socket so periscope can offer tools (`notify`, `link_pr`,
@@ -32,7 +35,7 @@ applies. Read the relevant doc before editing, not after the tests go red.
 | `resurrect.py`, `tmux_persist.py`, `bin/periscope install-tmux` | `docs/tmux-persistence.md` — save-file rewrite, periscope-driven continuum save, healthz `resurrect` block |
 | `channels.py`, `channel_shim.py`, `turns.py`, `pane_session_hook.py`, `codex_pane_session_hook.py`, `pane_permission_hook.py` | `docs/channels.md` — MCP tools, shim reconnect protocol, pane→session mapping (live sid first, `pane_sessions` fallback), the `PermissionRequest` recorder behind a banner's Allow / Deny (its match key; prints nothing, fails open) |
 | `narrator.py`, `rename_ai.py`, `/api/rename`, `/api/name-pin` | `docs/narrator.md` — regeneration rules, humans win renames, name pinning |
-| `launch_policy.py`, `usage.py` (`choose_launch`), `poke.py`, the spawn/resume paths in `routes/sessions.py` (incl. move-account), `open_ops.py`, `channels.py`, the `spawn_model` / `spawn_account` settings, header pin pickers, `UsagePill` / `usageSummary.js` | `docs/account-routing.md` — earliest-reset routing, walls vs. session pressure, what `auto`/`default` mean, the session poke, the move-anyway override, the 💤 waste marker |
+| `launch_policy.py`, `usage.py` (`choose_launch`), the spawn/resume paths in `routes/sessions.py` (incl. move-account), `open_ops.py`, `channels.py`, the `spawn_model` / `spawn_account` settings, header pin pickers, `usageRules.js` | `docs/account-routing.md` — plan usage comes from Headroom (no reading = route to the default account), earliest-reset routing, walls vs. session pressure, what `auto`/`default` mean, the move-anyway override |
 | `idle_close.py`, `closed_panes`, resume of a closed pane | `docs/superpowers/specs/2026-11-19-idle-close-design.md` — what counts as idle (never the transcript's mtime), the verdict order, the re-check before each kill, the chained pid stamp |
 | `reviews.py`, `routes/reviews.py`, `static/src/review/*`, `skills/walkthrough/SKILL.md` (symlinked into each account's `skills/` by `bin/periscope install-skill`) | `docs/superpowers/specs/2026-10-26-review-walkthrough-design.md` — D1 periscope never mutates git/GitHub, D2 files under `~/.claude/reviews` with one writer per file, D6 queue sourced from `gh` with panes joined on; the walkthrough view's layout and `reviewed.json`: `docs/superpowers/specs/2026-10-29-walkthrough-two-column-design.md` |
 | `src-tauri/` | `docs/tauri-shell.md` — build via `.app` not `cargo tauri dev`, webview recycling |
@@ -130,11 +133,10 @@ would double-load every global.
 | `resources.py` | Memory footprint + CPU per owner (each pane, server, webview, elsewhere) through libproc on the tick's process snapshot; `measure()` feeds `/api/state` |
 | `turns.py` | Pane transcript view (`GET /api/pane/turns`) |
 | `bg_commander.py` | Background command jobs + status sync |
-| `poke.py` | Daily session poke: one Haiku message per account at 08:00 so the 5h window resets ~13:00; verified, logged, prod-only |
 | `idle_close.py` | Nightly close of idle Claude panes: the rules, the 04:00 sweep and its tick, the closed records' retention, the preview; prod-only, off by default |
 | `backup.py` | Boot copy of `state.json` + `periscope.db` before boot deletes rows; prod-only. Recovery: `docs/tmux-persistence.md` |
 | `resurrect.py` / `tmux_persist.py` | Save-file `--resume` rewrite + `save_now()` / provisioning the tmux side of continuation-over-reboot |
-| `git_pr.py` / `usage.py` / `launch_policy.py` / `cost_pressure.py` | Git state + PR cache / plan usage + `choose_launch` shell / pure account-and-model routing policy / per-pane context-cost pressure |
+| `git_pr.py` / `usage.py` / `launch_policy.py` / `cost_pressure.py` | Git state + PR cache / plan usage read from Headroom + `choose_launch` shell / pure account-and-model routing policy / per-pane context-cost pressure |
 | `narrator.py` / `rename_ai.py` | Per-pane AI status lines + divergence renames / Anthropic SDK plumbing |
 | `open_ops.py` | Unified-open core (path/branch/PR descriptors → create-or-focus → rail placement); no HTTP |
 | `branch_spawn.py` | Claude with a prompt in a branch's worktree, once per (repo, branch): the spawn path and the one guard that `/api/reviews/prepare` and `/api/linear/start` share |
@@ -150,7 +152,7 @@ commit `static/dist/` whenever `static/src/` changes** — boot has no build ste
 | Area | Modules |
 |---|---|
 | entry / state | `main.jsx`, `store.js` (transient signals), `prefs.js` (server-prefs cache — the persistence boundary), `poll.js` (the single `/api/state` loop) |
-| chrome | `chrome/{Header,FilterBar,UsagePill,ResourcePill}.jsx` (`chrome/resources.js`: the resource pill's pure formatting) |
+| chrome | `chrome/{Header,FilterBar,ResourcePill}.jsx` (`chrome/resources.js`: the resource pill's pure formatting) |
 | split view | `split/{Split,Rail,RailRows,Detail,…}.jsx` + `split/railTree.js` — the only view. Rail is TRACK-anchored: Track → (derived Branch) → Pane; branch rows are derived from live `w.branch`, not entities |
 | review | `review/{Walkthrough,ReviewsQueue}.jsx` + `walkthrough.js` (the PR walkthrough view, the cross-track reviews queue, their pure helpers) |
 | terminal | `terminal/{Terminal,TerminalSearch}.jsx` + `terminalCore.js` (imperative xterm + `/ws/pane`) |

@@ -83,8 +83,7 @@ export async function onNotificationClick(cb) {
 
 // Register a handler for clicks on banners that carry a kind: a shell that
 // knows kinds sends { target, kind, data } here instead of the plain target
-// onNotificationClick gets, so a click can open a PR or the usage pill, not
-// just a pane.
+// onNotificationClick gets, so a click can open a PR, not just a pane.
 export async function onNotificationOpened(cb) {
   if (!inTauri()) return;
   try {

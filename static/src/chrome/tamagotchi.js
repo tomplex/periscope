@@ -411,9 +411,9 @@ export function activityLabel(activity, mood = "calm") {
 }
 
 // Clawd's mood while coding follows the usage trend, worst meter across every
-// account, by the pill's own rules (usageRules.meterMood): a meter burning at least
+// account, by usageRules.meterMood: a meter burning at least
 // twice its even pace (`hot`, the pill's 🔥) is furious; one on track to hit
-// its limit (projectsPastLimit, the pill's red →) is grumpy; anything else is
+// its limit (projectsPastLimit) is grumpy; anything else is
 // calm. A stale or unavailable account counts as calm rather than replaying
 // an old reading. `atLimit` says the worst meter is already there, not on its
 // way.

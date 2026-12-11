@@ -12,6 +12,9 @@ dependencies = [
     "mcp==1.27.*",
     "httpx",
     "websockets>=15,<17",
+    # The conversation indexer (package `history`). Pinned: `uv run server.py`
+    # resolves from server.py's header with no lockfile — keep the two in step.
+    "claude-history @ git+https://github.com/tomplex/claude-history@117168ab26b3ac596fb1ea69275f9d32cca61651",
 ]
 
 [dependency-groups]
@@ -28,7 +31,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "history/tests"]
+testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "-ra --strict-markers --strict-config"
 
@@ -49,7 +52,6 @@ ignore = ["E501", "E701", "E702"]
 # Tests group imports under section-divider comments on purpose (E402) and
 # bind small lambda fixtures to names for readability (E731).
 "tests/**" = ["E402", "E731"]
-"history/tests/**" = ["E402", "E731"]
 
 [tool.ty.environment]
 python-version = "3.11"
@@ -65,7 +67,7 @@ exclude = ["build_icons.py"]
 # fire as noise there — never a real bug. Silence them for tests only; they
 # stay strict on source.
 [[tool.ty.overrides]]
-include = ["tests/**", "history/tests/**"]
+include = ["tests/**"]
 
 [tool.ty.overrides.rules]
 unresolved-attribute = "ignore"
