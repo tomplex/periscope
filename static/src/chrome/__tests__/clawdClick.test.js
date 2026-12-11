@@ -13,7 +13,8 @@ const feed = await import("../../split/alertFeed.js");
 const { endParty } = await import("../clawdWatch.js");
 const { openUpdatePopover } = await import("../UpdatePill.jsx");
 const { windows } = await import("../../store.js");
-const { actOn, clickHandlers, DBLCLICK_MS } = await import("../clawdClick.js");
+const { actOn, clickHandlers } = await import("../clawdClick.js");
+const { DBLCLICK_MS } = await import("../../doubleClick.js");
 
 const a = { pid: "a", target: "s:4" };
 
