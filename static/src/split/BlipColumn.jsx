@@ -120,7 +120,8 @@ export function BlipColumn() {
       rail.tabIndex = -1;
       rail.focus({ preventScroll: true });
     } else if (document.activeElement === document.body || rail.contains(document.activeElement)) {
-      opener.current?.focus();
+      // A Next tile can leave while the rail is open; the rail's own button stands in.
+      (opener.current?.isConnected ? opener.current : document.querySelector(".blip-col-home"))?.focus();
     }
   }, [railOpen]);
   useEffect(() => {
