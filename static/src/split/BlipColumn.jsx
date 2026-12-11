@@ -99,10 +99,12 @@ export function BlipColumn() {
     trackOrder: prefs.getTrackOrder(),
     tabsByTrack: prefs.getTabsByTrack(),
   }, tracks.value);
-  // Next and the track order hold still while you aim at the column, as the
-  // rail's Next and strip do.
+  // Next and every track's tiles hold still while you aim at the column, as
+  // the rail's Next and strip do. The tracks freeze as one list, a row per
+  // track and per pane, so a pane that joins an upper track pushes no tile down.
   const { rows: next, stale: nextStale } = useFrozenRows(nextEntries.value.filter((e) => e.w));
-  const { rows: sonar } = useFrozenRows(sonarRows(trackOrder, tabsByTrack, live, tracks.value), (t) => t.id);
+  const { rows: sonar } = useFrozenRows(sonarRows(trackOrder, tabsByTrack, live, tracks.value)
+    .flatMap((t) => [{ key: t.id, t }, ...t.panes.map((w) => ({ key: `pane:${w.pid}`, w }))]));
   const railOpen = !railHidden.value;
   const sideOpen = !sideHidden.value;
   const wide = prefs.getBlipColumnWide();
@@ -113,13 +115,12 @@ export function BlipColumn() {
     key: `next:${e.key}`, w: e.w, blip: e.kind, words: blipWords(e.w, e.kind, e.since),
     narration: e.message || narrator(e.w), open: () => openNextEntry(e),
   }));
-  const groups = sonar.map((t) => ({
-    ...t,
-    tiles: t.panes.map((w) => {
-      const blip = paneBlip(w, nowS, waiting.has(w.pid));
-      return { key: `pane:${w.pid}`, w, blip, words: blipWords(w, blip), narration: narrator(w), open: () => selectPane(w) };
-    }),
-  }));
+  const groups = [];
+  for (const { t, w } of sonar) {
+    if (t) { groups.push({ ...t, tiles: [] }); continue; }
+    const blip = paneBlip(w, nowS, waiting.has(w.pid));
+    groups.at(-1).tiles.push({ key: `pane:${w.pid}`, w, blip, words: blipWords(w, blip), narration: narrator(w), open: () => selectPane(w) });
+  }
 
   // The card shows its tile's current data, and goes when the tile does. It
   // stays while the pointer crosses from the tile onto it, and Escape closes
@@ -147,7 +148,7 @@ export function BlipColumn() {
 
   // The slid-out rail closes on a pick (selectKey, selectPane), a click or
   // focus outside it, or Escape. A click on a pane's name picks it one
-  // double-click later, so a double-click still renames the pane (Rail.jsx).
+  // double-click later, so a double-click still renames the pane (paneRowClick).
   useEscape(closeLeanRail, railOpen);
   // Focus goes into the rail when it opens (its rows take clicks, not focus,
   // so the rail itself takes it), and back when it closes, unless it moved on.

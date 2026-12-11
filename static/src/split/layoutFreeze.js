@@ -1,5 +1,6 @@
-// Holds the top of the rail still while you're aiming at it: the sonar
-// strip's lines and the Next queue under them.
+// Holds lists still while you're aiming at them: the top of the rail (the
+// sonar strip's lines and the Next queue under them) and the lean layout's
+// blip column.
 //
 // The queue sits above the tree and the same panes also appear in it, so one
 // pane finishing or asking shifts everything below. That happens all the
@@ -8,9 +9,9 @@
 // its last would move every card too.
 //
 // Animating the movement does NOT fix that — a smoothly-moving target is still
-// a moving target. The fix is to stop moving while the pointer is in the rail,
-// which is exactly and only when layout stability matters. Everywhere else you
-// want it live.
+// a moving target. The fix is to stop moving while the pointer is in the rail
+// or the column, which is exactly and only when layout stability matters.
+// Everywhere else you want it live.
 //
 // Membership only. Row CONTENTS (status text, spinner, timers) keep updating
 // while frozen — freezing those would make the rail look hung.
