@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from periscope import config, launch_policy, store
 from periscope.cost_pressure import (
@@ -42,7 +43,7 @@ _headroom: dict = {"next_at": 0.0, "data": None, "in_flight": False, "warned": F
 _headroom_lock = threading.Lock()
 
 
-def _ask_headroom(path: str, *, post: bool = False, timeout: float) -> dict:
+def _ask_headroom(path: str, *, post: bool = False, timeout: float) -> Any:
     """One call to Headroom; raises on anything but a 2xx JSON answer.
     urllib, not httpx: httpx logs every request at INFO, a line per read."""
     req = urllib.request.Request(HEADROOM_URL + path, method="POST" if post else "GET")
