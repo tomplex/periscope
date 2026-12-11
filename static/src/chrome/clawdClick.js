@@ -2,6 +2,7 @@
 // tests without a DOM: the action for the bubble's item, through the rail's
 // own row behaviour, and the double-click rule.
 import { openNeedsPane, openReadyPane, revealPane, selectPane } from "../split/alertFeed.js";
+import { doubleClickWait } from "../doubleClick.js";
 import { windows } from "../store.js";
 import { endParty } from "./clawdWatch.js";
 import { openUpdatePopover } from "./UpdatePill.jsx";
@@ -20,31 +21,27 @@ export function actOn(t) {
   selectPane(w);
 }
 
-export const DBLCLICK_MS = 250;
-
 // A click acts on the bubble's item, or pets Clawd when nothing is pending; a
 // double-click always pets, and its second click is never a second action.
 // The update popover opens over the mascot, so that click waits out the
 // double-click — the second click would otherwise close what the first opened.
-export function clickHandlers({ target, pet, act = actOn, schedule = setTimeout, cancel = clearTimeout }) {
-  let pending = null;
+export function clickHandlers({ target, pet, act = actOn, schedule, cancel }) {
+  const wait = doubleClickWait({ schedule, cancel });
   return {
     onClick(e) {
       if (e.detail > 1) return;
       const t = target();
       if (!t) return pet();
       if (t.action === "update") {
-        pending = schedule(() => act(t), DBLCLICK_MS);
+        wait.later(() => act(t));
         return;
       }
       act(t);
     },
     onDblClick() {
-      cancel(pending);
+      wait.cancel();
       pet();
     },
-    dispose() {
-      cancel(pending);
-    },
+    dispose: wait.cancel,
   };
 }

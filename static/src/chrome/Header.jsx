@@ -6,7 +6,7 @@
 // count-* spans, .tb-dd*) are preserved verbatim.
 //
 // Scope note (Task 4 = chrome): this owns the filter, view switch, usage
-// pill, counts, history link, and the global ⌘/ + Tab keybindings. The +new
+// pill, counts and history link. The +new
 // items, ⋯ overflow actions, send-bulk, collapse-all, and alerts toggle are
 // rendered structurally so the layout is complete, but their click handlers
 // land with their owning surfaces (Grid → Task 5; secondary modals + alerts →
@@ -18,16 +18,10 @@ import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { unresolvedTotal } from "../review/walkthrough.js";
 import { selectReviewsQueue } from "../split/alertFeed.js";
 import { reviews, windows } from "../store.js";
-import { track } from "../track.js";
 import { FilterBar } from "./FilterBar.jsx";
 import { PanelToggles } from "./PanelToggles.jsx";
-import { ResourcePill } from "./ResourcePill.jsx";
-import { SpawnAccountPicker } from "./SpawnAccountPicker.jsx";
-import { SpawnEffortPicker } from "./SpawnEffortPicker.jsx";
-import { SpawnModelPicker } from "./SpawnModelPicker.jsx";
 import { Tamagotchi } from "./Tamagotchi.jsx";
-import { UpdatePill } from "./UpdatePill.jsx";
-import { UsagePill } from "./UsagePill.jsx";
+import { TopbarPills } from "./TopbarPills.jsx";
 
 // One dropdown open at a time among the toggle-style menus (+ new, ⋯). The
 // state-filter dropdown manages itself in <FilterBar>.
@@ -89,20 +83,6 @@ function Counts() {
 }
 
 export function Header() {
-  // ⌘/ (or ⌃/) → /history. The Tab keybinding (grid ↔ split cycle)
-  // was retired with the grid view.
-  useEffect(() => {
-    function onKey(e) {
-      if ((e.metaKey || e.ctrlKey) && e.key === "/") {
-        track("key.shortcut", { key: "cmd+/" });
-        e.preventDefault();
-        window.location.href = "/history";
-      }
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
-
   // Keep --header-h synced to THIS (visible, Preact) header's height. The
   // vanilla header is display:none in Preact mode, so querySelector(".periscope-
   // header") in Alerts would measure 0 and collapse #split-view to top:0
@@ -128,17 +108,7 @@ export function Header() {
         <span class="brand">
           periscope<i class="brand-cursor"></i>
         </span>
-        <UsagePill />
-        <ResourcePill />
-        {/* The spawn pins stack as one block to the right of the usage
-            meters and the resource pill: account, model, effort, labels
-            aligned so the chips read as a 3-row table. */}
-        <div class="spawn-pins">
-          <SpawnAccountPicker />
-          <SpawnModelPicker />
-          <SpawnEffortPicker />
-        </div>
-        <UpdatePill />
+        <TopbarPills />
       </div>
       <nav class="filters" id="filters">
         <a

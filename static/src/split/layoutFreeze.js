@@ -1,5 +1,6 @@
-// Holds the top of the rail still while you're aiming at it: the sonar
-// strip's lines and the Next queue under them.
+// Holds lists still while you're aiming at them: the top of the rail (the
+// sonar strip's lines and the Next queue under them) and the lean layout's
+// blip column.
 //
 // The queue sits above the tree and the same panes also appear in it, so one
 // pane finishing or asking shifts everything below. That happens all the
@@ -8,9 +9,9 @@
 // its last would move every card too.
 //
 // Animating the movement does NOT fix that — a smoothly-moving target is still
-// a moving target. The fix is to stop moving while the pointer is in the rail,
-// which is exactly and only when layout stability matters. Everywhere else you
-// want it live.
+// a moving target. The fix is to stop moving while the pointer is in the rail
+// or the column, which is exactly and only when layout stability matters.
+// Everywhere else you want it live.
 //
 // Membership only. Row CONTENTS (status text, spinner, timers) keep updating
 // while frozen — freezing those would make the rail look hung.
@@ -18,12 +19,22 @@
 import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 
-// True while the pointer is inside the rail, and while keyboard focus is (a
-// card you've tabbed to mustn't move either). Set by <Rail>, read through
-// useFrozenRows. Signals rather than props so nothing between them has to
-// re-render to pass them down.
-export const railHovered = signal(false);
-export const railFocused = signal(false);
+// True while the pointer is inside the rail or the lean layout's blip column,
+// and while keyboard focus is (a card you've tabbed to mustn't move either).
+// Set by freezeLatch, read through useFrozenRows. Signals rather than props so
+// nothing between them has to re-render to pass them down.
+const pointerInside = signal(false);
+const focusInside = signal(false);
+
+// The latch's handlers, spread on <Rail> and the lean layout's <BlipColumn>.
+// Only :focus-visible counts, so a button a mouse click focused doesn't keep
+// the list held once the pointer leaves.
+export const freezeLatch = {
+  onMouseEnter: () => { pointerInside.value = true; },
+  onMouseLeave: () => { pointerInside.value = false; },
+  onFocusIn: (e) => { focusInside.value = e.target.matches(":focus-visible"); },
+  onFocusOut: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) focusInside.value = false; },
+};
 
 // Bumped when you act on what Next lists, wherever from: opening an entry (its
 // card, ⌘J) or dismissing one (its ×, a banner's Mark seen). That is a user
@@ -35,10 +46,11 @@ export function releaseFreeze() {
 }
 
 // freezeRows for a component: holds `liveRows`' membership while the pointer
-// or keyboard focus is in the rail, until it leaves or releaseFreeze.
+// or keyboard focus is in the rail or the blip column, until it leaves or
+// releaseFreeze.
 // { rows, stale }.
 export function useFrozenRows(liveRows, identity = (r) => r.key) {
-  const frozen = railHovered.value || railFocused.value;
+  const frozen = pointerInside.value || focusInside.value;
   const held = useRef(null);
   const release = useRef(freezeReleases.value);
   if (release.current !== freezeReleases.value) {

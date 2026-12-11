@@ -1,7 +1,7 @@
 // Global keybindings that can't live in one component because they dispatch on
-// what is FOCUSED rather than what is mounted. Component-local bindings (⌘K in
-// OpenOmnibox, ⌘F in TerminalSearch, ⌘/ in Header) stay where they are — this
-// module is for keys whose meaning depends on the current selection.
+// what is FOCUSED rather than what is mounted, or that must work in every
+// layout (⌘/ for history: the lean layout has no header). Component-local
+// bindings (⌘K in OpenOmnibox, ⌘F in TerminalSearch) stay where they are.
 //
 // ⌘R is taken from the browser deliberately. Reloading the whole dashboard is
 // the rare intent; refreshing the thing you are looking at is the common one,
@@ -10,6 +10,7 @@
 import { openNext, selectedPid } from "./split/alertFeed.js";
 import { togglePanel } from "./split/panels.js";
 import { docRefreshNonce, paneActiveTab, railSelection } from "./store.js";
+import { track } from "./track.js";
 import { requestTerminalReconcile } from "./terminal/terminalCore.js";
 
 // What ⌘R should act on, given the selection and the per-pane active-tab map.
@@ -47,6 +48,12 @@ export function isNextKey(e) {
 
 export function installKeys(target = window) {
   target.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "/") {
+      track("key.shortcut", { key: "cmd+/" });
+      e.preventDefault();
+      window.location.href = "/history";
+      return;
+    }
     if (isNextKey(e)) {
       e.preventDefault();
       openNext();

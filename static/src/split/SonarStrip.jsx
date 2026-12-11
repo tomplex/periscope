@@ -10,21 +10,22 @@ import { useFrozenRows } from "./layoutFreeze.js";
 
 const LEGEND = ["asks", "broken", "done", "working", "idle", "shell"];
 
-// What a blip says to a screen reader and in its tooltip: the pane's reason,
-// and how long ago a finished or idle pane last finished.
-function blipLabel(w, blip) {
+// A blip's words, for its label and the blip column's flyout: the pane's
+// reason, and how long ago a finished or idle pane last finished. `doneAt`
+// is a Next entry's time, which for a notify(done) event is the event's.
+export function blipWords(w, blip, doneAt = w.completed_at) {
   const reason = blipReason(w, blip);
-  if (reason === "done") return `${paneLabel(w)}: done ${relTime(w.completed_at)} ago`;
-  if (reason === "idle" && w.completed_at) return `${paneLabel(w)}: idle ${relTime(w.completed_at)}`;
-  return `${paneLabel(w)}: ${reason}`;
+  if (reason === "done") return `done ${relTime(doneAt)} ago`;
+  if (reason === "idle" && w.completed_at) return `idle ${relTime(w.completed_at)}`;
+  return reason;
 }
 
-// `tracks`: [{ id, label, panes: [w] }] in the tree's order. `blipOf(w)` is
+// `rows`: sonarRows(), [{ id, label, panes: [w] }] in the tree's order. `blipOf(w)` is
 // the rail's one paneBlip call, so a blip and its row's stripe always agree.
-export function SonarStrip({ tracks, blipOf, selectedKey, scope, onScope, onSelect }) {
+export function SonarStrip({ rows, blipOf, selectedKey, scope, onScope, onSelect }) {
   // Its lines hold still while you aim at the rail, as Next's cards do: a line
   // appearing above the queue would move every card under the pointer.
-  const { rows } = useFrozenRows(tracks, (t) => t.id);
+  const { rows: shown } = useFrozenRows(rows, (t) => t.id);
   // The tree scrolls under the strip, so a control that Shift+Tab focuses
   // would scroll to the rail's top edge, behind it. The rail keeps the strip's
   // height as its scroll padding (#rail's --sonar-h).
@@ -41,7 +42,7 @@ export function SonarStrip({ tracks, blipOf, selectedKey, scope, onScope, onSele
   }, []);
   return (
     <div class="sonar" role="group" aria-label="every pane, by track" ref={strip}>
-      {rows.map(({ id, label, panes }) => {
+      {shown.map(({ id, label, panes }) => {
         const scoped = scope === id;
         return (
           <div class="sonar-row" key={id}>
@@ -55,7 +56,7 @@ export function SonarStrip({ tracks, blipOf, selectedKey, scope, onScope, onSele
               {panes.map((w) => {
                 const k = `pane:${w.pid}`;
                 const blip = blipOf(w);
-                const said = blipLabel(w, blip);
+                const said = `${paneLabel(w)}: ${blipWords(w, blip)}`;
                 return (
                   <button
                     key={k}

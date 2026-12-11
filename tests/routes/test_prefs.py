@@ -95,6 +95,13 @@ def test_patch_prefs_ui_panel_visibility_round_trips(client, clean_state):
     assert r.json()["ui"]["side_hidden"] is True
 
 
+def test_patch_prefs_ui_blip_column_wide_round_trips(client, clean_state):
+    r = client.patch("/api/prefs/ui", json={"blip_column_wide": True})
+    assert r.json()["ui"]["blip_column_wide"] is True
+    r = client.patch("/api/prefs/ui", json={"blip_column_wide": False})
+    assert r.json()["ui"]["blip_column_wide"] is False
+
+
 @pytest.mark.parametrize("critter", TAMA_CRITTERS)
 def test_patch_prefs_ui_tama_critter_round_trips(client, clean_state, critter):
     r = client.patch("/api/prefs/ui", json={"tama_critter": critter})

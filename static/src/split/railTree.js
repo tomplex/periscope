@@ -145,6 +145,15 @@ export function trackLabel(trackId, windows, tracks = []) {
   return parts[parts.length - 1] || trackId;
 }
 
+// One line per track that has panes, its panes in tree order: the sonar
+// strip's rows and the lean layout's blip column.
+export function sonarRows(trackOrder, tabsByTrack, windows, tracks = []) {
+  const byPid = Object.fromEntries(windows.map((w) => [w.pid, w]));
+  return trackOrder
+    .filter((t) => (tabsByTrack[t] || []).length > 0)
+    .map((t) => ({ id: t, label: trackLabel(t, windows, tracks), panes: tabsByTrack[t].map((pid) => byPid[pid]).filter(Boolean) }));
+}
+
 // "loose" | "repo" | "goal" for a track row — mirrors trackLabel's lookup
 // order. The backend ships `track_kind` on every window; an EMPTY track has no
 // window to read from, so it derives from the registry row (a repo-default
@@ -163,7 +172,7 @@ export function trackKind(trackId, windows, tracks = []) {
 
 // ~-relative path for chips. Pure string transform (the frontend doesn't
 // know $HOME): collapses a leading /Users/<u> or /home/<u>.
-function tildify(p) {
+export function tildify(p) {
   return String(p || "").replace(/^\/(?:Users|home)\/[^/]+/, "~");
 }
 
