@@ -8,9 +8,12 @@ dashboard over the host's tmux sessions. `uv run server.py` reads its
 dependencies from the PEP-723 header in `server.py` and serves `static/` as-is.
 
 Bolted on alongside the dashboard:
-- **`history/`** — indexes every Claude Code conversation under
-  `~/.claude/projects/` into SQLite + FTS5 (`/history`, `/api/history/*`);
-  verbs and hook installation in `history/README.md`.
+- **the `history` package** — a dependency
+  ([claude-history](https://github.com/tomplex/claude-history), pinned to one
+  commit in `pyproject.toml` AND `server.py`'s header): indexes every Claude
+  Code conversation under `~/.claude/projects/` into SQLite + FTS5. Periscope
+  keeps the `/history` page, `/api/history/*`, and imports it for the pane
+  transcript view and idle close.
 - **`channel_shim.py`** + `periscope/channels.py` — an in-process MCP server
   over a unix socket; each Claude pane spawns the shim, which proxies
   stdio↔socket so periscope can offer tools (`notify`, `link_pr`,

@@ -138,7 +138,8 @@ With one account all of this just hides.
 
 - **History** (`/history`, ⌘/) - full-text search across every past Claude
   Code session, with project, branch and date filters and a resume button. See
-  [`history/README.md`](./history/README.md).
+  [claude-history](https://github.com/tomplex/claude-history), the indexer
+  periscope depends on.
 - **Narrator** - a one-line status per Claude pane, and window names that
   follow the work as it drifts. A name you set by hand (or an agent sets with
   `set_name`) sticks.

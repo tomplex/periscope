@@ -154,7 +154,7 @@ dark for that pane, with no error anywhere. That is why the installer fans out
 over every account dir instead of just `~/.claude`.
 
 If the human uses periscope's `/history` index, its `SessionEnd` hook is
-registered by `history/README.md`, not by periscope's installer — the step-2 copy
+registered by `bin/periscope install` (or claude-history's own README) — the step-2 copy
 carries it over. Confirm it survived:
 
 ```sh
