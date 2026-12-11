@@ -147,19 +147,11 @@ async def lifespan(_app: FastAPI):
             bg_commander.write_mcp_config()
         except Exception:
             log.warning("bg_commander.write_mcp_config failed", exc_info=True)
-        # Session poke (periscope.poke): one Haiku message per account each
-        # morning. Prod only — it spends. Gated HERE, at registration, not
-        # inside the coroutine: a gate inside would still leave a live task
-        # behind on every dev --reload.
-        from periscope import poke
-
-        poke_task = _task("poke", poke.run())
         # Idle close (periscope.idle_close): kills idle Claude panes at 04:00.
         # Prod only: dev shares prod's tmux.
         idle_close_task = _task("idle-close", idle_close.run())
     else:
         activity_task = None
-        poke_task = None
         idle_close_task = None
     # One-shot single-session consolidation: physically move every managed
     # window into MANAGED_SESSION, then seed tracks. Self-gated (is_prod +
@@ -202,8 +194,6 @@ async def lifespan(_app: FastAPI):
         state_task.cancel()
         if activity_task is not None:
             activity_task.cancel()
-        if poke_task is not None:
-            poke_task.cancel()
         if idle_close_task is not None:
             idle_close_task.cancel()
         if mcp_task is not None:

@@ -1,5 +1,6 @@
 """Plan usage read from Headroom, the launch shell over it, cost pressure."""
 
+import io
 import json as _json
 
 from periscope import store, usage
@@ -8,8 +9,8 @@ from periscope import store, usage
 
 
 def _headroom_answers(monkeypatch, body):
-    monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "warned": False})
-    monkeypatch.setattr(usage, "_ask_headroom", lambda path, **kw: body)
+    monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0})
+    monkeypatch.setattr(usage, "_open", lambda url, **kw: io.BytesIO(_json.dumps(body).encode()))
     usage._refresh_headroom()
 
 
@@ -20,13 +21,18 @@ def test_cached_plan_usage_is_headrooms_reading_for_each_registered_account(monk
     assert usage.cached_plan_usage() == {"default": reading, "b": {"available": False}}
 
 
-def test_cached_plan_usage_drops_the_reading_when_headroom_stops_answering(monkeypatch, clean_state, caplog):
-    _headroom_answers(monkeypatch, {"claude": {"default": {"available": True, "meters": {}}}})
+def test_cached_plan_usage_keeps_the_reading_through_one_missed_read_and_drops_it_at_the_second(
+    monkeypatch, clean_state, caplog
+):
+    reading = {"available": True, "meters": {}}
+    _headroom_answers(monkeypatch, {"claude": {"default": reading}})
 
-    def refused(path, **kw):
+    def refused(url, **kw):
         raise ConnectionRefusedError("refused")
 
-    monkeypatch.setattr(usage, "_ask_headroom", refused)
+    monkeypatch.setattr(usage, "_open", refused)
+    usage._refresh_headroom()
+    assert usage.cached_plan_usage()["default"] == reading
     usage._refresh_headroom()
     usage._refresh_headroom()
     # A stale reading must not keep steering launches; one warning per outage.
@@ -37,34 +43,13 @@ def test_cached_plan_usage_drops_the_reading_when_headroom_stops_answering(monke
 def test_cached_plan_usage_starts_one_read_when_due_and_none_inside_the_interval(monkeypatch, clean_state):
     spawned = []
     monkeypatch.setattr(usage, "_bg", lambda name, fn, *a: spawned.append(name))
-    monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "warned": False})
+    monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0})
     usage.cached_plan_usage()
     usage.cached_plan_usage()  # the first is still in flight
     assert spawned == ["headroom-usage"]
     usage._headroom.update(next_at=usage.time.time() + 60, in_flight=False)
     usage.cached_plan_usage()
     assert spawned == ["headroom-usage"]
-
-
-def test_refresh_plan_usage_now_asks_headroom_for_that_account(monkeypatch):
-    asked = []
-    reading = {"available": True, "fetched_at": 9, "meters": {}}
-
-    def ask(path, **kw):
-        asked.append((path, kw["post"]))
-        return reading
-
-    monkeypatch.setattr(usage, "_ask_headroom", ask)
-    assert usage.refresh_plan_usage_now("b") == reading
-    assert asked == [("/refresh?account=b", True)]
-
-
-def test_refresh_plan_usage_now_is_none_when_headroom_refuses(monkeypatch):
-    def refused(path, **kw):
-        raise OSError("HTTP Error 404")
-
-    monkeypatch.setattr(usage, "_ask_headroom", refused)
-    assert usage.refresh_plan_usage_now("nope") is None
 
 
 # --- choose_launch: the impure shell over launch_policy.choose ----------------

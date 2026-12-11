@@ -34,18 +34,11 @@ def _no_plan_usage_refresh(monkeypatch):
         from periscope import usage
     except ImportError:
         return
-    monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "warned": False})
+    monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0})
     monkeypatch.setattr(usage, "_bg", lambda *a, **kw: None, raising=False)
     monkeypatch.setattr(usage, "_cost_cache", (0.0, {}), raising=False)
     monkeypatch.setattr(usage, "_cost_in_flight", False, raising=False)
     monkeypatch.setattr(usage, "_base_ctx_cache", {}, raising=False)
-    # The session poke's worker thread spends on a real account and asks
-    # Headroom to refetch. It imports _bg into its own namespace, so neuter it
-    # by that name too.
-    from periscope import poke
-
-    monkeypatch.setattr(poke, "_bg", lambda *a, **kw: None, raising=False)
-    monkeypatch.setattr(poke, "_in_flight", set(), raising=False)
     # The sweep's thread writes the activity DB, kills panes, and indexes into
     # the real ~/.claude/history.db (and can call Haiku).
     from periscope import idle_close
@@ -296,7 +289,6 @@ def clean_state(tmp_xdg_home, monkeypatch):
         "projects": {},
         "workspaces": {},
         "settings": {},
-        "poke_log": {},
         # Two accounts, so account-B paths are exercisable by default; the
         # seeding rule itself is tested in test_store.py.
         "accounts": [

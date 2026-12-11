@@ -13,19 +13,20 @@ Periscope does not fetch plan usage. [Headroom](https://github.com/tomplex/headr
 a menu-bar app, polls each account's meters every 5 minutes, keeps the samples
 and computes the projections (`projected_percent`, `limit_at`, `hot`), and
 shows them. `usage.cached_plan_usage` reads its `GET /usage` on
-`127.0.0.1:17380` (re-read every `HEADROOM_REFRESH_S`, off the request path);
-`usage.refresh_plan_usage_now` is its `POST /refresh`. Periscope's account
+`127.0.0.1:17380` (re-read every `HEADROOM_REFRESH_S`, off the request path).
+Periscope's account
 registry and Headroom's `~/.config/headroom/accounts.json` are matched by id.
 
 **Headroom not running, or an account it does not list: no data.** Rule 9
 applies — every unnamed launch goes to the default account with no model
-override — the poke does not fire, and Clawd's mood stays calm. A failed read
-drops the last reading rather than keeping it: stale meters must not keep
-steering launches. One WARNING per outage.
+override — and Clawd's mood stays calm. The last
+reading survives one failed read and is dropped at the second (about 30s):
+one slow answer must not reroute a launch, and stale meters must not keep
+steering them. One WARNING per outage.
 
 Periscope shows no meters and sends no usage banners; Headroom does both. What
 periscope keeps is what it decides from the readings: the rules below, the
-header chips, the poke, the walls, and Clawd's mood.
+header chips, the walls, and Clawd's mood.
 
 ## Objective
 
@@ -79,30 +80,6 @@ reaches every spawn path from the same call as the model. It's applied as
 Background-commander jobs (`bg_account`): `claude agents` / `claude stop` are
 per-config-dir, and a job whose account is re-resolved between dispatch and
 sync is the unkillable-job incident `bg_commander._account_env` documents.
-
-## Session poke (`poke.py`)
-
-Every day at `settings.poke_at` (default 08:00; `""` disables) periscope runs
-`claude -p ok --model claude-haiku-5-5 --strict-mcp-config` under each
-account's `CLAUDE_CONFIG_DIR` so the 5h session window is anchored at 08:00
-and resets ~13:00 — four hours on each side of the working day. Both
-accounts: with session-pressure rerouting both see daily use, and the second
-call costs nothing.
-
-| Guard | Rule | Why |
-|---|---|---|
-| open window | skip while `session.resets_at` is in the future; re-check every tick | the poke could not move the reset; the window may close inside the grace |
-| grace | fire only inside `[poke_at, poke_at + poke_grace_min)` (default 90 min) | a 10:00 catch-up shortens the first work block instead of helping it |
-| once a day | skip an account whose `poke_log` entry carries today's date | — |
-| in flight | skip an account whose worker thread is running | the 08:00 and 08:01 ticks must not both spend |
-| credential | skip an unavailable account | it could not authenticate either |
-| prod only | the task is registered only under `config.is_prod()` | the dev instance never spends |
-| verify | after the poke, `usage.refresh_plan_usage_now` until the reading's `fetched_at` postdates the poke (one retry after 15s — a failed fetch answers with the pre-poke reading); `verified` iff `session.resets_at` is within ±5 min of poke + 5h; logged at WARNING when not — "NOT anchored — reset did not move" for a real post-poke reading, "no post-poke reading" when none could be had | "reset did not move" is the signal that the anchoring assumption is wrong, so it must never be logged from a stale reading; the second text keeps the two apart |
-
-The outcome rides `/api/state.poke` and the log; no dashboard surface shows it. The poke's env comes from
-`config.claude_subprocess_env`, which also serves background-commander jobs:
-API-key vars stripped (bill the subscription, not API credits) and
-`CLAUDE_CONFIG_DIR` set-or-popped (never an account nobody chose).
 
 ## Moving a running pane (`/api/pane/move-account`)
 

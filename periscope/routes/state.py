@@ -215,9 +215,6 @@ def build_state() -> dict:
         "accounts": [{"id": a["id"], "label": a.get("label") or a["id"]} for a in store.get_accounts() if a.get("id")],
         # current account id -> where the rail's move chip sends a pane on it.
         "move_targets": usage.move_targets(),
-        # Each account's most recent session poke. No dashboard surface
-        # shows it; this and the log are where to read it.
-        "poke": store.get_poke_log(),
         "update": updater.summary(),
         # The rail gates its open-in-editor action on this. Read from settings
         # rather than re-scanning /Applications every poll — detection is only

@@ -13,11 +13,9 @@ the gatherers that hand plan usage to `launch_policy`.
 import json
 import threading
 import time
-import urllib.parse
 import urllib.request
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
 from periscope import config, launch_policy, store
 from periscope.cost_pressure import (
@@ -37,30 +35,30 @@ HEADROOM_URL = "http://127.0.0.1:17380"
 # Headroom refetches every 5 minutes; this is only how stale periscope's copy
 # of its answer may be. Local and cheap, but /api/state polls every 3s.
 HEADROOM_REFRESH_S = 15.0
-# next_at: when the next read is due. data: Headroom's last answer, None after
-# a failed read — a stale reading must not keep steering launches.
-_headroom: dict = {"next_at": 0.0, "data": None, "in_flight": False, "warned": False}
+# next_at: when the next read is due. data: Headroom's last answer. fails:
+# consecutive failed reads; the answer survives one (a single slow read must
+# not send a launch to the default account) and is dropped at the second — a
+# stale reading must not keep steering launches.
+_headroom: dict = {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0}
 _headroom_lock = threading.Lock()
-
-
-def _ask_headroom(path: str, *, post: bool = False, timeout: float) -> Any:
-    """One call to Headroom; raises on anything but a 2xx JSON answer.
-    urllib, not httpx: httpx logs every request at INFO, a line per read."""
-    req = urllib.request.Request(HEADROOM_URL + path, method="POST" if post else "GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.load(resp)
+# No proxy: urllib would send a loopback call through http_proxy or the macOS
+# system proxy. urllib, not httpx: httpx logs every request at INFO.
+_open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 
 
 def _refresh_headroom() -> None:
-    data = None
+    data, fails = None, _headroom["fails"] + 1
     try:
-        data = _ask_headroom("/usage", timeout=2)
+        with _open(f"{HEADROOM_URL}/usage", timeout=2) as resp:
+            data, fails = json.load(resp), 0
     except Exception as e:
         # Once per outage, not once per 15s.
-        if not _headroom["warned"]:
-            log.warning("plan usage: Headroom did not answer at %s (%r); routing without usage", HEADROOM_URL, e)
+        if fails == 1:
+            log.warning("plan usage: Headroom did not answer at %s (%r)", HEADROOM_URL, e)
     with _headroom_lock:
-        _headroom.update(next_at=time.time() + HEADROOM_REFRESH_S, data=data, in_flight=False, warned=data is None)
+        if fails == 1:
+            data = _headroom["data"]
+        _headroom.update(next_at=time.time() + HEADROOM_REFRESH_S, data=data, in_flight=False, fails=fails)
 
 
 def _headroom_usage() -> dict:
@@ -81,22 +79,6 @@ def cached_plan_usage() -> dict[str, AccountUsage]:
     {"available": False} rather than a missing key."""
     claude = _headroom_usage().get("claude") or {}
     return {aid: claude.get(aid) or {"available": False} for acct in store.get_accounts() if (aid := acct.get("id"))}
-
-
-def refresh_plan_usage_now(account: str) -> AccountUsage | None:
-    """Have Headroom fetch one account now and return that reading — the
-    poke's verification step. BLOCKING (Headroom makes a provider call): call
-    it from a worker thread, never from the event loop or a request handler.
-
-    The return is NOT guaranteed fresh: a failed fetch answers with the
-    previous reading. A caller that needs a post-event reading must compare
-    the payload's `fetched_at` against its event time and retry. None when
-    Headroom does not answer or does not know the account."""
-    try:
-        return _ask_headroom(f"/refresh?account={urllib.parse.quote(account)}", post=True, timeout=20)
-    except Exception as e:
-        log.warning("plan usage: Headroom refresh of %s failed: %r", account, e)
-        return None
 
 
 # --- Per-pane cost pressure ---

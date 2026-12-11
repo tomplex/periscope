@@ -131,8 +131,7 @@ shows them; without Headroom running, new sessions go to the default account.
 New sessions go to the account whose weekly limit resets soonest,
 skipping any that are walled or about to be, and header pins override the
 account, model and effort. A pane can move accounts mid-session (→B on its row
-resumes it there). At 08:00 each account gets a one-word Haiku message, so the
-5-hour window resets around lunch rather than whenever you first type.
+resumes it there).
 
 With one account all of this just hides.
 
@@ -296,8 +295,8 @@ This started as my tool, and some of my setup is still in it:
   in this repo - [`docs/wrapper-profiles.md`](./docs/wrapper-profiles.md).
 - Extra Claude accounts are set up by hand -
   [`docs/second-account-setup.md`](./docs/second-account-setup.md).
-- A few settings only have an API (`PATCH /api/settings`): `poke_at` (`""`
-  turns the morning poke off), `linear_team_keys` and `bg_account`.
+- A few settings only have an API (`PATCH /api/settings`): `linear_team_keys`
+  and `bg_account`.
 
 ## Development
 
@@ -307,7 +306,7 @@ npm run dev     # backend on :17375 + Vite on http://127.0.0.1:5174/
 ```
 
 The dev backend keeps its own state files, never binds the MCP socket and
-never runs the background worker (narrator, poke, update checks), so it can
+never runs the background worker (narrator, update checks), so it can
 run next to the real one without touching it. Production serves the committed
 `static/dist/` bundle - after changing `static/src/`, run `npm run build` and
 commit the result.

@@ -318,18 +318,6 @@ def test_state_publishes_the_effort_pin(client, mocker, clean_state):
     assert body["launch_default"]["effort"] == "high"
 
 
-def test_state_carries_the_poke_log(client, mocker, clean_state):
-    from periscope import store
-
-    _patch(mocker, "list_windows", return_value=[])
-    _patch(mocker, "update_focus_from_windows")
-    _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
-    store.record_poke("b", {"date": "2026-09-08", "at": 5, "resets_at": 18005, "verified": True})
-    body = client.get("/api/state").json()
-    assert body["poke"] == {"b": {"date": "2026-09-08", "at": 5, "resets_at": 18005, "verified": True}}
-
-
 def test_state_serves_the_registry_without_config_dirs_and_move_targets(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
