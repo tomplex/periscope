@@ -62,7 +62,6 @@ class NotifyPrefs(BaseModel):
     done: bool | None = None
     ci_failed: bool | None = None
     pr_merged: bool | None = None
-    usage: bool | None = None
     quiet_when_focused: bool | None = None
     group: bool | None = None
     badge: bool | None = None

@@ -732,8 +732,8 @@ describe("headlines and labels", () => {
 });
 
 describe("codingMood", () => {
-  // Reads the usage pill's own fields: 🔥 `hot` is furious, a projection at
-  // or past 100% at reset (the pill's red →) is grumpy. Worst meter wins,
+  // Reads Headroom's fields: `hot` is furious, a projection at or past 100%
+  // at reset is grumpy. Worst meter wins,
   // across every account.
   const now = 1_800_000_000;
   const meter = (o = {}) => ({ percent: 40, projected_percent: 80, projected_recent: 90, hot: false, ...o });

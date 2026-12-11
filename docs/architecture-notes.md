@@ -24,7 +24,7 @@ into `#app`. Components grouped by area:
 | Area | Modules |
 |---|---|
 | entry / state | `src/main.jsx` (mount + boot), `src/store.js` (transient signals — the read model), `src/prefs.js` (server-prefs cache as a signal — the persistence boundary) |
-| chrome | `src/chrome/{Header,FilterBar,UsagePill}.jsx` |
+| chrome | `src/chrome/{Header,FilterBar}.jsx` |
 | poll | `src/poll.js` — the single `/api/state` poll loop (writes `windows` / `projects` / `usage` signals); `openModal` bridge for poll-driven open requests |
 | split view | `src/split/{Split,Rail,RailRows,Detail,AttentionSections,SectionHeader,Transcript}.jsx` + `src/split/railTree.js` (`mergeLiveAndPrefs`) — the only dashboard view (grid retired). Rail membership is TRACK-ANCHORED: every window carries a server-resolved `track_id`, and the tree is Track → (derived Branch) → Pane. A track spanning ≥2 branches renders branch sub-clusters; otherwise it renders flat. Branch rows are DERIVED from live `w.branch`, not entities — you can't close one, only tear down the track |
 | terminal | `src/terminal/{Terminal,TerminalSearch}.jsx` + `src/terminal/terminalCore.js` (imperative xterm + `/ws/pane`) + `theme.js` + `sizing.js` (the pure sizing rules: the xterm's dims, what tmux is asked for) |

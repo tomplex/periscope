@@ -8,8 +8,6 @@ const win = (over = {}) => ({
   focused_at: 0, acted_at: 0, ...over,
 });
 const ask = (over = {}) => ({ id: "a1", kind: "need_human", pane_id: "%1", target: "s:1", ts: NOW - 5, message: "which db?", ...over });
-const meter = (over = {}) => ({ percent: 40, resets_at: NOW + 3600, hot: false, ...over });
-const plan = (meters, over = {}) => ({ default: { available: true, fetched_at: NOW - 60, meters, ...over } });
 
 // Seed with `before`, then return the events `after` announces.
 function step(before, after) {
@@ -105,82 +103,6 @@ describe("detect", () => {
     expect(detect(gone, { windows: [win({ pr: 7, repo_slug: "o/r", pr_state: "merged" })] }, NOW).events).toEqual([]);
   });
 
-  it("records a stale account's meters when seeding, so its first fresh fetch isn't news", () => {
-    const hot = meter({ hot: true });
-    const seeded = detect(null, { plan: plan({ s: hot }, { fetched_at: NOW - 9999 }) }, NOW).state;
-    expect(detect(seeded, { plan: plan({ s: hot }) }, NOW).events).toEqual([]);
-  });
-
-  it("announces a meter getting worse once per mood step per reset window", () => {
-    const at = (m) => ({ plan: plan({ week_all: m }) });
-    const grumpy = meter({ projected_percent: 120 });
-    const r = step(at(meter()), at(grumpy));
-    expect(r.events.map((e) => e.mood)).toEqual(["grumpy"]);
-    // Flapping back to calm and up again doesn't re-arm.
-    const calm = detect(r.state, at(meter()), NOW).state;
-    expect(detect(calm, at(grumpy), NOW).events).toEqual([]);
-    // Furious is the next step.
-    expect(detect(calm, at(meter({ hot: true })), NOW).events.map((e) => e.mood)).toEqual(["furious"]);
-    // A new reset window starts over.
-    const next = meter({ projected_percent: 120, resets_at: NOW + 99999 });
-    expect(detect(calm, at(next), NOW).events.map((e) => e.mood)).toEqual(["grumpy"]);
-  });
-
-  it("doesn't re-announce when resets_at drifts by a second across fetches", () => {
-    const at = (m) => ({ plan: plan({ week_all: m }) });
-    const r = step(at(meter({ resets_at: NOW + 3600 })), at(meter({ resets_at: NOW + 3599, projected_percent: 120 })));
-    expect(r.events.map((e) => e.mood)).toEqual(["grumpy"]);
-    let st = r.state;
-    for (const resets_at of [NOW + 3600, NOW + 3599, NOW + 3600]) {
-      const p = detect(st, at(meter({ resets_at, projected_percent: 120 })), NOW);
-      expect(p.events).toEqual([]);
-      st = p.state;
-    }
-  });
-
-  it("doesn't re-announce after a stale or unavailable fetch in between", () => {
-    const grumpy = plan({ week_all: meter({ projected_percent: 120 }) });
-    const r = step({ plan: plan({ week_all: meter() }) }, { plan: grumpy });
-    expect(kinds(r)).toEqual(["usage"]);
-    for (const gap of [{ fetched_at: NOW - 9999 }, { available: false }]) {
-      const between = detect(r.state, { plan: plan({ week_all: meter({ projected_percent: 120 }) }, gap) }, NOW).state;
-      expect(detect(between, { plan: grumpy }, NOW).events).toEqual([]);
-    }
-  });
-
-  it("ignores a meter with no resets_at", () => {
-    const r = step({ plan: plan({ s: meter({ resets_at: null }) }) }, { plan: plan({ s: meter({ resets_at: null, hot: true }) }) });
-    expect(r.events).toEqual([]);
-    expect(r.state.meters).toEqual({});
-  });
-
-  it("prunes a reset window once it has passed", () => {
-    const seeded = detect(null, { plan: plan({ s: meter({ hot: true }) }) }, NOW).state;
-    expect(Object.keys(seeded.meters)).toHaveLength(1);
-    expect(Object.keys(detect(seeded, {}, NOW + 60).state.meters)).toHaveLength(1);
-    // Keyed by the rounded minute, so allow the half-minute either side.
-    expect(detect(seeded, {}, NOW + 3600 + 60).state.meters).toEqual({});
-  });
-
-  it("sends at most one usage banner per account per pass, the worst", () => {
-    const calm = { plan: plan({ session: meter(), week_all: meter() }) };
-    const two = step(calm, { plan: plan({ session: meter({ projected_percent: 120 }), week_all: meter({ projected_percent: 120 }) }) });
-    expect(two.events.map((e) => [e.meter, e.mood])).toEqual([["session", "grumpy"]]);
-    // Both meters are recorded: neither announces again.
-    expect(Object.values(two.state.meters)).toEqual([1, 1]);
-    const mixed = step(calm, { plan: plan({ session: meter({ projected_percent: 120 }), week_all: meter({ hot: true }) }) });
-    expect(mixed.events.map((e) => [e.meter, e.mood])).toEqual([["week_all", "furious"]]);
-    // Another account still gets its own.
-    const both = { ...plan({ s: meter({ hot: true }) }), other: { available: true, fetched_at: NOW - 60, meters: { s: meter({ hot: true }) } } };
-    expect(step({ plan: { ...plan({ s: meter() }), other: { available: true, fetched_at: NOW - 60, meters: { s: meter() } } } }, { plan: both }).events.map((e) => e.account)).toEqual(["default", "other"]);
-  });
-
-  it("leaves stale and unavailable accounts out of usage", () => {
-    const hot = meter({ hot: true });
-    expect(step({ plan: plan({ s: meter() }) }, { plan: plan({ s: hot }, { fetched_at: NOW - 9999 }) }).events).toEqual([]);
-    expect(step({ plan: plan({ s: meter() }) }, { plan: plan({ s: hot }, { available: false }) }).events).toEqual([]);
-  });
-
   it("resumes from a saved state: news that arrived meanwhile is announced once", () => {
     const saved = detect(null, { windows: [win()] }, NOW).state;
     const after = { windows: [win({ state: "needs-input", needs_since: 9 })] };
@@ -217,11 +139,11 @@ describe("detect", () => {
 
   it("treats an old-format saved state (seen: { key: true }) as expired", () => {
     const waiting = { windows: [win({ state: "needs-input", needs_since: 9 })] };
-    const r = detect({ seen: { "needs:p1@9": true }, ci: {}, prs: {}, meters: {} }, waiting, NOW);
+    const r = detect({ seen: { "needs:p1@9": true }, ci: {}, prs: {} }, waiting, NOW);
     expect(kinds(r)).toEqual(["needs_input"]);
     expect(r.state.seen["needs:p1@9"]).toBe(r.state.pass);
     // So is one that held seconds, which would otherwise never age out.
-    const secs = detect({ seen: { "needs:p1@9": NOW }, ci: {}, prs: {}, meters: {} }, waiting, NOW);
+    const secs = detect({ seen: { "needs:p1@9": NOW }, ci: {}, prs: {} }, waiting, NOW);
     expect(kinds(secs)).toEqual(["needs_input"]);
   });
 

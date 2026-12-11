@@ -11,7 +11,7 @@ const { windows } = await import("../../store.js");
 const { categories, fixMessage, runAction, OPENERS } = await import("../actions.js");
 
 const openers = () => ({
-  openExternal: vi.fn(), openUsageDetails: vi.fn(), pickSpawnAccount: vi.fn(), openCleanupModal: vi.fn(),
+  openExternal: vi.fn(), openCleanupModal: vi.fn(),
   markReadySeen: vi.fn(), selectPane: vi.fn(), revealPane: vi.fn(),
   post: vi.fn(async () => ({ ok: true, status: 200, detail: "" })), toast: vi.fn(), notify: vi.fn(),
 });
@@ -26,22 +26,21 @@ describe("categories", () => {
     const byId = Object.fromEntries(categories().map((c) => [c.id, c.actions.map((a) => a.id)]));
     expect(byId).toEqual({
       done_seen: ["mark_seen"], ci_failed_pr: ["open_pr"],
-      pr_merged: ["cleanup"], pr_merged_cleanup: ["cleanup"], pr_merged_pr: ["open_pr"], usage: ["details"],
+      pr_merged: ["cleanup"], pr_merged_cleanup: ["cleanup"], pr_merged_pr: ["open_pr"],
       needs_permission: ["allow"], needs_dialog: ["open"], question: ["send"],
       ci_failed: ["fix"], ci_failed_fix: ["fix"],
     });
   });
 
   it("gives each category exactly one button, so macOS shows it instead of folding it into Options", () => {
-    const accounts = [{ id: "default", label: "A" }, { id: "b", label: "B" }];
-    for (const c of categories({ accounts, moveTargets: { default: "b", b: "default" } })) {
+    for (const c of categories()) {
       expect(c.actions, c.id).toHaveLength(1);
     }
   });
 
   it("brings the app forward only for buttons that show something in it", () => {
     const fg = categories().flatMap((c) => c.actions).filter((a) => a.foreground).map((a) => a.id);
-    expect(new Set(fg)).toEqual(new Set(["cleanup", "details", "open"]));
+    expect(new Set(fg)).toEqual(new Set(["cleanup", "open"]));
   });
 
   it("asks for Touch ID on every button that lets an agent proceed or types into it, and only those", () => {
@@ -53,29 +52,6 @@ describe("categories", () => {
     const actions = Object.fromEntries(categories().flatMap((c) => c.actions).map((a) => [a.id, a]));
     expect(actions.deny).toBeUndefined();
     expect(actions.send).toMatchObject({ title: "Reply", reply: { button: "Send", placeholder: "Reply…" } });
-  });
-
-  it("adds one labelled Spawn on {B} category per move target, sorted", () => {
-    const accounts = [{ id: "default", label: "A" }, { id: "b", label: "B" }, { id: "c", label: "C" }];
-    const usage = categories({ accounts, moveTargets: { default: "c", b: "c", c: "b" } }).filter((c) => c.id.startsWith("usage_to_"));
-    expect(usage.map((c) => c.id)).toEqual(["usage_to_b", "usage_to_c"]);
-    expect(usage[1].actions.map((a) => [a.id, a.title])).toEqual([["spawn_on", "Spawn on C"]]);
-  });
-
-  it("has no Spawn category without move targets", () => {
-    const set = categories({ accounts: [{ id: "default", label: "A" }], moveTargets: {} });
-    expect(set.some((c) => c.id.startsWith("usage_to_"))).toBe(false);
-  });
-
-  it("uses the raw id as a label when accounts lacks the target", () => {
-    const usage = categories({ moveTargets: { default: "ghost" } }).find((c) => c.id === "usage_to_ghost");
-    expect(usage.actions[0].title).toBe("Spawn on ghost");
-  });
-
-  it("is the same set whatever order move_targets arrive in", () => {
-    const a = categories({ moveTargets: { x: "y", y: "x" } });
-    const b = categories({ moveTargets: { y: "x", x: "y" } });
-    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
   });
 });
 
@@ -99,18 +75,6 @@ describe("runAction", () => {
     windows.value = [];
     runAction({ target: "s:1", action: "open_pr", data: {} }, o);
     expect(o.revealPane).toHaveBeenCalledWith("s:1");
-  });
-
-  it("Details opens the usage pill", () => {
-    const o = openers();
-    runAction({ target: "", action: "details", data: { open: "usage" } }, o);
-    expect(o.openUsageDetails).toHaveBeenCalled();
-  });
-
-  it("Spawn on {B} pins spawns to the banner's B", () => {
-    const o = openers();
-    runAction({ target: "", action: "spawn_on", data: { open: "usage", spawn_to: "b" } }, o);
-    expect(o.pickSpawnAccount).toHaveBeenCalledWith("b");
   });
 
   it("Spawn on with no destination calls no opener", () => {
@@ -145,24 +109,24 @@ describe("runAction", () => {
 
   it("reveals the pane when an opener throws, and never throws itself", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const o = { ...openers(), openUsageDetails: () => { throw new Error("boom"); } };
-    expect(() => runAction({ target: "s:1", action: "details", data: {} }, o)).not.toThrow();
+    const o = { ...openers(), openExternal: () => { throw new Error("boom"); } };
+    expect(() => runAction({ target: "s:1", action: "open_pr", data: { url: "u" } }, o)).not.toThrow();
     expect(o.revealPane).toHaveBeenCalledWith("s:1");
   });
 
   it("after a throw, selects the live pane by pid instead of revealing the banner's target", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     windows.value = [{ pid: "p1", target: "s:4" }];
-    const o = { ...openers(), openUsageDetails: () => { throw new Error("boom"); } };
-    runAction({ target: "s:1", action: "details", data: { pid: "p1" } }, o);
+    const o = { ...openers(), openExternal: () => { throw new Error("boom"); } };
+    runAction({ target: "s:1", action: "open_pr", data: { url: "u", pid: "p1" } }, o);
     expect(o.selectPane).toHaveBeenCalledWith(windows.value[0]);
     expect(o.revealPane).not.toHaveBeenCalled();
   });
 
   it("after a throw with no live pane and no target, reveals nothing", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const o = { ...openers(), openUsageDetails: () => { throw new Error("boom"); } };
-    runAction({ target: "", action: "details", data: {} }, o);
+    const o = { ...openers(), openExternal: () => { throw new Error("boom"); } };
+    runAction({ target: "", action: "open_pr", data: { url: "u" } }, o);
     expect(o.selectPane).not.toHaveBeenCalled();
     expect(o.revealPane).not.toHaveBeenCalled();
   });
@@ -171,10 +135,10 @@ describe("runAction", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const o = {
       ...openers(),
-      openUsageDetails: () => { throw new Error("boom"); },
+      openExternal: () => { throw new Error("boom"); },
       revealPane: () => { throw new Error("also boom"); },
     };
-    expect(() => runAction({ target: "s:1", action: "details", data: {} }, o)).not.toThrow();
+    expect(() => runAction({ target: "s:1", action: "open_pr", data: { url: "u" } }, o)).not.toThrow();
     expect(err).toHaveBeenCalledWith("[notify] reveal failed", expect.any(Error));
   });
 
@@ -292,16 +256,14 @@ describe("runAction: every category's action is handled", () => {
   // The controller's cross-check: a new button added to categories() without
   // a runAction case would fall to "default" and warn, silently doing
   // nothing on a real press. Walk every action id any category can carry
-  // (including a usage_to_* one, so spawn_on is in the set) and assert none
-  // of them hit that default.
+  // and assert none of them hit that default.
   it("every action id that categories() can register has a case (no unknown-action warning, no caught error)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    const accounts = [{ id: "default", label: "A" }, { id: "b", label: "B" }];
-    const ids = new Set(categories({ accounts, moveTargets: { default: "b" } }).flatMap((c) => c.actions.map((a) => a.id)));
+    const ids = new Set(categories().flatMap((c) => c.actions.map((a) => a.id)));
     const data = {
       pid: "p1", request_id: "a1b2c3d4e5f60718", url: "https://github.com/o/r/pull/7",
-      pr: 7, checks: ["test"], spawn_to: "b", cwd: "/wt", session: "s",
+      pr: 7, checks: ["test"], cwd: "/wt", session: "s",
     };
     for (const action of ids) {
       await runAction({ target: "s:1", action, text: "hi", data }, openers());

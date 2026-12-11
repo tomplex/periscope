@@ -7,13 +7,33 @@ That is the one choke point; the policy it applies lives in
 `periscope/launch_policy.py`, pure, tested as a table in
 `tests/test_launch_policy.py`.
 
+## Where the readings come from
+
+Periscope does not fetch plan usage. [Headroom](https://github.com/tomplex/headroom),
+a menu-bar app, polls each account's meters every 5 minutes, keeps the samples
+and computes the projections (`projected_percent`, `limit_at`, `hot`), and
+shows them. `usage.cached_plan_usage` reads its `GET /usage` on
+`127.0.0.1:17380` (re-read every `HEADROOM_REFRESH_S`, off the request path);
+`usage.refresh_plan_usage_now` is its `POST /refresh`. Periscope's account
+registry and Headroom's `~/.config/headroom/accounts.json` are matched by id.
+
+**Headroom not running, or an account it does not list: no data.** Rule 9
+applies — every unnamed launch goes to the default account with no model
+override — the poke does not fire, and Clawd's mood stays calm. A failed read
+drops the last reading rather than keeping it: stale meters must not keep
+steering launches. One WARNING per outage.
+
+Periscope shows no meters and sends no usage banners; Headroom does both. What
+periscope keeps is what it decides from the readings: the rules below, the
+header chips, the poke, the walls, and Clawd's mood.
+
 ## Objective
 
 At each account's weekly reset, its Fable sub-limit and its weekly-all meter
 are both at 100%. Any headroom at reset is waste.
 
-Two measured facts shape the rules (five weeks of prod `usage_samples`,
-2026-08-19 → 09-08):
+Two measured facts shape the rules (five weeks of samples, 2026-08-19 →
+09-08):
 
 - **Weekly resets are a fixed cadence** (B: Wed 23:00; A: Sun 10:00), even
   when the first use after a reset comes a day later. `resets_at` is null
@@ -47,14 +67,7 @@ it and the launcher preselects from it, sending both values explicitly.
 Resurrect (`resurrect.py`) re-emits a restored pane's OWN account and model
 env — it restores intent, it does not choose.
 
-Google's Antigravity quota (`usage.cached_antigravity_usage`, from `agy
---log-file /dev/null usage --json` every `PLAN_USAGE_REFRESH_S`) is shown on
-the usage pill and read by nothing else. It rides `/api/state` as
-`usage_antigravity`, deliberately outside `usage_plan`: every reader of
-`usage_plan` (`choose_launch`, walls, the poke, usage alerts, the mascot's
-mood) takes its keys for Claude accounts. No samples are recorded for it, so
-it has no projections. `--log-file` goes before the subcommand, where agy
-accepts it, and keeps each fetch from leaving a log file in agy's state dir.
+Google's Antigravity quota is Headroom's to show; periscope does not read it.
 
 Effort (`settings.spawn_effort`, the header's third pin): no meter depends on
 it, so `launch_policy` never sees it. `choose_launch` copies the pin (or an
@@ -84,10 +97,9 @@ call costs nothing.
 | in flight | skip an account whose worker thread is running | the 08:00 and 08:01 ticks must not both spend |
 | credential | skip an unavailable account | it could not authenticate either |
 | prod only | the task is registered only under `config.is_prod()` | the dev instance never spends |
-| verify | after the poke, `usage.refresh_plan_usage_now` until the reading's `fetched_at` postdates the poke (one retry after 15s — a refresh already in flight yields the pre-poke cache); `verified` iff `session.resets_at` is within ±5 min of poke + 5h; logged at WARNING when not — "NOT anchored — reset did not move" for a real post-poke reading, "no post-poke reading" when none could be had | "reset did not move" is the signal that the anchoring assumption is wrong, so it must never be logged from a stale reading; the second text keeps the two apart |
+| verify | after the poke, `usage.refresh_plan_usage_now` until the reading's `fetched_at` postdates the poke (one retry after 15s — a failed fetch answers with the pre-poke reading); `verified` iff `session.resets_at` is within ±5 min of poke + 5h; logged at WARNING when not — "NOT anchored — reset did not move" for a real post-poke reading, "no post-poke reading" when none could be had | "reset did not move" is the signal that the anchoring assumption is wrong, so it must never be logged from a stale reading; the second text keeps the two apart |
 
-The outcome rides `/api/state.poke` and shows in the usage pill's account
-tooltip (`poked 08:01 → resets 13:01`). The poke's env comes from
+The outcome rides `/api/state.poke` and the log; no dashboard surface shows it. The poke's env comes from
 `config.claude_subprocess_env`, which also serves background-commander jobs:
 API-key vars stripped (bill the subscription, not API credits) and
 `CLAUDE_CONFIG_DIR` set-or-popped (never an account nobody chose).
@@ -137,7 +149,7 @@ time ("every meter walled; back Thu 15:00") rather than the session reset,
 which a weekly wall outlasts by days.
 
 `walls` says only whether they hold now: the first usage refresh past the
-reset (up to `PLAN_USAGE_REFRESH_S` later) drops them, a pin change can drop
+reset (up to Headroom's 5 minutes later) drops them, a pin change can drop
 them early, and walls that just landed read like walls held all day. The
 tamagotchi fixes each half hour's scene when it starts, so it plans on
 `/api/state.wall_spans` instead (`usage.next_wall_spans`, kept in
@@ -147,10 +159,3 @@ later than the minute after the poll that found them gone. Lifted stretches
 are kept a day. A half hour begun out stays out when the walls lift, one begun
 at the desk stays there when they land, and the evening's plan doesn't move
 with them.
-
-## 💤 — Fable budget on pace to go unused
-
-The pill marks an account 💤 when its `week_fable*` meter projects under 100%
-at reset and the reset is within 48h: past that point the remaining budget is
-unlikely to be burned. It is the inverse of 🔥 (on pace to blow), computed on
-the client from the same `projected_percent` field (`usageSummary.wasteMark`).

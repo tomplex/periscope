@@ -1,4 +1,4 @@
-// The dashboard header: brand + usage pill + counts, then the filters nav
+// The dashboard header: brand + counts, then the filters nav
 // (history link, state filter, + new, conditional send-bulk/collapse-all, ⋯
 // overflow, alerts toggle, view switch). Ported from the <header> markup in
 // index.html + the wiring in app.js. CSS classes (.periscope-header, .topbar,
@@ -27,7 +27,6 @@ import { SpawnEffortPicker } from "./SpawnEffortPicker.jsx";
 import { SpawnModelPicker } from "./SpawnModelPicker.jsx";
 import { Tamagotchi } from "./Tamagotchi.jsx";
 import { UpdatePill } from "./UpdatePill.jsx";
-import { UsagePill } from "./UsagePill.jsx";
 
 // One dropdown open at a time among the toggle-style menus (+ new, ⋯). The
 // state-filter dropdown manages itself in <FilterBar>.
@@ -128,10 +127,9 @@ export function Header() {
         <span class="brand">
           periscope<i class="brand-cursor"></i>
         </span>
-        <UsagePill />
         <ResourcePill />
-        {/* The spawn pins stack as one block to the right of the usage
-            meters and the resource pill: account, model, effort, labels
+        {/* The spawn pins stack as one block to the right of the
+            resource pill: account, model, effort, labels
             aligned so the chips read as a 3-row table. */}
         <div class="spawn-pins">
           <SpawnAccountPicker />

@@ -124,9 +124,11 @@ badge counts what's waiting. **⋯ → settings** toggles each kind.
 
 ### Accounts and usage
 
-If you have more than one Claude subscription, periscope pools them. The
-header pill shows each account's 5-hour and weekly limits with reset
-countdowns. New sessions go to the account whose weekly limit resets soonest,
+If you have more than one Claude subscription, periscope pools them. It reads
+each account's 5-hour and weekly limits from
+[Headroom](https://github.com/tomplex/headroom), a menu-bar app that also
+shows them; without Headroom running, new sessions go to the default account.
+New sessions go to the account whose weekly limit resets soonest,
 skipping any that are walled or about to be, and header pins override the
 account, model and effort. A pane can move accounts mid-session (→B on its row
 resumes it there). At 08:00 each account gets a one-word Haiku message, so the
@@ -160,7 +162,8 @@ With one account all of this just hides.
 - Node and npm, to build the frontend at install
 - Optional: [`gh`](https://cli.github.com/), signed in, for PRs, CI and
   reviews. An Anthropic API key for the narrator, auto-rename and history
-  summaries. The Codex CLI.
+  summaries. The Codex CLI. [Headroom](https://github.com/tomplex/headroom),
+  for routing new sessions between accounts by their limits.
 
 ## Install
 

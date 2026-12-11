@@ -16,17 +16,16 @@ runtime when a pane connects. Add cases here when you find a new
 variation, don't open a parallel framework.
 
 **Test-isolation invariant — no leaked DB/network threads.** Tests must not
-spawn real background threads that touch the activity DB. `cached_plan_usage()`
-fires a `_bg("plan-usage", ...)` thread that does a live httpx fetch +
-`record_usage_samples` write; leaked as a daemon, it lands in whatever per-test
-`ACTIVITY_DB` is live when it finishes — bleeding real `usage_samples` rows into
-unrelated tests AND racing `fresh_activity_db`'s connection close
-(use-after-free → an intermittent CPython 3.14 sqlite segfault). Two guards in
-`tests/conftest.py` keep this closed: the autouse `_no_plan_usage_refresh`
-fixture seeds the cache so no plan-usage thread ever spawns, and
-`fresh_activity_db` teardown holds `activity._LOCK` before closing `_CONN`.
+spawn real background threads that touch the activity DB: a leaked daemon
+lands in whatever per-test `ACTIVITY_DB` is live when it finishes and races
+`fresh_activity_db`'s connection close (use-after-free → an intermittent
+CPython 3.14 sqlite segfault). `fresh_activity_db` teardown holds
+`activity._LOCK` before closing `_CONN`, and the autouse
+`_no_plan_usage_refresh` fixture makes `usage._bg` a no-op: `cached_plan_usage()`
+is reachable from every `/api/state` build and would otherwise read the
+developer's running Headroom, and the pane-cost thread shares that `_bg`.
 Patching one call site (e.g. `periscope.app.cached_plan_usage`) is NOT enough —
-`routes.state` holds its own binding, so the fix lives at the cache layer.
+`routes.state` holds its own binding.
 
 **The shared snapshots are seeded, so their readers don't fork.** conftest
 seeds `tmux._panes_snapshot`, `agent_processes._snapshot_cache` and

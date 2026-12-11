@@ -10,7 +10,6 @@ export const NOTIFY_OPTIONS = [
   ["done", "A session finishes"],
   ["ci_failed", "CI fails on a session's PR"],
   ["pr_merged", "A linked PR merges"],
-  ["usage", "Usage projected past a limit"],
   ["quiet_when_focused", "Stay quiet while the dashboard is focused"],
   ["group", "Group when more than 2 arrive at once"],
   ["badge", "Dock badge counts sessions waiting on you"],

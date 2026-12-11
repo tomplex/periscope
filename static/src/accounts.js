@@ -3,9 +3,9 @@
 // signal; nothing on the client hardcodes an account.
 //
 // Shared so every surface that names an account uses the SAME letter: the
-// launcher's account picker and the usage pill's per-account meters. Divergent
+// launcher's account picker, the header pin and a rail row's chip. Divergent
 // labels ("B" vs "account B" vs "@b") would make it impossible to tell that the
-// pane you just launched is the one whose bar is pinned at 100%.
+// pane you just launched is on the account you pinned.
 import { accounts, moveTargets } from "./store.js";
 
 // Letter for an account id. Unknown ids (a hand-edited state.json) fall back to

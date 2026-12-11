@@ -212,15 +212,14 @@ option must be live in the **running** server, not merely correct in the file.
 | Credential isolated | `security find-generic-password -s "Claude Code-credentials-$(printf %s "$HOME/.claude-b" \| shasum -a 256 \| cut -c1-8)" -w >/dev/null && echo found` | `found` |
 | Config shared | `readlink ~/.claude-b/skills ~/.claude-b/projects` | paths under `~/.claude` |
 | Hooks registered | the step-5 python | `pane_session_hook.py` ×2 |
-| periscope sees both | dashboard header usage pill | two meter sets, A and B |
+| periscope sees both | dashboard header spawn-account pin | chips `auto`, A and B |
 | Launch works | launcher → Account picker → **B** → New tab | rail row chips the pane as B |
 | Reads work for B | that pane's Transcript tab | renders its conversation |
 
 In the dashboard: the header's **spawn-account pin** sets the standing default
 for every spawn path (launcher, unified open, MCP `spawn_claude`); the launcher's
 Account picker overrides one launch; a rail row's move-account action resumes a
-pane onto whichever other account the launch policy picks. All of these, and
-the usage pill's account letters, stay hidden while only one account is
+pane onto whichever other account the launch policy picks. All of these stay hidden while only one account is
 registered.
 
 ## Gotchas to hand the human

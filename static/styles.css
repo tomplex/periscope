@@ -148,8 +148,7 @@ button, input, textarea, select { font-family: inherit; }
 @keyframes brand-blink { 50% { opacity: 0; } }
 
 /* Spawn pins: two segmented rows (account auto|A|B, model default|fable|…)
-   stacked to the right of the usage meters. Account letters match
-   .usage-acct-label so "pinned to B" and "B's meter" read as the same thing.
+   stacked to the right of the resource pill.
    Labels share a min-width so the two rows' chips line up in columns. */
 .spawn-pins {
   display: flex;
@@ -187,101 +186,6 @@ button, input, textarea, select { font-family: inherit; }
   color: var(--bg-0);
   background: var(--accent);
 }
-
-.usage {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  /* Takes the slack, so the spawn pins land at the bar's far right, above
-     the counts at the end of the filters row. */
-  flex: 1;
-  min-width: 0;
-  cursor: pointer;
-}
-.usage:empty { display: none; }
-
-/* One row per Claude subscription, then one for Google's Antigravity quota.
-   Collapsed each shows only its binding meter, so "A is full, B has room"
-   reads without a click; expanded gives every meter, one account per line
-   (the meters no longer fit side by side). */
-.usage-acct {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.usage.is-expanded .usage-acct { flex: 1 0 100%; }
-/* Whose quota the row is: the brand's mark in the brand's color. The gap to a
-   letter after it is tighter than the row's, so "✻ A" reads as one label. */
-.usage-brand { width: 12px; height: 12px; flex: none; }
-.usage-brand + .usage-acct-label { margin-left: -5px; }
-.usage-acct-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--fg-2);
-  letter-spacing: 0.04em;
-}
-/* No usable credential — say so, because an empty row reads as "0% used". */
-.usage-acct-off { font-size: 11px; color: var(--fg-3); cursor: help; }
-
-.usage-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--fg-3);
-  cursor: help;
-}
-.usage-item-label {
-  text-transform: lowercase;
-  min-width: 38px;
-  text-align: right;
-}
-.usage-item-bar {
-  position: relative;
-  display: inline-block;
-  width: 80px;
-  height: 4px;
-  background: var(--bg-2);
-  border-radius: 2px;
-  overflow: hidden;
-}
-.usage-item-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--accent);
-  border-radius: 2px;
-  transition: width 0.2s ease;
-}
-.usage-item-fill.warn   { background: var(--s-working); }
-.usage-item-fill.danger { background: var(--s-danger); }
-.usage-item b {
-  color: var(--fg-2);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  min-width: 28px;
-  text-align: right;
-}
-/* Pace projection ("→118%"): where the meter lands at reset on the
-   whole-window average. Red = on track to blow the limit. */
-.usage-item-proj {
-  color: var(--fg-3);
-  font-variant-numeric: tabular-nums;
-  margin-left: -2px;
-}
-.usage-item-proj.blow { color: var(--s-danger); }
-.usage-item-hot { cursor: help; }
-/* Plan fetch hasn't succeeded in >2 refresh intervals: the percentages
-   describe the past (e.g. yesterday, pre-sleep). Grey out + flag. Scoped to
-   the account whose fetch is stale — one dead credential must not make the
-   other subscription's live numbers look untrustworthy. */
-.usage-acct.is-stale { opacity: 0.55; }
-.usage-acct.is-stale .usage-item-fill { background: var(--fg-3); }
-.usage-stale-mark { cursor: help; }
-.usage-acct-waste { cursor: help; opacity: 0.8; }
-/* A collapsed row's mark for a meter it doesn't draw (UsagePill HiddenAlerts). */
-.usage-acct-more { cursor: help; }
-.usage-acct-more.blow { color: var(--s-danger); font-weight: 600; }
 
 /* "N behind → update" pill. Absent (returns null) when the checkout is
    current, so it only ever draws when there is something to say. Accent-tinted
@@ -384,17 +288,6 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
    nothing to reveal. */
 .header-lineage.lineage-gone { cursor: default; color: var(--fg-3); }
 .header-lineage.lineage-gone:hover { color: var(--fg-3); }
-
-/* Fallback single-pill (used when only the JSONL estimator has data). */
-.usage.usage-fallback {
-  flex: 0 0 auto;
-  padding: 2px 10px;
-  border: 1px solid var(--line-soft);
-  border-radius: 999px;
-  color: var(--fg-2);
-  font-size: 11px;
-  cursor: help;
-}
 
 .meta {
   display: flex;

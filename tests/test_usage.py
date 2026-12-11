@@ -176,8 +176,8 @@ def test_wall_spans_keep_the_landing_and_follow_the_reset_while_the_walls_hold()
 
 
 def test_wall_spans_keep_the_reset_once_the_next_refresh_drops_the_walls():
-    # launch_policy.walls holds them until a usage refresh past the reset (up to
-    # PLAN_USAGE_REFRESH_S later); the stretch ends at the reset all the same.
+    # launch_policy.walls holds them until a usage refresh past the reset (minutes
+    # later); the stretch ends at the reset all the same.
     held = [{"since": T0, "until": T0 + 3599, "holding": True}]
     assert usage.next_wall_spans(held, None, now=T0 + 3600 + 200) == [
         {"since": T0, "until": T0 + 3599, "holding": False}
