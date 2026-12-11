@@ -4397,6 +4397,8 @@ body[data-layout="lean"] { --blip-col-w: 52px; }
 body[data-layout="lean"]:has(.blip-col.is-wide) { --blip-col-w: 264px; }
 body[data-layout="lean"] #split-view { top: 0; left: var(--blip-col-w); --rail-w-eff: 0px; }
 body[data-layout="lean"] .col-resize-rail { display: none; }
+/* It takes focus when it slides out; being open is its visible state. */
+body[data-layout="lean"] #rail:focus { outline: none; }
 /* The blip column is the sonar: the rail needs neither the strip nor its legend. */
 body[data-layout="lean"] #rail .sonar { display: none; }
 body[data-layout="lean"] #rail {
@@ -4406,14 +4408,18 @@ body[data-layout="lean"] #rail {
   box-shadow: 12px 0 32px oklch(0 0 0 / 0.35);
 }
 body[data-layout="lean"] #detail-pane { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-body[data-layout="lean"] #detail-tab-bar { grid-area: 1 / 1; max-width: 55vw; background: var(--bg-0); }
+body[data-layout="lean"] #detail-tab-bar { grid-area: 1 / 1; align-self: start; max-width: 55vw; background: var(--bg-0); }
+/* One line while it fits; a narrow window or a high zoom wraps it rather than
+   clipping the session pickers. */
 body[data-layout="lean"] #detail-pane-header {
-  grid-area: 1 / 2; flex-wrap: nowrap; align-items: center; white-space: nowrap;
+  grid-area: 1 / 2; flex-wrap: wrap; row-gap: 2px; align-items: center; white-space: nowrap;
   overflow: hidden; border-bottom: 1px solid var(--line-soft); min-height: 0;
 }
 body[data-layout="lean"] #detail-pane-header > * { flex-shrink: 0; }
-/* The branch and the memory readout give way, so the session pickers stay in reach. */
-body[data-layout="lean"] #detail-pane-header :is(.header-branch, .header-res) { flex-shrink: 1; min-width: 4ch; overflow: hidden; text-overflow: ellipsis; }
+/* The branch and the memory readout give way first (a 4ch basis that grows back to their width); the line wraps only when the pickers themselves do not fit. */
+body[data-layout="lean"] #detail-pane-header :is(.header-branch, .header-res) { flex: 1 1 4ch; min-width: 4ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
+/* Alone on its line in a very narrow pane, the two pickers stack rather than clip. */
+body[data-layout="lean"] #detail-pane-header .header-session-picks { flex-shrink: 1; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
 body[data-layout="lean"] #detail-pane-header .header-status { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 
@@ -4456,7 +4462,8 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-btn:focus-visible, .blip-col-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .blip-col .tama { width: 40px; height: 28px; margin: 0; border-width: 2px; border-radius: 8px; }
 .blip-col-pop {
-  position: fixed; left: calc(var(--blip-col-w) + 6px); bottom: 8px; z-index: 30; width: max-content; max-width: min(620px, 80vw);
+  position: fixed; left: calc(var(--blip-col-w) + 6px); bottom: 8px; z-index: 30; width: max-content;
+  max-width: min(620px, calc(100vw - var(--blip-col-w) - 12px));
   padding: 8px 10px; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md);
   box-shadow: 0 8px 24px oklch(0 0 0 / 0.35);
 }
@@ -4511,8 +4518,11 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-git > :not(.blip-col-branch) { flex: none; }
 /* The diff and PR hold the right edge, so their place doesn't follow the branch's length. */
 .blip-col-git > :nth-child(2) { margin-left: auto; }
-.blip-col.is-wide .blip-col-foot { flex-direction: row; flex-wrap: wrap; padding: 8px; }
+/* The buttons in a row and Clawd under them, as wide as the column but at
+   most 22vh tall, so a short window keeps its room for the tiles. */
+.blip-col.is-wide .blip-col-foot { display: grid; grid-template-columns: repeat(3, auto) 1fr; justify-items: start; gap: 6px 4px; padding: 8px; }
 .blip-col.is-wide .tama {
-  box-sizing: border-box; flex: 0 0 100%; width: 100%; height: auto; aspect-ratio: 142 / 102;
+  grid-area: 2 / 1 / 3 / -1; justify-self: center;
+  box-sizing: border-box; width: min(100%, calc(22vh * 142 / 102)); height: auto; aspect-ratio: 142 / 102;
   border-width: 3px; border-radius: 16px;
 }

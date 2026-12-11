@@ -1,9 +1,10 @@
 // The lean layout's navigator (/?layout=lean): every pane as a tile, grouped by
 // track, and what wants you on top. Narrow, a tile is its blip. Wide, it reads
 // like a Warp vertical tab in its expanded density: the name, the working
-// directory, then the branch, diff stats and PR; Clawd fills the column. Hovering either shows the full card, with the
-// narrator line. The full rail slides out over the terminal (⌘B or the
-// cursor), and the header's controls live in the ⋯ popover at the foot.
+// directory, then the branch, diff stats and PR; Clawd fills the column.
+// Hovering either shows the full card, with the narrator line. The full rail
+// slides out over the terminal (⌘B or the cursor), and the header's controls
+// live in the ⋯ popover at the foot.
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { PanelIcon } from "../chrome/PanelToggles.jsx";
@@ -68,7 +69,7 @@ function Tile({ w, blip, state, said, isSel, wide, onClick, onFly }) {
 function Flyout({ w, state, said, rect }) {
   const place = rect.top < innerHeight / 2 ? { top: `${rect.top - 6}px` } : { bottom: `${innerHeight - rect.bottom - 6}px` };
   return (
-    <div class="blip-fly" style={place} role="tooltip">
+    <div class="blip-fly" style={place} aria-hidden="true">
       <div class="blip-fly-name">{paneLabel(w)}</div>
       <div class="blip-fly-state">{state}</div>
       {w.cwd && <div class="blip-col-dir">{homeRel(w.cwd)}</div>}
@@ -108,6 +109,20 @@ export function BlipColumn() {
   // The slid-out rail closes on a pick, a click outside it, or Escape.
   useEffect(() => effect(() => { void railSelection.value; closeLeanRail(); }), []);
   useEscape(closeLeanRail, railOpen);
+  // Focus goes into the rail when it opens (its rows take clicks, not focus,
+  // so the rail itself takes it), and back when it closes, unless it moved on.
+  const opener = useRef(null);
+  useEffect(() => {
+    const rail = document.getElementById("rail");
+    if (!rail) return;
+    if (railOpen) {
+      opener.current = document.activeElement;
+      rail.tabIndex = -1;
+      rail.focus({ preventScroll: true });
+    } else if (document.activeElement === document.body || rail.contains(document.activeElement)) {
+      opener.current?.focus();
+    }
+  }, [railOpen]);
   useEffect(() => {
     if (!railOpen) return;
     const away = (e) => { if (!e.target.closest("#rail, .blip-col-home")) closeLeanRail(); };
