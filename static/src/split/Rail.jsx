@@ -39,7 +39,7 @@ import { ActivitySection, NextQueue, PinnedSection } from "./AttentionSections.j
 import { selectReview, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
 import { freezeLatch } from "./layoutFreeze.js";
-import { closeLeanRail, LEAN } from "./panels.js";
+import { closeLeanRail } from "./panels.js";
 import { BranchRow, PaneRow, ReviewRow, TrackRow } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, sonarRows, trackKind, trackLabel } from "./railTree.js";
 import { SectionHeader } from "./SectionHeader.jsx";
@@ -204,16 +204,7 @@ export function Rail() {
   const reviewRows = reviewRowsByTrack(trackOrder, tabsByTrack, windowsByPid, reviews.value || []);
 
   // --- Selection -----------------------------------------------------------
-  // Lean: a pick closes the rail, so a click on a pane's name picks it one
-  // double-click later. A double-click cancels that pick (onDblClickCapture),
-  // and the name's own handler starts the rename.
-  const namePick = useRef(0);
-  function selectKey(key, e) {
-    clearTimeout(namePick.current);
-    if (LEAN && e?.target.closest(".rail-label")) {
-      namePick.current = setTimeout(() => selectKey(key), 300);
-      return;
-    }
+  function selectKey(key) {
     closeLeanRail();
     if (key === "reviews") { selectReviewsQueue(); return; }
     if (key.startsWith("review:")) {
@@ -489,7 +480,6 @@ export function Rail() {
       // rail, the strip and Next hold their membership so a row can't move out
       // from under the cursor mid-click. See layoutFreeze.js.
       {...freezeLatch}
-      onDblClickCapture={() => clearTimeout(namePick.current)}
     >
       <SonarStrip
         rows={sonar}

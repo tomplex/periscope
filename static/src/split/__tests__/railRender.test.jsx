@@ -15,6 +15,8 @@ import { prefsSignal } from "../../prefs.js";
 import { PaneHeader } from "../Detail.jsx";
 import { closePaneMenu, openPaneMenu } from "../PaneMenu.jsx";
 import { Rail } from "../Rail.jsx";
+import { paneRowClick } from "../RailRows.jsx";
+import { doubleClickWait } from "../../doubleClick.js";
 
 const aff = (kind, label = null) => ({ kind, label });
 
@@ -652,5 +654,56 @@ describe("<Rail> tab colours", () => {
     expect(html).toContain("rail-row child-row pane-row pane-blip-idle tab-colour tab-colour-iris is-menu-open");
     expect(html.match(/role="menuitemradio"/g)).toHaveLength(7);   // six colours + No colour
     expect(html).toMatch(/role="menuitemcheckbox" aria-checked="false"><span class="pane-menu-label">Freeze name/);
+  });
+});
+
+// A pick closes the lean rail, so a click on a pane's name waits out the
+// double-click that renames it.
+describe("paneRowClick", () => {
+  const onName = (detail = 1) => ({ detail, target: { closest: (sel) => (sel === ".rail-label" ? {} : null) } });
+  const offName = { detail: 1, target: { closest: () => null } };
+  // LEAN is read once, from the URL, when panels.js loads.
+  const lean = async () => {
+    vi.stubGlobal("location", { search: "?layout=lean" });
+    vi.resetModules();
+    const { paneRowClick: click } = await import("../RailRows.jsx");
+    const { DBLCLICK_MS, doubleClickWait: newWait } = await import("../../doubleClick.js");
+    return { click, DBLCLICK_MS, wait: newWait() };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("in lean, picks one double-click after a click on the name", async () => {
+    vi.useFakeTimers();
+    const { click, DBLCLICK_MS, wait } = await lean();
+    const pick = vi.fn();
+    click(onName(), pick, wait);
+    vi.advanceTimersByTime(DBLCLICK_MS - 1);
+    expect(pick).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(pick).toHaveBeenCalledTimes(1);
+  });
+
+  it("in lean, never picks on a double-click on the name", async () => {
+    vi.useFakeTimers();
+    const { click, DBLCLICK_MS, wait } = await lean();
+    const pick = vi.fn();
+    click(onName(1), pick, wait);
+    click(onName(2), pick, wait);
+    wait.cancel(); // the row's onDblClickCapture
+    vi.advanceTimersByTime(DBLCLICK_MS);
+    expect(pick).not.toHaveBeenCalled();
+  });
+
+  it("in lean, picks at once off the name", async () => {
+    const { click, wait } = await lean();
+    const pick = vi.fn();
+    click(offName, pick, wait);
+    expect(pick).toHaveBeenCalledTimes(1);
+  });
+
+  it("in the classic layout, picks at once on the name", () => {
+    const pick = vi.fn();
+    paneRowClick(onName(), pick, doubleClickWait());
+    expect(pick).toHaveBeenCalledTimes(1);
   });
 });

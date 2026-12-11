@@ -15,6 +15,7 @@
 // vanilla Enter-then-blur double-submit protection.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { accountLabel, multiAccount } from "../accounts.js";
+import { doubleClickWait } from "../doubleClick.js";
 import { useEscape } from "../hooks/useEscape.js";
 import { blipReason } from "../notify/copy.js";
 import { getTabColourName } from "../prefs.js";
@@ -23,6 +24,7 @@ import { AGENT_META, memHint, paneLabel, prStateMeta, prUrl, relTime } from "../
 import { waitTier } from "./attention.js";
 import { ctxClass } from "./ctxBand.js";
 import { linearTicket } from "./linearTicket.js";
+import { LEAN } from "./panels.js";
 import { isPaneMenuOpen, openPaneMenu, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
 
 // Narrator status dims after 15 min: the work moved on (or the pane went
@@ -164,6 +166,14 @@ function blipWhy(w, blip) {
 // branch cluster, whose header already names it. The user's tab colour tints
 // the whole card. Hover shows pin, ⋯ and kill; ⋯ and a right-click open the
 // pane menu (PaneMenu.jsx) with the rest.
+// A click on a pane row picks it. In lean a pick closes the rail, so a click
+// on the pane's name picks one double-click later, and the double-click
+// cancels that pick (`wait`) to rename the pane instead (RailLabel).
+export function paneRowClick(e, pick, wait) {
+  if (!LEAN || !e.target.closest(".rail-label")) pick();
+  else if (e.detail === 1) wait.later(pick);
+}
+
 export function PaneRow({
   w, chip, blip, selectedKey, onSelect, onClose, onRename, dim, dragProps, dropPos,
   pinned, onTogglePin, waitingSince, showBranch,
@@ -188,6 +198,8 @@ export function PaneRow({
   const ctxCls = ctxClass(w);
   const menuActions = { onTogglePin, onMoveAccount, onToggleNamePin, onOpenInEditor, onClose };
   const menuOpen = isPaneMenuOpen(w.pid);
+  const [nameWait] = useState(doubleClickWait);
+  useEffect(() => nameWait.cancel, [nameWait]);
 
   // PR + Linear as clickable chips: PR on line 1 (compact) or the footer
   // (expanded), Linear on the bottom line or the footer. stop-prop so
@@ -236,7 +248,8 @@ export function PaneRow({
       class={`rail-row child-row pane-row pane-blip-${blip}${expanded ? " pane-expanded" : ""}${sel ? " selected" : ""}${tabColourClass(colour)}${menuOpen ? " is-menu-open" : ""}${dimCls}${drop}`}
       data-drop-pos={dropPos || undefined}
       draggable
-      onClick={(e) => onSelect(k, e)}
+      onClick={(e) => paneRowClick(e, () => onSelect(k), nameWait)}
+      onDblClickCapture={nameWait.cancel}
       onContextMenu={(e) => {
         // A link and a text field keep the browser's own menu: Copy Link, Paste.
         if (e.target.closest("a, input, textarea")) return;
