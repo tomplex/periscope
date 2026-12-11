@@ -50,4 +50,3 @@ def test_routes_to_earliest_weekly_reset_unless_an_account_is_named(tmp_path):
     assert route.route([], home, NOW, **kw)["account"] == "b"
     named = route.route(["--account", "default", "--effort", "high"], home, NOW, **kw)
     assert (named["account"], named["config_dir"], named["effort"]) == ("default", "", "high")
-    assert route.route(["--move-from", "b"], home, NOW, **kw)["account"] == "default"

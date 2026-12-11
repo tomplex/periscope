@@ -1,7 +1,7 @@
 """Account routing without the server, for the Raycast companion.
 
-`python -m periscope.route [--account ID] [--model M] [--effort E]` prints where a new Claude should start;
-`--move-from ID` prints where a session on account ID should move. Both include each account's plan usage.
+`python -m periscope.route [--account ID] [--model M] [--effort E]` prints where a new Claude should start,
+with each account's plan usage.
 
 Accounts are the ~/.claude and ~/.claude-* config directories, as the Raycast extension finds them, not
 state.json's registry; the header pins are not read. Usage is fetched here, not read from the server's
@@ -11,6 +11,7 @@ rule never fires: routing is earliest-reset only.
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -36,6 +37,7 @@ def plan_usage(accts: dict[str, str], now: float, cache: Path = CACHE, fetch=usa
         entries = json.loads(cache.read_text())
     except (OSError, ValueError):
         entries = {}
+    fetched = False
     for aid, config_dir in accts.items():
         entry = entries.get(aid) or {}
         ttl = usage.PLAN_USAGE_REFRESH_S if entry.get("ok") else usage.PLAN_USAGE_RETRY_S
@@ -45,8 +47,13 @@ def plan_usage(accts: dict[str, str], now: float, cache: Path = CACHE, fetch=usa
         if got:
             got["fetched_at"] = int(now)
         entries[aid] = {"checked_at": now, "ok": bool(got), "usage": got or entry.get("usage")}
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(entries))
+        fetched = True
+    if fetched:
+        # Atomic: a concurrent run reading a half-written file would drop every account's last good usage.
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(entries))
+        os.replace(tmp, cache)
     return {aid: e["usage"] for aid, e in entries.items() if aid in accts and e.get("usage")}
 
 
@@ -55,7 +62,6 @@ def route(argv: list[str], home: Path, now: float, **usage_kw) -> dict:
     p.add_argument("--account")
     p.add_argument("--model")
     p.add_argument("--effort")
-    p.add_argument("--move-from")
     args = p.parse_args(argv)
     accts = accounts(home)
     plan = plan_usage(accts, now, **usage_kw)
@@ -68,19 +74,15 @@ def route(argv: list[str], home: Path, now: float, **usage_kw) -> dict:
         model_pin=None,
         now=now,
     )
-    if args.move_from:
-        target = launch_policy.choose_move(inputs, args.move_from)
-        out = {"account": target, "config_dir": accts.get(target or "")}
-    else:
-        launch = launch_policy.choose(inputs)
-        out = {
-            "account": launch.account,
-            "config_dir": accts.get(launch.account, ""),
-            "model": launch.model,
-            "effort": config.effort_level(args.effort) or None,
-            "reason": launch.reason,
-        }
-    return {**out, "usage": plan}
+    launch = launch_policy.choose(inputs)
+    return {
+        "account": launch.account,
+        "config_dir": accts.get(launch.account, ""),
+        "model": launch.model,
+        "effort": config.effort_level(args.effort) or None,
+        "reason": launch.reason,
+        "usage": plan,
+    }
 
 
 if __name__ == "__main__":
