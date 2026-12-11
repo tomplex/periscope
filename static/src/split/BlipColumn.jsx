@@ -154,9 +154,10 @@ export function BlipColumn() {
         ))}
       </div>
       <div class="blip-col-foot">
-        <button type="button" class="blip-col-btn" aria-pressed={sideOpen}
-                title={`${sideOpen ? "Hide" : "Show"} the context column (⌥⌘B)`} onClick={() => togglePanel("side")}>
-          <PanelIcon side="right" shown={sideOpen} />
+        <button type="button" class="blip-col-btn" aria-pressed={wide}
+                title={wide ? "Narrow the column to blips" : "Widen the column: names, paths, branches and a bigger Clawd"}
+                onClick={() => { setFly(null); prefs.setBlipColumnWide(!wide); }}>
+          <PanelIcon side="left" shown={wide} />
         </button>
         <div class="blip-col-more" ref={moreRef}>
           <button type="button" class="blip-col-btn" aria-expanded={more} aria-haspopup="dialog"
@@ -186,10 +187,9 @@ export function BlipColumn() {
             </div>
           </div>
         </div>
-        <button type="button" class="blip-col-btn" aria-pressed={wide}
-                title={wide ? "Narrow the column to blips" : "Widen the column: names, states and Clawd"}
-                onClick={() => { setFly(null); prefs.setBlipColumnWide(!wide); }}>
-          <PanelIcon side="left" shown={wide} />
+        <button type="button" class="blip-col-btn" aria-pressed={sideOpen}
+                title={`${sideOpen ? "Hide" : "Show"} the context column (⌥⌘B)`} onClick={() => togglePanel("side")}>
+          <PanelIcon side="right" shown={sideOpen} />
         </button>
         <Tamagotchi />
       </div>
