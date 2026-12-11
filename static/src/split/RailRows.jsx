@@ -236,7 +236,7 @@ export function PaneRow({
       class={`rail-row child-row pane-row pane-blip-${blip}${expanded ? " pane-expanded" : ""}${sel ? " selected" : ""}${tabColourClass(colour)}${menuOpen ? " is-menu-open" : ""}${dimCls}${drop}`}
       data-drop-pos={dropPos || undefined}
       draggable
-      onClick={() => onSelect(k)}
+      onClick={(e) => onSelect(k, e)}
       onContextMenu={(e) => {
         // A link and a text field keep the browser's own menu: Copy Link, Paste.
         if (e.target.closest("a, input, textarea")) return;

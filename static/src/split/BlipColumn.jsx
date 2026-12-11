@@ -81,10 +81,10 @@ function Flyout({ tile, rect, fly }) {
   );
 }
 
-function Group({ label, title = label, isTrack, children }) {
+function Group({ label, isTrack, children }) {
   return (
     <div class="blip-col-group">
-      <span class={`blip-col-label${isTrack ? " is-track" : ""}`} title={title}>{label}</span>
+      <span class={`blip-col-label${isTrack ? " is-track" : ""}`} title={label}>{label}</span>
       <span class="blip-col-blips">{children}</span>
     </div>
   );
@@ -134,14 +134,24 @@ export function BlipColumn() {
     hide: () => { clearTimeout(flyTimer.current); flyTimer.current = setTimeout(() => setFlyAt(null), 150); },
     close: closeFly,
   };
-  useEscape(closeFly, !!flyTile);
+  // Not on the Escape stack: hover alone shows the card, and a stack entry
+  // would take Shift+Esc from the terminal (it interrupts Claude). Bubble
+  // phase, so the terminal and the stack's overlays see Escape first.
+  const flyShown = !!flyTile;
+  useEffect(() => {
+    if (!flyShown) return;
+    const onKey = (e) => { if (e.key === "Escape") closeFly(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [flyShown, closeFly]);
 
   // The slid-out rail closes on a pick (selectKey, selectPane), a click or
-  // focus outside it, or Escape. A pick of the selected pane closes it too, so
-  // lean renames a pane from its menu, not by a double-click.
+  // focus outside it, or Escape. A click on a pane's name picks it one
+  // double-click later, so a double-click still renames the pane (Rail.jsx).
   useEscape(closeLeanRail, railOpen);
   // Focus goes into the rail when it opens (its rows take clicks, not focus,
   // so the rail itself takes it), and back when it closes, unless it moved on.
+  // Only after an open: a focus at load would hold the empty lists (layoutFreeze).
   const opener = useRef(null);
   useEffect(() => {
     const rail = document.getElementById("rail");
@@ -149,9 +159,13 @@ export function BlipColumn() {
       opener.current = document.activeElement;
       rail.tabIndex = -1;
       rail.focus({ preventScroll: true });
-    } else if (document.activeElement === document.body || rail.contains(document.activeElement)) {
-      // A Next tile can leave while the rail is open; the rail's own button stands in.
-      (opener.current?.isConnected ? opener.current : document.querySelector(".blip-col-home"))?.focus();
+    } else if (opener.current) {
+      const back = opener.current;
+      opener.current = null;
+      if (document.activeElement === document.body || rail.contains(document.activeElement)) {
+        // A Next tile can leave while the rail is open; the rail's own button stands in.
+        (back.isConnected ? back : document.querySelector(".blip-col-home"))?.focus();
+      }
     }
   }, [railOpen]);
   useEffect(() => {
@@ -180,15 +194,17 @@ export function BlipColumn() {
   return (
     <nav class={`blip-col${wide ? " is-wide" : ""}`} aria-label="Panes"
          {...freezeLatch} onMouseLeave={(e) => { freezeLatch.onMouseLeave(e); fly.hide(); }}>
-      <button type="button" class="blip-col-home" aria-pressed={railOpen} aria-label="periscope: every pane (⌘B)"
-              title={`${railOpen ? "Hide" : "Show"} every pane (⌘B)`} onClick={() => togglePanel("rail")}>
+      {/* The paused sign: its cursor turns into a pause mark. Here, not on
+          Next's label, so it shows when Next was empty and moves no tile. */}
+      <button type="button" class={`blip-col-home${nextStale ? " is-paused" : ""}`} aria-pressed={railOpen}
+              aria-label="periscope: every pane (⌘B)" onClick={() => togglePanel("rail")}
+              title={`${railOpen ? "Hide" : "Show"} every pane (⌘B)${nextStale ? ". Next is paused: move the pointer or focus out of the column to update it" : ""}`}>
         {wide && <span class="brand">periscope</span>}
         <i class="brand-cursor"></i>
       </button>
       <div class="blip-col-groups">
         {nextTiles.length > 0 && (
-          <Group label={nextStale ? "next · paused" : "next"}
-                 title={nextStale ? "Updates paused: move the pointer or focus out of the column to apply" : undefined}>
+          <Group label="next">
             {nextTiles.map((t) => <Tile key={t.key} tile={t} wide={wide} fly={fly} />)}
           </Group>
         )}

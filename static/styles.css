@@ -4436,6 +4436,8 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-home { width: 32px; height: 30px; flex: none; border: 0; border-radius: var(--r-md); background: none; display: grid; place-items: center; cursor: pointer; }
 .blip-col-home:hover, .blip-col-home[aria-pressed="true"] { background: var(--bg-1-hi); }
 .blip-col-home .brand-cursor { margin: 0; vertical-align: 0; }
+/* Next is paused: the cursor stops and turns into a pause mark. */
+.blip-col-home.is-paused .brand-cursor { animation: none; background: none; border-inline: 2px solid var(--accent); }
 /* A thin scrollbar, so a list taller than the window shows there is more below. */
 .blip-col-groups {
   flex: 1; min-height: 0; width: 100%; overflow-y: auto; margin-top: 4px;
@@ -4482,10 +4484,13 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-pop .usage { flex: none; }
 /* The popover sits at the window's foot, so the topbar's menus open upward,
    from the popover's left edge (a pill can sit anywhere in it), and stay on
-   screen: the popover is well under 40vh tall. */
+   screen: 100% is the popover's height, so the menu stops at the window's top. */
 .blip-col-pop .pill-dd { position: static; }
-.blip-col-pop .tb-dd-menu { top: auto; bottom: calc(100% + 4px); left: 0; right: auto; max-height: 60vh; overflow-y: auto; }
-.blip-col-pop .tb-dd-menu.update-menu { max-width: calc(100vw - var(--blip-col-w) - 12px); }
+.blip-col-pop .tb-dd-menu { top: auto; bottom: calc(100% + 4px); left: 0; right: auto; max-height: calc(100vh - 100% - 24px); overflow-y: auto; }
+/* The base widths, capped by the room right of the column. */
+.blip-col-pop .tb-dd-menu { --room: calc(100vw - var(--blip-col-w) - 12px); }
+.blip-col-pop .tb-dd-menu.update-menu { min-width: min(360px, var(--room)); max-width: min(640px, var(--room)); }
+.blip-col-pop .tb-dd-menu.res-menu { min-width: min(260px, var(--room)); max-width: min(420px, var(--room)); }
 /* One row of actions at the bottom, nearest the ⋯ button that opened them. */
 .blip-col-actions { display: flex; flex-wrap: wrap; gap: 2px; padding-top: 6px; margin-left: -8px; }
 .blip-col-actions .tb-dd-item { padding: 4px 8px; text-decoration: none; }
