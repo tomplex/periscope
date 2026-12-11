@@ -4469,7 +4469,9 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
   box-shadow: 0 8px 24px oklch(0 0 0 / 0.35);
 }
 .blip-fly-name { color: var(--fg-0); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.blip-fly-state { color: var(--fg-2); font-size: 12px; }
+.blip-fly-state { color: var(--fg-2); font-size: 12px; margin-bottom: 4px; }
+.blip-fly .blip-col-dir { white-space: normal; overflow-wrap: anywhere; }
+.blip-fly .blip-col-git { flex-wrap: wrap; white-space: normal; }
 .blip-fly-said { color: var(--fg-1); font-size: 12px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Wide: a tile per pane with its name, state and narrator line, the track
@@ -4484,14 +4486,24 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
   grid-template-columns: 13px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px;
   justify-items: stretch; align-items: center;
 }
+.blip-col.is-wide .blip-col-tile > :is(.blip-col-dir, .blip-col-git) { grid-column: 2 / 4; }
 .blip-col.is-wide .blip-col-tile > .blip { justify-self: center; }
 .blip-col.is-wide .blip-col-tile.is-selected { background: var(--bg-1); }
 .blip-col-tile-name { color: var(--fg-0); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.blip-col-tile-state { color: var(--fg-2); font-size: 11px; white-space: nowrap; }
-.blip-col-tile-said {
-  grid-column: 2 / 4; color: var(--fg-2); font-size: 12px; line-height: 1.35;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+/* While the pane is in Next: Warp's unread dot, in the accent. */
+.blip-col-wants { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+/* Clipped at the start, so a long worktree path keeps its folder; <bdi>
+   stops the rtl box from moving the "~/" to the end. */
+.blip-col-dir { color: var(--fg-2); font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.blip-fly .blip-col-dir { direction: ltr; }
+.blip-col-git {
+  display: flex; align-items: baseline; gap: 6px; min-width: 0;
+  color: var(--fg-2); font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden;
 }
+.blip-col-branch { color: var(--fg-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.blip-col-git > :not(.blip-col-branch) { flex: none; }
+.blip-col-git .is-add { color: var(--s-success); }
+.blip-col-git .is-del { color: var(--s-danger); }
 .blip-col.is-wide .blip-col-foot { flex-direction: row; flex-wrap: wrap; padding: 8px; }
 .blip-col.is-wide .tama {
   box-sizing: border-box; flex: 0 0 100%; width: 100%; height: auto; aspect-ratio: 142 / 102;
