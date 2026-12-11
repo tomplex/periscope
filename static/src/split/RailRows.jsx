@@ -13,8 +13,9 @@
 // Rename is inline (double-click the label): the label becomes an uncontrolled
 // <input>; Enter/blur commit, Escape cancels. A `settled` guard reproduces the
 // vanilla Enter-then-blur double-submit protection.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { accountLabel, multiAccount } from "../accounts.js";
+import { useEscape } from "../hooks/useEscape.js";
 import { blipReason } from "../notify/copy.js";
 import { getTabColourName } from "../prefs.js";
 import { profileLabel } from "../profiles.js";
@@ -92,11 +93,14 @@ function RailLabel({ label, kind, renameable, onCommit }) {
     const next = (value || "").trim();
     if (next && next !== label) onCommit(next);
   }
-  function cancel() {
+  const cancel = useCallback(() => {
     if (settled.current) return;
     settled.current = true;
     setEditing(false);
-  }
+  }, []);
+  // On the Escape stack, so Escape cancels even while an overlay under the
+  // input (the lean layout's slid-out rail) also closes on Escape.
+  useEscape(cancel, editing);
 
   if (editing) {
     return (
@@ -116,7 +120,6 @@ function RailLabel({ label, kind, renameable, onCommit }) {
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Enter") { e.preventDefault(); commit(e.currentTarget.value); }
-            else if (e.key === "Escape") { e.preventDefault(); cancel(); }
           }}
           onBlur={(e) => commit(e.currentTarget.value)}
         />
@@ -381,17 +384,14 @@ export function TrackRow({
   // track for that repo tends to be named — the icon is the only distinction.
   const icon = kind === "goal" ? "⧉" : "🗀";
 
-  // Close the menu on any outside click / Escape while it's open.
+  // Close the menu on any outside click or Escape while it's open.
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useEscape(closeMenu, menuOpen);
   useEffect(() => {
     if (!menuOpen) return;
     const onDoc = (e) => { if (!e.target.closest(".track-menu")) setMenuOpen(false); };
-    const onKey = (e) => { if (e.key === "Escape") setMenuOpen(false); };
     document.addEventListener("click", onDoc, true);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("click", onDoc, true);
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("click", onDoc, true);
   }, [menuOpen]);
 
   return (
