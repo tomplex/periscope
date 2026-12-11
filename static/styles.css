@@ -310,7 +310,8 @@ button, input, textarea, select { font-family: inherit; }
    ResourcePill. */
 .pill-dd { position: relative; display: inline-flex; align-self: center; }
 /* Compound selector: .tb-dd-menu is declared later and would win on min-width/left. */
-.tb-dd-menu.update-menu { left: auto; right: 0; width: max-content; min-width: 360px; max-width: min(640px, 90vw); gap: 0; padding: 6px; }
+/* --room: the width a menu may take, set where less than the window is free (the lean popover). */
+.tb-dd-menu.update-menu { left: auto; right: 0; width: max-content; min-width: min(360px, var(--room, 360px)); max-width: min(640px, var(--room, 90vw)); gap: 0; padding: 6px; }
 .update-menu-head { padding: 2px 6px 6px; font-size: 11px; color: var(--fg-3); }
 /* Caution, not failure: the update is still worth attempting (the count may be stale). */
 .update-menu-warn { margin: 0 0 6px; padding: 4px 6px; border-radius: var(--r-sm); font-size: 11px; line-height: 1.4;
@@ -330,7 +331,7 @@ button, input, textarea, select { font-family: inherit; }
   border: 1px solid var(--line);
 }
 .res-pill:hover { color: var(--fg-1); }
-.tb-dd-menu.res-menu { left: auto; right: 0; width: max-content; min-width: 260px; max-width: min(420px, 90vw); gap: 0; padding: 6px; font-size: 11px; }
+.tb-dd-menu.res-menu { left: auto; right: 0; width: max-content; min-width: min(260px, var(--room, 260px)); max-width: min(420px, var(--room, 90vw)); gap: 0; padding: 6px; font-size: 11px; }
 .res-pane-lines { max-height: 50vh; overflow-y: auto; }
 .res-line { display: grid; grid-template-columns: 1fr 5ch 5ch; gap: 8px; padding: 2px 6px; border-radius: var(--r-sm); }
 button.res-line { font: inherit; color: inherit; background: none; border: 0; text-align: left; width: 100%; }
@@ -4477,7 +4478,8 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
   background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md);
   box-shadow: 0 8px 24px oklch(0 0 0 / 0.35);
 }
-.blip-col-pop { bottom: 8px; width: max-content; max-width: min(620px, calc(100vw - var(--blip-col-w) - 12px)); padding: 8px 10px; }
+/* --room: the width right of the column; the topbar's menus inside take it too. */
+.blip-col-pop { --room: calc(100vw - var(--blip-col-w) - 12px); bottom: 8px; width: max-content; max-width: min(620px, var(--room)); padding: 8px 10px; }
 .blip-col-pop[hidden] { display: none; }
 .blip-col-pop .topbar { background: none; padding: 0 0 8px; gap: 8px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); }
 /* The header's .usage takes the bar's slack; a popover sized to its content has none. */
@@ -4487,10 +4489,6 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
    screen: 100% is the popover's height, so the menu stops at the window's top. */
 .blip-col-pop .pill-dd { position: static; }
 .blip-col-pop .tb-dd-menu { top: auto; bottom: calc(100% + 4px); left: 0; right: auto; max-height: calc(100vh - 100% - 24px); overflow-y: auto; }
-/* The base widths, capped by the room right of the column. */
-.blip-col-pop .tb-dd-menu { --room: calc(100vw - var(--blip-col-w) - 12px); }
-.blip-col-pop .tb-dd-menu.update-menu { min-width: min(360px, var(--room)); max-width: min(640px, var(--room)); }
-.blip-col-pop .tb-dd-menu.res-menu { min-width: min(260px, var(--room)); max-width: min(420px, var(--room)); }
 /* One row of actions at the bottom, nearest the ⋯ button that opened them. */
 .blip-col-actions { display: flex; flex-wrap: wrap; gap: 2px; padding-top: 6px; margin-left: -8px; }
 .blip-col-actions .tb-dd-item { padding: 4px 8px; text-decoration: none; }
