@@ -4394,9 +4394,9 @@ a.rq-pr-link:hover, .rq-linear:hover { text-decoration: underline; }
    detail beside it. The rail slides out over the terminal (panels.js keeps it
    closed at load), and the pane header and the tab bar share one row. */
 body[data-layout="lean"] { --blip-col-w: 52px; }
+body[data-layout="lean"]:has(.blip-col.is-wide) { --blip-col-w: 264px; }
 /* No header to push down here: the lost-server banner lies over the pane's bar row. */
 body[data-layout="lean"] #connection-banner { position: fixed; top: 0; left: var(--blip-col-w); right: 0; z-index: 40; }
-body[data-layout="lean"]:has(.blip-col.is-wide) { --blip-col-w: 264px; }
 body[data-layout="lean"] #split-view { top: 0; left: var(--blip-col-w); --rail-w-eff: 0px; }
 body[data-layout="lean"] .col-resize-rail { display: none; }
 /* It takes focus when it slides out; being open is its visible state. */
@@ -4418,7 +4418,8 @@ body[data-layout="lean"] #detail-pane-header {
   overflow: hidden; border-bottom: 1px solid var(--line-soft); min-height: 0;
 }
 body[data-layout="lean"] #detail-pane-header > * { flex-shrink: 0; }
-/* The branch and the memory readout give way first (a 4ch basis that grows back to their width); the line wraps only when the pickers themselves do not fit. */
+/* The branch and the memory readout give way first (a 4ch basis that grows back
+   to their width); the line wraps only when the pickers themselves do not fit. */
 body[data-layout="lean"] #detail-pane-header :is(.header-branch, .header-res) { flex: 1 1 4ch; min-width: 4ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
 /* The gap separates the items: a dot would start the line whenever the header wraps. */
 body[data-layout="lean"] #detail-pane-header > .hsep { display: none; }
@@ -4459,7 +4460,7 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
   display: grid; place-items: center; cursor: pointer;
 }
 .blip-col-tile:hover { background: var(--bg-1-hi); }
-.blip-col-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.blip-col-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .blip-col-tile.is-selected { box-shadow: 0 0 0 1px var(--accent); }
 .blip-col-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .blip-col-btn {
@@ -4469,12 +4470,12 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-btn:hover, .blip-col-btn[aria-pressed="true"], .blip-col-btn[aria-expanded="true"] { background: var(--bg-1-hi); color: var(--fg-0); }
 .blip-col-btn:focus-visible, .blip-col-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .blip-col .tama { width: 40px; height: 28px; margin: 0; border-width: 2px; border-radius: 8px; }
-.blip-col-pop {
-  position: fixed; left: calc(var(--blip-col-w) + 6px); bottom: 8px; z-index: 30; width: max-content;
-  max-width: min(620px, calc(100vw - var(--blip-col-w) - 12px));
-  padding: 8px 10px; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md);
+.blip-col-pop, .blip-fly {
+  position: fixed; left: calc(var(--blip-col-w) + 6px); z-index: 30;
+  background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md);
   box-shadow: 0 8px 24px oklch(0 0 0 / 0.35);
 }
+.blip-col-pop { bottom: 8px; width: max-content; max-width: min(620px, calc(100vw - var(--blip-col-w) - 12px)); padding: 8px 10px; }
 .blip-col-pop[hidden] { display: none; }
 .blip-col-pop .topbar { background: none; padding: 0 0 8px; gap: 8px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); }
 /* The header's .usage takes the bar's slack; a popover sized to its content has none. */
@@ -4482,19 +4483,15 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 /* One row of actions at the bottom, nearest the ⋯ button that opened them. */
 .blip-col-actions { display: flex; flex-wrap: wrap; gap: 2px; padding-top: 6px; margin-left: -8px; }
 .blip-col-actions .tb-dd-item { padding: 4px 8px; text-decoration: none; }
-.blip-fly {
-  position: fixed; left: calc(var(--blip-col-w) + 6px); z-index: 30; pointer-events: none; max-width: 340px;
-  padding: 6px 10px; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md);
-  box-shadow: 0 8px 24px oklch(0 0 0 / 0.35);
-}
+.blip-fly { pointer-events: none; max-width: 340px; padding: 6px 10px; }
 .blip-fly-name { color: var(--fg-0); font-weight: 600; overflow-wrap: anywhere; }
 .blip-fly-state { color: var(--fg-2); font-size: 12px; margin-bottom: 4px; }
-.blip-fly .blip-col-dir { white-space: normal; overflow-wrap: anywhere; }
+.blip-fly .blip-col-dir { direction: ltr; white-space: normal; overflow-wrap: anywhere; }
 .blip-fly .blip-col-git { flex-wrap: wrap; white-space: normal; }
 .blip-fly-said { color: var(--fg-1); font-size: 12px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
-/* Wide: a tile per pane with its name, state and narrator line, the track
-   names across, and Clawd as wide as the column. */
+/* Wide: a tile per pane with its name, working directory and git line, the
+   track names across, and Clawd as wide as the column. */
 .blip-col.is-wide { align-items: stretch; }
 .blip-col.is-wide .blip-col-home { width: auto; margin: 0 8px; padding: 0 8px; display: flex; align-items: center; gap: 4px; }
 .blip-col.is-wide .blip-col-group { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 10px 8px; }
@@ -4507,6 +4504,8 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 }
 .blip-col.is-wide .blip-col-tile > :is(.blip-col-dir, .blip-col-git) { grid-column: 2 / 4; }
 .blip-col.is-wide .blip-col-tile > .blip { justify-self: center; }
+/* Wide tiles sit 2px apart: the focus ring stays inside its own tile. */
+.blip-col.is-wide .blip-col-tile:focus-visible { outline-offset: 0; }
 .blip-col.is-wide .blip-col-tile.is-selected {
   background: var(--bg-1-hi);
   box-shadow: 0 1px 8px oklch(0 0 0 / .3), inset 0 0 0 1px color-mix(in oklch, var(--accent) 45%, transparent);
@@ -4517,7 +4516,6 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 /* Clipped at the start, so a long worktree path keeps its folder; <bdi>
    stops the rtl box from moving the "~/" to the end. */
 .blip-col-dir { color: var(--fg-2); font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
-.blip-fly .blip-col-dir { direction: ltr; }
 .blip-col-git {
   display: flex; align-items: baseline; gap: 6px; min-width: 0;
   color: var(--fg-2); font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden;
