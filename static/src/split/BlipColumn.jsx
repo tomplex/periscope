@@ -178,12 +178,12 @@ export function BlipColumn() {
                 + new <span class="ps-kbd">⌘K</span>
               </button>
               <button type="button" class="tb-dd-item" onClick={selectReviewsQueue}>
-                ◉ reviews{unresolved ? <span class="rail-review-badge">{unresolved}</span> : null}
+                reviews{unresolved ? <span class="rail-review-badge">{unresolved}</span> : null}
               </button>
-              <a class="tb-dd-item" href="/history">🔍 history <span class="ps-kbd">⌘/</span></a>
-              <button type="button" id="cleanup-btn" class="tb-dd-item">🧹 cleanup</button>
-              <button type="button" id="settings-btn" class="tb-dd-item">🛠 settings</button>
-              <button type="button" id="open-commands" class="tb-dd-item">⚙ commands</button>
+              <a class="tb-dd-item" href="/history">history <span class="ps-kbd">⌘/</span></a>
+              <button type="button" id="cleanup-btn" class="tb-dd-item">cleanup</button>
+              <button type="button" id="settings-btn" class="tb-dd-item">settings</button>
+              <button type="button" id="open-commands" class="tb-dd-item">commands</button>
             </div>
           </div>
         </div>

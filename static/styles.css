@@ -4454,15 +4454,16 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col .tama { width: 40px; height: 28px; margin: 0; border-width: 2px; border-radius: 8px; }
 .blip-col-pop {
   position: fixed; left: calc(var(--blip-col-w) + 6px); bottom: 8px; z-index: 30; width: max-content; max-width: min(620px, 80vw);
-  padding: 10px; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md);
+  padding: 8px 10px; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md);
   box-shadow: 0 8px 24px oklch(0 0 0 / 0.35);
 }
 .blip-col-pop[hidden] { display: none; }
-.blip-col-pop .topbar { background: none; padding: 0 0 10px; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); }
+.blip-col-pop .topbar { background: none; padding: 0 0 8px; gap: 8px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); }
 /* The header's .usage takes the bar's slack; a popover sized to its content has none. */
 .blip-col-pop .usage { flex: none; }
-.blip-col-actions { display: flex; flex-direction: column; padding-top: 6px; }
-.blip-col-actions .tb-dd-item { text-decoration: none; }
+/* One row of actions at the bottom, nearest the ⋯ button that opened them. */
+.blip-col-actions { display: flex; flex-wrap: wrap; gap: 2px; padding-top: 6px; margin-left: -8px; }
+.blip-col-actions .tb-dd-item { padding: 4px 8px; text-decoration: none; }
 .blip-fly {
   position: fixed; left: calc(var(--blip-col-w) + 6px); z-index: 30; pointer-events: none; max-width: 340px;
   padding: 6px 10px; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md);
