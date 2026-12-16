@@ -5,8 +5,8 @@
 // .brand, .meta, .filters, .filter-btn, .is-action, .filters-sep,
 // count-* spans, .tb-dd*) are preserved verbatim.
 //
-// Scope note (Task 4 = chrome): this owns the filter, view switch, usage
-// pill, counts, history link, and the global ⌘/ + Tab keybindings. The +new
+// Scope note (Task 4 = chrome): this owns the filter, view switch,
+// counts, history link, and the global ⌘/ + Tab keybindings. The +new
 // items, ⋯ overflow actions, send-bulk, collapse-all, and alerts toggle are
 // rendered structurally so the layout is complete, but their click handlers
 // land with their owning surfaces (Grid → Task 5; secondary modals + alerts →

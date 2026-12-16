@@ -16,7 +16,7 @@ export function accountLabel(id, registry = accounts.value) {
 }
 
 // Whether there is more than one account to tell apart. Every account-naming
-// surface (pickers, move chip, rail account chip, pill letters) hides without
+// surface (pickers, move chip, rail account chip) hides without
 // it: with a single subscription there is no choice to make and nothing to name.
 export function multiAccount(registry = accounts.value) {
   return registry.length > 1;

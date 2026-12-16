@@ -280,10 +280,8 @@ def annotate_cost_pressure(views: list[dict]) -> None:
     nothing to say. Never "": in JS "" and undefined are both falsy, so the
     natural `w.ctx_class || pctBand(w.context_pct)` idiom would collapse "server
     said plain" into "server said nothing" and silently fall a cost-classified
-    pane back onto the auto-compact percent bands.
-
-    Unlike the burn flag it replaces, this touches no plan-usage state — no
-    OAuth call, no account gate.
+    pane back onto the auto-compact percent bands. It reads transcripts only,
+    no plan usage.
     """
     ids = [v["pane_id"] for v in views if v.get("agent") == "claude" and v.get("pane_id")]
     if not ids:

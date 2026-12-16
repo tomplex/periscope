@@ -6,7 +6,7 @@
 // A category is a fixed set of buttons, labels included, so copy.js gives
 // each banner the variant whose buttons all apply: no Clean up without a
 // worktree, no Open PR without a URL, no Allow / Deny without a request the
-// server could name, and Spawn on {B} gets one category per B.
+// server could name.
 // Allow / Deny / Reply / Ask agent to fix make an agent act: they POST to
 // routes/pane_actions.py, which re-checks the pane when pressed
 // (docs/superpowers/specs/2026-10-26-native-notifications-2b-design.md).

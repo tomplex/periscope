@@ -179,7 +179,7 @@ def test_state_merges_narrator_status_lines(client, mocker, clean_state, fresh_a
     _patch(mocker, "_attach_git_then_resolve_pids")
     _patch(mocker, "all_projects", return_value={})
     # Hermeticity: left unmocked, the first call walks the real
-    # ~/.claude/projects and spawns a real OAuth HTTP thread (same patches
+    # ~/.claude/projects and starts a real Headroom read thread (same patches
     # as test_state_empty / test_state_with_window).
     _patch(mocker, "cached_plan_usage", return_value=None)
     _patch(

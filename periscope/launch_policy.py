@@ -98,7 +98,7 @@ def sublimit(meters: Mapping[str, Meter], model: str) -> Meter | None:
     Matched by prefix, not exact key: sub-limit keys are slugified display
     names (Headroom's), so "Fable" is `week_fable` today and
     "Fable 5.1" would be `week_fable_5_1` tomorrow — an exact lookup would
-    silently stop walling that day while the pill kept showing 100%.
+    silently stop walling that day while Headroom kept showing 100%.
     """
     fam = model_family(model)
     if fam is None:

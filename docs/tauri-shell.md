@@ -119,7 +119,7 @@ The banners come from `static/src/notify/` and go through `src-tauri/src/notific
 **The shell accepts anything.** Every request field has a default and tolerates `null`, so an old webview's `{title, body, target}` still parses.
 
 **Clicks and presses go out on three events** (categories come in on a fourth, `periscope:notify-categories`, webview → Rust):
-- A banner sent with a `kind` stores `{target, kind, data, quiet_when_focused}` in `userInfo`, and its click goes out on `periscope:notification-opened`. `feed.js` routes it by `data.open`: a pane, a URL, or the usage pill.
+- A banner sent with a `kind` stores `{target, kind, data, quiet_when_focused}` in `userInfo`, and its click goes out on `periscope:notification-opened`. `feed.js` routes it by `data.open`: a pane or a URL.
 - A banner without a kind goes out on the legacy `periscope:notification-clicked` with the plain target, which `alertFeed.js` reveals.
 - A press on a banner's button (2b) goes out on `periscope:notification-action` as `{target, kind, action, text, data}`; `notify/actions.js`'s `runAction` dispatches it.
 

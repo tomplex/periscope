@@ -77,12 +77,6 @@ describe("runAction", () => {
     expect(o.revealPane).toHaveBeenCalledWith("s:1");
   });
 
-  it("Spawn on with no destination calls no opener", () => {
-    const o = openers();
-    runAction({ target: "", action: "spawn_on", data: {} }, o);
-    expect(Object.values(o).some((f) => f.mock.calls.length)).toBe(false);
-  });
-
   it("Mark seen finds the pane by pid, and does nothing once it's gone", () => {
     const o = openers();
     windows.value = [{ pid: "p1", target: "s:4" }];

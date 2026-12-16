@@ -118,9 +118,9 @@ Periscope itself never touches git or GitHub here; the agents do.
 In the browser, attention shows up in the rail and on the mascot. The
 [macOS app](#macos-app) adds native banners with buttons: Allow a permission
 prompt, reply to a question, ask the agent to fix red CI, clean up the
-worktree after a merge, spawn on another account when one is headed for its
-limit. Buttons that act on an agent re-check its pane first, and the dock
-badge counts what's waiting. **⋯ → settings** toggles each kind.
+worktree after a merge. Buttons that act on an agent re-check its pane
+first, and the dock badge counts what's waiting. **⋯ → settings** toggles
+each kind.
 
 ### Accounts and usage
 
