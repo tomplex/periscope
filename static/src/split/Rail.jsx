@@ -46,9 +46,9 @@ import { SectionHeader } from "./SectionHeader.jsx";
 import { SonarStrip } from "./SonarStrip.jsx";
 import { PaneMenu } from "./PaneMenu.jsx";
 
-// Bridge to the launcher modal. A track header's + opens it via
+// Bridge to the launcher modal. A track's + (rail header, blip column) opens it via
 // window.__periscopeOpenLauncher; no-op if nothing is wired yet.
-function openLauncher(key) {
+export function openLauncher(key) {
   const fn = window.__periscopeOpenLauncher;
   if (typeof fn === "function") fn(key);
 }

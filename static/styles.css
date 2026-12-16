@@ -4531,6 +4531,15 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-tile-wrap:is(:hover, :focus-within) .blip-col-close { opacity: 1; }
 .blip-col-close:hover { color: var(--fg-0); }
 .blip-col-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+/* A track's + under its last tile: a new tab in that track. A tile's size;
+   wide, it sits under the tiles' blips (8px padding + half the 13px column). */
+.blip-col-add {
+  width: 19px; height: 19px; padding: 0; border: 0; border-radius: var(--r-sm); background: none;
+  color: var(--fg-2); font-size: 14px; line-height: 1; display: grid; place-items: center; cursor: pointer;
+}
+.blip-col-add:hover { background: var(--bg-1-hi); color: var(--fg-0); }
+.blip-col-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.blip-col.is-wide .blip-col-add { margin-left: 5px; }
 .blip-col-tile-name { color: var(--fg-0); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Clipped at the start, so a long worktree path keeps its folder; <bdi>
    stops the rtl box from moving the "~/" to the end. */
