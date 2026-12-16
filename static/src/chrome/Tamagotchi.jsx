@@ -886,8 +886,7 @@ export function Tamagotchi() {
   // The coding mood, as a string key: /api/state replaces `usage` every poll,
   // and a poll that leaves the mood unchanged mustn't rebuild the scene.
   const moodKey = useComputed(() => {
-    const plan = usage.value?.plan;
-    const r = codingMood(plan);
+    const r = codingMood(usage.value);
     const name = r.account && multiAccount() ? accountLabel(r.account) : null;
     return JSON.stringify([r.mood, moodReason(r, name)]);
   });

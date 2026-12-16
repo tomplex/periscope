@@ -72,7 +72,7 @@ function applyState(data) {
     tracks.value = data.tracks || [];
     syncTabsFromWindows(windows.value);
     // Headroom's readings per Claude account; the mascot's mood reads them.
-    usage.value = { plan: data.usage_plan };
+    usage.value = data.usage_plan || null;
     updateInfo.value = data.update || null;
     resources.value = data.resources || null;
     buildStats.value = data.build_stats || null;
