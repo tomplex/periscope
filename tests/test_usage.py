@@ -10,9 +10,6 @@ from periscope import store, usage
 
 
 def _headroom_answers(monkeypatch, body):
-    monkeypatch.setattr(
-        usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0, "missing": []}
-    )
     monkeypatch.setattr(usage, "_open", lambda url, **kw: io.BytesIO(_json.dumps(body).encode()))
     usage._refresh_headroom()
 
@@ -98,13 +95,23 @@ def test_cached_plan_usage_keeps_the_reading_through_one_missed_read_and_drops_i
 def test_cached_plan_usage_starts_one_read_when_due_and_none_inside_the_interval(monkeypatch, clean_state):
     spawned = []
     monkeypatch.setattr(usage, "_bg", lambda name, fn, *a: spawned.append(name))
-    monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0})
     usage.cached_plan_usage()
     usage.cached_plan_usage()  # the first is still in flight
     assert spawned == ["headroom-usage"]
-    usage._headroom.update(next_at=usage.time.time() + 60, in_flight=False)
+    usage._headroom.update(next_at=usage.time.time() + 60)
     usage.cached_plan_usage()
     assert spawned == ["headroom-usage"]
+
+
+def test_a_read_that_never_finishes_does_not_block_the_next_one(monkeypatch, clean_state):
+    # A listener that trickles bytes beats the 2 s socket timeout forever.
+    spawned = []
+    monkeypatch.setattr(usage, "_bg", lambda name, fn, *a: spawned.append(name))
+    now = usage.time.time()
+    usage.cached_plan_usage()
+    monkeypatch.setattr(usage.time, "time", lambda: now + usage.HEADROOM_READ_LIMIT_S + 1)
+    usage.cached_plan_usage()
+    assert spawned == ["headroom-usage", "headroom-usage"]
 
 
 # --- choose_launch: the impure shell over launch_policy.choose ----------------

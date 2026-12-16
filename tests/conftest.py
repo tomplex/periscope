@@ -34,7 +34,7 @@ def _no_plan_usage_refresh(monkeypatch):
         from periscope import usage
     except ImportError:
         return
-    monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0})
+    monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "fails": 0, "missing": []})
     monkeypatch.setattr(usage, "_bg", lambda *a, **kw: None, raising=False)
     monkeypatch.setattr(usage, "_cost_cache", (0.0, {}), raising=False)
     monkeypatch.setattr(usage, "_cost_in_flight", False, raising=False)
