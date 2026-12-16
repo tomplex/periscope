@@ -16,6 +16,7 @@ import time
 import urllib.request
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from periscope import config, launch_policy, store
 from periscope.cost_pressure import (
@@ -45,16 +46,45 @@ _headroom_lock = threading.Lock()
 # system proxy. urllib, not httpx: httpx logs every request at INFO.
 _open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
 
+_NUMBER = (int, float)
+_TIME = (int, float, type(None))  # epoch seconds, or None: no reset, no crossing
+
+
+def _is_reading(entry: object) -> bool:
+    """Whether one account's entry has the types routing and `wall_spans` read."""
+    if not isinstance(entry, dict) or not isinstance(meters := entry.get("meters", {}), dict):
+        return False
+    if entry.get("available") and type(entry.get("fetched_at")) not in _NUMBER:
+        return False
+    return all(
+        isinstance(m, dict)
+        and type(m.get("percent")) in _NUMBER
+        and type(m.get("resets_at", "")) in _TIME
+        and type(m.get("limit_at", "")) in _TIME
+        for m in meters.values()
+    )
+
+
+def _checked(answer: Any) -> dict:
+    """`answer`, or ValueError when it is not the shape Headroom sends, so that
+    it counts as a failed read. Headroom's types guarantee the shape; another
+    program on its port does not, and a bad reset would reach state.json."""
+    if not isinstance(answer, dict) or not isinstance(answer.get("claude"), dict):
+        raise ValueError("no `claude` object")
+    if bad := [aid for aid, entry in answer["claude"].items() if not _is_reading(entry)]:
+        raise ValueError(f"malformed reading for {', '.join(bad)}")
+    return answer
+
 
 def _refresh_headroom() -> None:
     data, fails = None, _headroom["fails"] + 1
     try:
         with _open(f"{HEADROOM_URL}/usage", timeout=2) as resp:
-            data, fails = json.load(resp), 0
+            data, fails = _checked(json.load(resp)), 0
     except Exception as e:
         # Once per outage, not once per 15s.
         if fails == 1:
-            log.warning("plan usage: Headroom did not answer at %s (%r)", HEADROOM_URL, e)
+            log.warning("plan usage: no usable answer from Headroom at %s (%r)", HEADROOM_URL, e)
     with _headroom_lock:
         if fails == 1:
             data = _headroom["data"]

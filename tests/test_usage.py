@@ -14,17 +14,45 @@ def _headroom_answers(monkeypatch, body):
     usage._refresh_headroom()
 
 
+def _reading(**meter):
+    return {
+        "available": True,
+        "fetched_at": 5,
+        "meters": {"week_all": {"percent": 49, "resets_at": 9, "limit_at": None, **meter}},
+    }
+
+
+NO_READING = {"default": {"available": False}, "b": {"available": False}}
+
+
 def test_cached_plan_usage_is_headrooms_reading_for_each_registered_account(monkeypatch, clean_state):
-    reading = {"available": True, "fetched_at": 5, "meters": {"week_all": {"percent": 49}}}
+    reading = _reading()
     # "zzz" is an account Headroom lists and periscope does not; "b" the reverse.
     _headroom_answers(monkeypatch, {"claude": {"default": reading, "zzz": reading}})
     assert usage.cached_plan_usage() == {"default": reading, "b": {"available": False}}
 
 
+def test_an_answer_not_shaped_like_headrooms_is_a_failed_read(monkeypatch, clean_state, caplog):
+    # Another program on Headroom's port. A list once made cached_plan_usage
+    # raise on every poll; a string reset reached state.json's wall_spans.
+    for body in (
+        [1],
+        "x",
+        {"claude": [1]},
+        {"claude": {"default": _reading(resets_at="")}},
+        {"claude": {"default": _reading(percent=None)}},
+        {"claude": {"default": {**_reading(), "fetched_at": None}}},
+        {"claude": {"default": {"available": True, "fetched_at": 5, "meters": {"week_all": {"percent": 1}}}}},
+    ):
+        _headroom_answers(monkeypatch, body)
+        assert usage.cached_plan_usage() == NO_READING, body
+    assert "no usable answer from Headroom" in caplog.text
+
+
 def test_cached_plan_usage_keeps_the_reading_through_one_missed_read_and_drops_it_at_the_second(
     monkeypatch, clean_state, caplog
 ):
-    reading = {"available": True, "meters": {}}
+    reading = _reading()
     _headroom_answers(monkeypatch, {"claude": {"default": reading}})
 
     def refused(url, **kw):
@@ -36,8 +64,8 @@ def test_cached_plan_usage_keeps_the_reading_through_one_missed_read_and_drops_i
     usage._refresh_headroom()
     usage._refresh_headroom()
     # A stale reading must not keep steering launches; one warning per outage.
-    assert usage.cached_plan_usage() == {"default": {"available": False}, "b": {"available": False}}
-    assert len([r for r in caplog.records if "Headroom did not answer" in r.getMessage()]) == 1
+    assert usage.cached_plan_usage() == NO_READING
+    assert len([r for r in caplog.records if "no usable answer from Headroom" in r.getMessage()]) == 1
 
 
 def test_cached_plan_usage_starts_one_read_when_due_and_none_inside_the_interval(monkeypatch, clean_state):
