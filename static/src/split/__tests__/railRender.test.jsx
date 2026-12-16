@@ -27,6 +27,7 @@ afterEach(() => {
   dismissedNeedsPids.value = new Set();
   accounts.value = [];
   moveTargets.value = {};
+  prefsSignal.value = { ...prefsSignal.value, ui: {} };
 });
 
 const TWO_ACCOUNTS = [{ id: "default", label: "A" }, { id: "b", label: "B" }];
@@ -284,6 +285,19 @@ describe("<Rail> awaiting-reply marker", () => {
     const html = render(<Rail />);
     expect(html).not.toContain("pane-blip-asks");
     expect(html).not.toContain("wait-");
+  });
+
+  it("collapses Next to its title row: the count stays, the cards go", () => {
+    projects.value = [];
+    tracks.value = [];
+    windows.value = [paneWin()];
+    alerts.value = [ask()];
+    expect(render(<Rail />)).toContain("next-card");
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
+    const html = render(<Rail />);
+    expect(html).toContain('<button type="button" class="next-title" aria-expanded="false"');
+    expect(html).toContain('<span class="next-count count-asks">1</span>');
+    expect(html).not.toContain("next-card");
   });
 
   it("stops asking on the row and in the strip once its soft question is opened, as Next does", () => {

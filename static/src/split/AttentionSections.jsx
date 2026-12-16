@@ -107,15 +107,21 @@ export function NextQueue({ blipOf, trackOf }) {
     });
   }
 
-  const shown = showAll ? entries : entries.slice(0, NEXT_SHOWN);
-  const folded = entries.slice(NEXT_SHOWN);
+  // Collapsed from its title, as Pinned and Activity are; the lean blip column's
+  // next group reads the same key. The title row stays: count, ⌘J, mark all seen.
+  const collapsed = prefs.getRailCollapsed()["sec:next"] === true;
+  const shown = collapsed ? [] : showAll ? entries : entries.slice(0, NEXT_SHOWN);
+  const folded = collapsed ? [] : entries.slice(NEXT_SHOWN);
   // The cards on screen, folded ones included; a pane that finished while the
   // queue was held hasn't been seen. One card's × already does this.
   const done = entries.filter((e) => e.kind === "done");
   return (
     <section class="next" aria-label="what wants you" ref={section}>
       <div class="next-title-row" tabIndex={-1}>
-        <span class="next-title">Next</span>
+        <button type="button" class="next-title" aria-expanded={!collapsed}
+                title={collapsed ? "show what wants you" : "hide the cards"} onClick={() => toggle("sec:next", collapsed)}>
+          <span class="next-chev" aria-hidden="true">{collapsed ? "▸" : "▾"}</span>Next
+        </button>
         {entries.length > 0 && <span class={`next-count count-${entries[0].kind}`}>{entries.length}</span>}
         {done.length > 1 && (
           <button

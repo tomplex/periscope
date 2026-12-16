@@ -3038,7 +3038,14 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 .next-title-row { display: flex; align-items: center; gap: 6px; padding: 12px 12px 7px; }
 /* Where focus lands when × dismisses the last card. */
 .next-title-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
-.next-title { font: 600 10px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-1); }
+.next-title {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0; background: none; border: 0; cursor: pointer;
+  font: 600 10px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-1);
+}
+.next-title:hover { color: var(--fg-0); }
+.next-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+/* The section headers' chevron (.rail-row .rail-chev). */
+.next-chev { width: 10px; opacity: .5; font-size: 9px; }
 .next-count {
   min-width: 16px; height: 16px; padding: 0 5px; border-radius: 9px;
   font: 700 10px/16px var(--sans); text-align: center; color: #0d1117;
@@ -4455,6 +4462,10 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
   font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-2);
 }
 .blip-col-label.is-track { color: var(--effort); }
+/* Next's label collapses its group, with the rail's Next. */
+button.blip-col-label { padding: 0; background: none; border: 0; border-radius: var(--r-sm); font-family: inherit; text-align: start; cursor: pointer; }
+button.blip-col-label:hover { color: var(--fg-0); }
+button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* 19px tiles 24px apart: WCAG 2.5.8's spacing exception. */
 .blip-col-blips { display: flex; flex-direction: column; gap: 5px; }
 .blip-col-tile {

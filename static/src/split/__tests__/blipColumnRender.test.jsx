@@ -95,6 +95,18 @@ describe("<BlipColumn> tiles", () => {
     expect(labels(html)[0]).toBe("weighting: idle, /dev/myproj, master, +3 -1, PR #42");
   });
 
+  it("collapses Next to its label with the rail's Next, and keeps the track tiles", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [{ id: "q1", kind: "need_human", target: "managed:0", ts: 1, session: "managed", name: "weighting", message: "?" }];
+    windows.value = [paneWin({ state: "needs-input", needs_since: 1 })];
+    expect(render(<BlipColumn />)).toContain('aria-expanded="true" title="hide next">next</button>');
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
+    const html = render(<BlipColumn />);
+    expect(html).toContain('aria-expanded="false" title="show next">next</button>');
+    expect(tileTags(html)).toHaveLength(1);  // the track's tile only
+  });
+
   it("shows the selected pane's directory, git line and PR chip in the wide column", () => {
     projects.value = [];
     tracks.value = [];
