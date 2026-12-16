@@ -154,6 +154,19 @@ def test_patch_prefs_ui_rejects_unknown_tab_tint(client, clean_state):
     assert "tab_tint" in r.json()["detail"]
 
 
+@pytest.mark.parametrize("layout", ["classic", "lean"])
+def test_patch_prefs_ui_layout_round_trips(client, clean_state, layout):
+    r = client.patch("/api/prefs/ui", json={"layout": layout})
+    assert r.status_code == 200
+    assert r.json()["ui"]["layout"] == layout
+
+
+def test_patch_prefs_ui_rejects_unknown_layout(client, clean_state):
+    r = client.patch("/api/prefs/ui", json={"layout": "grid"})
+    assert r.status_code == 400
+    assert "layout" in r.json()["detail"]
+
+
 def test_patch_prefs_ui_tab_colour_names_are_trimmed_and_empties_dropped(client, clean_state):
     r = client.patch("/api/prefs/ui", json={"tab_colour_names": {"iris": "  ci ", "rose": "  "}})
     assert r.status_code == 200

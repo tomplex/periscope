@@ -9,8 +9,15 @@
 import { computed, signal } from "@preact/signals";
 import { getPanelHidden, setPanelHidden } from "../prefs.js";
 
-// The lean layout (/?layout=lean): no header, a blip column for navigation.
-export const LEAN = new URLSearchParams(globalThis.location?.search).get("layout") === "lean";
+// The lean layout: no header, a blip column for navigation. Settings → Layout
+// saves the choice, and a ?layout= in the URL wins over it. Fixed for the
+// page's life: boot() applies the saved choice before the first render.
+const urlLayout = new URLSearchParams(globalThis.location?.search).get("layout");
+export let LEAN = urlLayout === "lean";
+
+export function applySavedLayout(saved) {
+  if (urlLayout === null) LEAN = saved === "lean";
+}
 
 // Lean closes both panels at each load and never saves them: the prefs belong
 // to the classic layout, which may be open in another tab. Only the rail opens
