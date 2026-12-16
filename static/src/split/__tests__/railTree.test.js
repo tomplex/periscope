@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, trackKind, trackLabel } from "../railTree.js";
+import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, sonarRows, trackKind, trackLabel } from "../railTree.js";
 
 // Window factory. `track_id` is the backend-resolved grouping authority
 // (always present — repo-default fallback guarantees a value). `branch` is
@@ -195,6 +195,18 @@ describe("mergeLiveAndPrefs — empty goal tracks (registry rows)", () => {
     // unknown id → "repo", so the rail hides the menu rather than offering
     // actions that refuse server-side
     expect(trackKind("/dev/unseen", [], [])).toBe("repo");
+  });
+});
+
+describe("sonarRows", () => {
+  it("keeps tracks with panes, in order, and drops pids with no window", () => {
+    const a = win({ pid: "a", track_id: "tk_a", track_name: "alpha" });
+    const b = win({ pid: "b", track_id: "tk_b", track_name: "beta" });
+    const rows = sonarRows(["tk_b", "tk_empty", "tk_a"], { tk_a: ["a", "gone"], tk_b: ["b"], tk_empty: [] }, [a, b]);
+    expect(rows).toEqual([
+      { id: "tk_b", label: "beta", panes: [b] },
+      { id: "tk_a", label: "alpha", panes: [a] },
+    ]);
   });
 });
 

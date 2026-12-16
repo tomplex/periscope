@@ -310,7 +310,8 @@ button, input, textarea, select { font-family: inherit; }
    ResourcePill. */
 .pill-dd { position: relative; display: inline-flex; align-self: center; }
 /* Compound selector: .tb-dd-menu is declared later and would win on min-width/left. */
-.tb-dd-menu.update-menu { left: auto; right: 0; width: max-content; min-width: 360px; max-width: min(640px, 90vw); gap: 0; padding: 6px; }
+/* --room: the width a menu may take, set where less than the window is free (the lean popover). */
+.tb-dd-menu.update-menu { left: auto; right: 0; width: max-content; min-width: min(360px, var(--room, 360px)); max-width: min(640px, var(--room, 90vw)); gap: 0; padding: 6px; }
 .update-menu-head { padding: 2px 6px 6px; font-size: 11px; color: var(--fg-3); }
 /* Caution, not failure: the update is still worth attempting (the count may be stale). */
 .update-menu-warn { margin: 0 0 6px; padding: 4px 6px; border-radius: var(--r-sm); font-size: 11px; line-height: 1.4;
@@ -330,7 +331,7 @@ button, input, textarea, select { font-family: inherit; }
   border: 1px solid var(--line);
 }
 .res-pill:hover { color: var(--fg-1); }
-.tb-dd-menu.res-menu { left: auto; right: 0; width: max-content; min-width: 260px; max-width: min(420px, 90vw); gap: 0; padding: 6px; font-size: 11px; }
+.tb-dd-menu.res-menu { left: auto; right: 0; width: max-content; min-width: min(260px, var(--room, 260px)); max-width: min(420px, var(--room, 90vw)); gap: 0; padding: 6px; font-size: 11px; }
 .res-pane-lines { max-height: 50vh; overflow-y: auto; }
 .res-line { display: grid; grid-template-columns: 1fr 5ch 5ch; gap: 8px; padding: 2px 6px; border-radius: var(--r-sm); }
 button.res-line { font: inherit; color: inherit; background: none; border: 0; text-align: left; width: 100%; }
@@ -4388,3 +4389,155 @@ a.rq-pr-link:hover, .rq-linear:hover { text-decoration: underline; }
    ~1.7:1 on bg-1, fg-2 clears 4.5:1. */
 .rq-search::placeholder { color: var(--fg-2); }
 .rq-search:focus { outline: none; border-color: var(--accent); }
+
+/* ─── Lean layout (/?layout=lean, split/BlipColumn.jsx) ─────────────────────
+   No header: the blip column on the left (narrow, or wide with names), the
+   detail beside it. The rail slides out over the terminal (panels.js keeps it
+   closed at load), and the pane header and the tab bar share one row. */
+body[data-layout="lean"] { --blip-col-w: 52px; }
+body[data-layout="lean"]:has(.blip-col.is-wide) { --blip-col-w: 264px; }
+/* No header to push down here: the lost-server banner lies over the pane's bar row. */
+body[data-layout="lean"] #connection-banner { position: fixed; top: 0; left: var(--blip-col-w); right: 0; z-index: 40; }
+body[data-layout="lean"] #split-view { top: 0; left: var(--blip-col-w); --rail-w-eff: 0px; }
+body[data-layout="lean"] .col-resize-rail { display: none; }
+/* It takes focus when it slides out; being open is its visible state. */
+body[data-layout="lean"] #rail:focus { outline: none; }
+/* The blip column is the sonar: the rail needs neither the strip nor its legend. */
+body[data-layout="lean"] #rail .sonar { display: none; }
+body[data-layout="lean"] #rail {
+  position: fixed; top: 0; bottom: 0; left: var(--blip-col-w); z-index: 20;
+  width: clamp(240px, var(--rail-w, 320px), 50vw);
+  border-right: 1px solid var(--line);
+  box-shadow: 12px 0 32px oklch(0 0 0 / 0.35);
+}
+body[data-layout="lean"] #detail-pane { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+body[data-layout="lean"] #detail-tab-bar { grid-area: 1 / 1; align-self: start; max-width: 55vw; background: var(--bg-0); }
+/* One line while it fits; a narrow window or a high zoom wraps it rather than
+   clipping the session pickers. */
+body[data-layout="lean"] #detail-pane-header {
+  grid-area: 1 / 2; flex-wrap: wrap; gap: 2px 14px; align-items: center; white-space: nowrap;
+  overflow: hidden; border-bottom: 1px solid var(--line-soft); min-height: 0;
+}
+body[data-layout="lean"] #detail-pane-header > * { flex-shrink: 0; }
+/* The branch and the memory readout give way first (a 4ch basis that grows back
+   to their width); the line wraps only when the pickers themselves do not fit. */
+body[data-layout="lean"] #detail-pane-header :is(.header-branch, .header-res) { flex: 1 1 4ch; min-width: 4ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; }
+/* The gap separates the items: a dot would start the line whenever the header wraps. */
+body[data-layout="lean"] #detail-pane-header > .hsep { display: none; }
+/* Alone on its line in a very narrow pane, the two pickers stack rather than clip. */
+body[data-layout="lean"] #detail-pane-header .header-session-picks { flex-shrink: 1; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
+body[data-layout="lean"] #detail-pane-header .header-status { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
+
+.blip-col {
+  position: fixed; top: 0; bottom: 0; left: 0; width: var(--blip-col-w); z-index: 2;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 8px 0; background: var(--bg-0); border-right: 1px solid var(--line-soft);
+}
+.blip-col-home { width: 32px; height: 30px; flex: none; border: 0; border-radius: var(--r-md); background: none; display: grid; place-items: center; cursor: pointer; }
+.blip-col-home:hover, .blip-col-home[aria-pressed="true"] { background: var(--bg-1-hi); }
+.blip-col-home .brand-cursor { margin: 0; vertical-align: 0; }
+/* Next is paused: the cursor stops and turns into a pause mark. */
+.blip-col-home.is-paused .brand-cursor { animation: none; background: none; border-inline: 2px solid var(--accent); }
+/* A thin scrollbar, so a list taller than the window shows there is more below. */
+.blip-col-groups {
+  flex: 1; min-height: 0; width: 100%; overflow-y: auto; margin-top: 4px;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+}
+.blip-col-group {
+  display: grid; grid-template-columns: 12px 19px; justify-content: center; column-gap: 5px;
+  padding: 8px 0; border-top: 1px solid var(--line-soft);
+}
+.blip-col-group:first-child { border-top: 0; }
+.blip-col-label {
+  writing-mode: vertical-rl; transform: rotate(180deg); justify-self: center; align-self: start;
+  max-height: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-2);
+}
+.blip-col-label.is-track { color: var(--effort); }
+/* 19px tiles 24px apart: WCAG 2.5.8's spacing exception. */
+.blip-col-blips { display: flex; flex-direction: column; gap: 5px; }
+.blip-col-tile {
+  width: 19px; height: 19px; padding: 0; border: 0; border-radius: var(--r-sm);
+  background: none; color: inherit; font: inherit; text-align: left;
+  display: grid; place-items: center; cursor: pointer;
+}
+.blip-col-tile:hover { background: var(--bg-1-hi); }
+.blip-col-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.blip-col-tile.is-selected { box-shadow: 0 0 0 1px var(--accent); }
+.blip-col-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.blip-col-btn {
+  width: 32px; height: 26px; border: 0; border-radius: var(--r-sm); background: none;
+  color: var(--fg-2); font-size: 14px; display: grid; place-items: center; cursor: pointer;
+}
+.blip-col-btn:hover, .blip-col-btn[aria-pressed="true"], .blip-col-btn[aria-expanded="true"] { background: var(--bg-1-hi); color: var(--fg-0); }
+.blip-col-btn:focus-visible, .blip-col-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.blip-col .tama { width: 40px; height: 28px; margin: 0; border-width: 2px; border-radius: 8px; }
+.blip-col-pop, .blip-fly {
+  position: fixed; left: calc(var(--blip-col-w) + 6px); z-index: 30;
+  background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-md);
+  box-shadow: 0 8px 24px oklch(0 0 0 / 0.35);
+}
+/* --room: the width right of the column; the topbar's menus inside take it too. */
+.blip-col-pop { --room: calc(100vw - var(--blip-col-w) - 12px); bottom: 8px; width: max-content; max-width: min(620px, var(--room)); padding: 8px 10px; }
+.blip-col-pop[hidden] { display: none; }
+.blip-col-pop .topbar { background: none; padding: 0 0 8px; gap: 8px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); }
+/* The header's .usage takes the bar's slack; a popover sized to its content has none. */
+.blip-col-pop .usage { flex: none; }
+/* The popover sits at the window's foot, so the topbar's menus open upward,
+   from the popover's left edge (a pill can sit anywhere in it), and stay on
+   screen: 100% is the popover's height, so the menu stops at the window's top. */
+.blip-col-pop .pill-dd { position: static; }
+.blip-col-pop .tb-dd-menu { top: auto; bottom: calc(100% + 4px); left: 0; right: auto; max-height: calc(100vh - 100% - 24px); overflow-y: auto; }
+/* One row of actions at the bottom, nearest the ⋯ button that opened them. */
+.blip-col-actions { display: flex; flex-wrap: wrap; gap: 2px; padding-top: 6px; margin-left: -8px; }
+.blip-col-actions .tb-dd-item { padding: 4px 8px; text-decoration: none; }
+.blip-fly { max-width: 340px; padding: 6px 10px; }
+.blip-fly-name { color: var(--fg-0); font-weight: 600; overflow-wrap: anywhere; }
+.blip-fly-words { color: var(--fg-2); font-size: 12px; margin-bottom: 4px; }
+.blip-fly .blip-col-dir { direction: ltr; white-space: normal; overflow-wrap: anywhere; }
+.blip-fly .blip-col-git { flex-wrap: wrap; white-space: normal; }
+.blip-fly-narration { color: var(--fg-1); font-size: 12px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Wide: a tile per pane with its name, working directory and git line, the
+   track names across, and Clawd as wide as the column. */
+.blip-col.is-wide { align-items: stretch; }
+.blip-col.is-wide .blip-col-home { width: auto; margin: 0 8px; padding: 0 8px; display: flex; align-items: center; gap: 4px; }
+.blip-col.is-wide .blip-col-group { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 10px 8px; }
+.blip-col.is-wide .blip-col-label { writing-mode: horizontal-tb; transform: none; justify-self: stretch; max-height: none; padding: 0 8px; }
+.blip-col.is-wide .blip-col-blips { gap: 2px; }
+.blip-col.is-wide .blip-col-tile {
+  width: 100%; height: auto; padding: 6px 8px;
+  grid-template-columns: 13px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px;
+  justify-items: stretch; align-items: center;
+}
+.blip-col.is-wide .blip-col-tile > :is(.blip-col-dir, .blip-col-git) { grid-column: 2 / 4; }
+.blip-col.is-wide .blip-col-tile > .blip { justify-self: center; }
+/* Wide tiles sit 2px apart: the focus ring stays inside its own tile. */
+.blip-col.is-wide .blip-col-tile:focus-visible { outline-offset: 0; }
+.blip-col.is-wide .blip-col-tile.is-selected {
+  background: var(--bg-1-hi);
+  box-shadow: 0 1px 8px oklch(0 0 0 / .3), inset 0 0 0 1px color-mix(in oklch, var(--accent) 45%, transparent);
+}
+/* fg-2 is 4.1:1 on bg-1-hi; fg-1 keeps the lit tile's lines above 4.5:1. */
+.blip-col.is-wide .blip-col-tile:is(:hover, .is-selected) :is(.blip-col-dir, .blip-col-git) { color: var(--fg-1); }
+.blip-col-tile-name { color: var(--fg-0); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Clipped at the start, so a long worktree path keeps its folder; <bdi>
+   stops the rtl box from moving the "~/" to the end. */
+.blip-col-dir { color: var(--fg-2); font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.blip-col-git {
+  display: flex; align-items: baseline; gap: 6px; min-width: 0;
+  color: var(--fg-2); font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden;
+}
+.blip-col-branch { color: var(--fg-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.blip-col-git > :not(.blip-col-branch) { flex: none; }
+/* The diff and PR hold the right edge, so their place doesn't follow the branch's length. */
+.blip-col-git > :nth-child(2) { margin-left: auto; }
+/* The buttons in a row and Clawd under them, as wide as the column but at
+   most 22vh tall, so a short window keeps its room for the tiles. */
+.blip-col.is-wide .blip-col-foot { display: grid; grid-template-columns: repeat(3, auto) 1fr; justify-items: start; gap: 6px 4px; padding: 8px; }
+.blip-col.is-wide .tama {
+  grid-area: 2 / 1 / 3 / -1; justify-self: center;
+  box-sizing: border-box; width: min(100%, calc(22vh * 142 / 102)); height: auto; aspect-ratio: 142 / 102;
+  border-width: 3px; border-radius: 16px;
+}

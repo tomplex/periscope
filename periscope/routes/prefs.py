@@ -100,6 +100,8 @@ class UIPatch(BaseModel):
     # Navigator / context-column visibility (the filter bar's panel toggles).
     rail_hidden: bool | None = None
     side_hidden: bool | None = None
+    # The lean layout's (/?layout=lean) blip column: wide or narrow.
+    blip_column_wide: bool | None = None
     # Clawd's day log, the local "YYYY-MM-DDTHH:MM" a PR last merged / usage
     # last went furious: the header tamagotchi's evening follows what happened
     # today, and /api/state can't say when a PR merged, only that it has. The

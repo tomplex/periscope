@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>periscope · C · track tabs</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  .app { display: grid; grid-template-rows: 44px minmax(0, 1fr); height: 100vh; }
+  header { display: flex; align-items: stretch; gap: 16px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line-soft); min-width: 0; }
+  header > .brand, header > .end { align-self: center; }
+  .ttabs { display: flex; align-items: stretch; gap: 2px; min-width: 0; overflow: hidden; }
+  .ttab { display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--fg-2); box-shadow: inset 0 -2px 0 transparent; transition: color .12s, box-shadow .12s, background .12s; }
+  .ttab:hover { color: var(--fg-1); background: var(--bg-1); }
+  .ttab[aria-selected="true"] { box-shadow: inset 0 -2px 0 var(--accent); background: none; }
+  .ttab .label.track { transition: color .12s; }
+  .ttab[aria-selected="false"] .label.track { color: color-mix(in oklch, var(--effort) 70%, var(--fg-3)); }
+  .ttab .blips { display: flex; gap: 0; }
+  .ttab .cnt { min-width: 18px; height: 16px; padding: 0 5px; border-radius: 9px; background: var(--s-needs); color: #0d1117; font: 700 10px/16px var(--sans); text-align: center; font-variant-numeric: tabular-nums; }
+  .ttab.add { padding: 0 10px; color: var(--fg-3); font-size: 15px; }
+  .end { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+  .split { display: grid; grid-template-columns: 300px minmax(0, 1fr) 0; min-height: 0; }
+  .split.with-drawer { grid-template-columns: 300px minmax(0, 1fr) 300px; }
+  .rail { border-right: 1px solid var(--line-soft); overflow: auto; padding-bottom: 24px; }
+  .rail .trk-head { display: none; }
+  .rail .trk { padding-top: 8px; }
+  main { display: grid; grid-template-rows: 36px minmax(0, 1fr); min-width: 0; }
+  .nhead { display: flex; justify-content: space-between; align-items: center; padding: 12px 12px 6px 14px; }
+  .nhead button { font-size: 11px; color: var(--fg-2); }
+  .nhead button:hover { color: var(--fg-0); }
+  .nwhere { font-size: 11px; color: var(--fg-3); padding-left: 21px; margin-top: 3px; }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<script type="module">
+import { TRACKS, PANES, nextQueue, byId, ui, onChange, blip, paneBar, terminal, drawer, clawd, tree, row, wireClicks, mountFlyout, mountUsage, mountPalette, usageBtn } from "./shared.js";
+
+const app = document.getElementById("app");
+let tab = byId(ui.sel).track.id;
+
+function rail() {
+  if (tab === "next") {
+    return `<div class="nhead"><span class="label">Wants you</span><button>mark all seen</button></div>` +
+      nextQueue().map((p) => row(p, { twoLine: true, where: true })).join("");
+  }
+  return tree(TRACKS.filter((t) => t.id === tab), { twoLine: true });
+}
+
+function render() {
+  const p = byId(ui.sel), q = nextQueue(), asking = PANES.find((x) => x.state === "needs");
+  app.innerHTML = `
+    <header>
+      <span class="brand">periscope<i class="brand-cursor"></i></span>
+      <nav class="ttabs" role="tablist" aria-label="Tracks">
+        <button class="ttab" role="tab" data-tab="next" aria-selected="${tab === "next"}">Next <span class="cnt">${q.length}</span></button>
+        ${TRACKS.map((t) => `<button class="ttab" role="tab" data-tab="${t.id}" aria-selected="${tab === t.id}"><span class="label track">${t.label}</span><span class="blips">${t.panes.map((x) => `<span data-fly="${x.id}" data-fly-side="below">${blip(x)}</span>`).join("")}</span></button>`).join("")}
+        <button class="ttab add" title="New track" aria-label="New track">+</button>
+      </nav>
+      <div class="end">
+        <button class="search" data-act="palette">Open, search, run… <span class="kbd">⌘K</span></button>
+        ${usageBtn()}
+        <button class="device" style="width:58px;height:36px;padding-bottom:2px" data-pane="${asking?.id ?? ui.sel}" title="Clawd: ${asking ? asking.name + " asks" : "nothing wants you"}">${clawd(1.6, !!asking)}</button>
+      </div>
+    </header>
+    <div class="split${ui.drawer ? " with-drawer" : ""}">
+      <nav class="rail" role="tree" aria-label="${tab}">${rail()}</nav>
+      <main>${paneBar(p)}<div class="term">${terminal(p)}</div></main>
+      ${ui.drawer ? `<aside class="drawer">${drawer(p)}</aside>` : ""}
+    </div>`;
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-tab]");
+  if (t) { tab = t.dataset.tab; render(); }
+});
+// Selecting from outside the rail (palette, Clawd) moves to that pane's track.
+onChange(() => { if (tab !== "next") tab = byId(ui.sel).track.id; render(); });
+wireClicks(); mountFlyout(); mountUsage(); mountPalette();
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>periscope · B · sonar header</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  .app { display: grid; grid-template-rows: 44px minmax(0, 1fr); height: 100vh; }
+  header { display: flex; align-items: center; gap: 18px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line-soft); min-width: 0; }
+  .sonar { display: flex; align-items: center; gap: 20px; min-width: 0; overflow: hidden; }
+  .strk { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; }
+  .strk:hover { background: var(--bg-1); }
+  .strk .blips { display: flex; gap: 1px; }
+  .strk .b { width: 15px; height: 20px; display: grid; place-items: center; border-radius: 3px; }
+  .strk .b[aria-current="true"] { box-shadow: inset 0 -2px 0 var(--accent); }
+  header .spacer { flex: 1; }
+  .next { height: 26px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px 0 8px; border-radius: 999px; border: 1px solid var(--line-soft); color: var(--fg-1); font-size: 12px; transition: border-color .12s, background .12s; }
+  .next:hover, .next[aria-expanded="true"] { background: var(--bg-1); border-color: var(--line); }
+  .next .cnt { min-width: 18px; height: 16px; padding: 0 5px; border-radius: 9px; background: var(--s-needs); color: #0d1117; font: 700 10px/16px var(--sans); text-align: center; font-variant-numeric: tabular-nums; }
+  .split { display: grid; grid-template-columns: 300px minmax(0, 1fr) 0; min-height: 0; }
+  .split.with-drawer { grid-template-columns: 300px minmax(0, 1fr) 300px; }
+  .rail { border-right: 1px solid var(--line-soft); overflow: auto; padding-bottom: 24px; }
+  main { display: grid; grid-template-rows: 36px minmax(0, 1fr); min-width: 0; }
+  .nextpop { width: 360px; padding: 6px; }
+  .ncard { display: flex; gap: 8px; padding: 8px 10px 8px 6px; border-radius: 6px; cursor: pointer; }
+  .ncard:hover { background: var(--bg-1-hi); }
+  .ncard .nb { flex: 1; min-width: 0; }
+  .ncard .t { display: flex; gap: 7px; align-items: center; color: var(--fg-0); }
+  .ncard .t .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ncard .s { font-size: 12px; color: var(--fg-1); margin: 2px 0 0 21px; }
+  .ncard .w { font-size: 11px; color: var(--fg-3); margin: 3px 0 0 21px; }
+  .ncard .w .label { font-size: 10px; }
+  .nhead { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px 6px; }
+  .nhead button { font-size: 11px; color: var(--fg-2); }
+  .nhead button:hover { color: var(--fg-0); }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<div class="pop nextpop" id="nextpop" hidden></div>
+<script type="module">
+import { TRACKS, PANES, nextQueue, byId, ui, onChange, blip, glyph, paneBar, terminal, drawer, clawd, tree, wireClicks, mountFlyout, mountUsage, mountPalette, usageBtn, STATE_WORD } from "./shared.js";
+
+const app = document.getElementById("app"), pop = document.getElementById("nextpop");
+
+function render() {
+  const p = byId(ui.sel), q = nextQueue(), asking = PANES.find((x) => x.state === "needs");
+  app.innerHTML = `
+    <header>
+      <span class="brand">periscope<i class="brand-cursor"></i></span>
+      <nav class="sonar" aria-label="Fleet">
+        ${TRACKS.map((t) => `<div class="strk"><span class="label track">${t.label}</span><span class="blips">${t.panes.map((x) => `<button class="b" data-pane="${x.id}" data-fly="${x.id}" data-fly-side="below" aria-label="${x.name}" aria-current="${x.id === ui.sel}">${blip(x)}</button>`).join("")}</span></div>`).join("")}
+      </nav>
+      <div class="spacer"></div>
+      <button class="next" id="nextbtn" aria-expanded="${!pop.hidden}" aria-haspopup="dialog">Next <span class="cnt">${q.length}</span></button>
+      <button class="search" data-act="palette">Open, search, run… <span class="kbd">⌘K</span></button>
+      ${usageBtn()}
+      <button class="device" style="width:58px;height:36px;padding-bottom:2px" data-pane="${asking?.id ?? ui.sel}" title="Clawd: ${asking ? asking.name + " asks" : "nothing wants you"}">${clawd(1.6, !!asking)}</button>
+    </header>
+    <div class="split${ui.drawer ? " with-drawer" : ""}">
+      <nav class="rail" aria-label="Tracks" role="tree">${tree(TRACKS)}</nav>
+      <main>${paneBar(p)}<div class="term">${terminal(p)}</div></main>
+      ${ui.drawer ? `<aside class="drawer">${drawer(p)}</aside>` : ""}
+    </div>`;
+  pop.innerHTML = `<div class="nhead"><span class="label">Wants you</span><button>mark all seen</button></div>` +
+    q.map((x) => `<div class="ncard" data-pane="${x.id}"><span class="stripe ${x.state}"></span><div class="nb">
+      <div class="t">${glyph(x)}<span class="nm">${x.name}</span><span class="age">${x.age}</span></div>
+      <div class="s">${x.ask || x.say}</div>
+      <div class="w"><span class="label track">${x.track.label}</span> · ${STATE_WORD[x.state]}</div></div></div>`).join("");
+}
+
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("#nextbtn");
+  if (btn) {
+    pop.hidden = !pop.hidden;
+    const r = btn.getBoundingClientRect();
+    pop.style.top = `${r.bottom + 6}px`; pop.style.left = `${r.right - 360}px`;
+    btn.setAttribute("aria-expanded", String(!pop.hidden));
+    return;
+  }
+  if (!pop.contains(e.target)) pop.hidden = true;
+  else if (e.target.closest("[data-pane]")) pop.hidden = true;
+});
+onChange(render);
+wireClicks(); mountFlyout(); mountUsage(); mountPalette();
+render();
+</script>
+</body>
+</html>

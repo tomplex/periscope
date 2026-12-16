@@ -34,7 +34,7 @@ import { isTerminalAtBottom, scrollTerminalToBottom, setTerminalFileCallback, wr
 import { track } from "../track.js";
 import { memHint, paneLabel, prStateMeta, prUrl, relTime, targetQuery } from "../util.js";
 import { linearTicket } from "./linearTicket.js";
-import { sideHidden } from "./panels.js";
+import { LEAN, sideHidden } from "./panels.js";
 import { ResizeHandle } from "./ResizeHandle.jsx";
 import { SessionPickers } from "./SessionPickers.jsx";
 import { TranscriptView } from "./Transcript.jsx";
@@ -204,7 +204,8 @@ export function PaneHeader({ w }) {
     );
   }
   if (w.branch) {
-    parts.push(<span class="header-branch">{w.branch}</span>);
+    // Lean truncates the branch (styles.css); the tooltip gives it whole.
+    parts.push(<span class="header-branch" title={LEAN ? w.branch : undefined}>{w.branch}</span>);
   }
   if (w.pr) {
     const href = prUrl(w.repo_slug, w.pr);
@@ -357,18 +358,20 @@ function PaneDetail({ w }) {
     return () => setTerminalFileCallback(null);
   }, [w.target]);
 
-  // Publish the pane header's and tab bar's height as --detail-header-h so the
+  // Publish where the pane body starts as --detail-header-h so the
   // (absolutely positioned, kept-mounted) transcript host can sit exactly below
-  // both: the tab bar carries the Transcript/Terminal toggle, so covering it in
+  // the pane header and the tab bar, stacked (classic) or side by side (lean):
+  // the tab bar carries the Transcript/Terminal toggle, so covering it in
   // transcript mode would leave no way back to the terminal. The header
   // flex-wraps (PR/branch/model chips), so its height is dynamic — a
   // ResizeObserver keeps the offset correct instead of a magic constant.
   useEffect(() => {
     const el = document.getElementById("detail-pane-header");
     const bar = document.getElementById("detail-tab-bar");
+    const body = document.querySelector("#detail-pane > .detail-pane-body");
     const detail = document.getElementById("detail");
     if (!el || !detail) return;
-    const apply = () => detail.style.setProperty("--detail-header-h", `${el.offsetHeight + (bar?.offsetHeight || 0)}px`);
+    const apply = () => detail.style.setProperty("--detail-header-h", `${body.offsetTop}px`);
     apply();
     const ro = new ResizeObserver(apply);
     ro.observe(el);

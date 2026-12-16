@@ -9,6 +9,8 @@ import { DialogHost } from "./overlays/Dialog.jsx";
 import { Overlays } from "./overlays/Overlays.jsx";
 import { Toaster } from "./overlays/Toast.jsx";
 import { getFont, getLastSelected, getTabTint, loadPrefs } from "./prefs.js";
+import { BlipColumn } from "./split/BlipColumn.jsx";
+import { LEAN } from "./split/panels.js";
 import { Split } from "./split/Split.jsx";
 import { railSelection } from "./store.js";
 import { track } from "./track.js";
@@ -17,7 +19,7 @@ function App() {
   // Overlays are always mounted; each overlay manages its own open state.
   return (
     <>
-      <Header />
+      {LEAN ? <BlipColumn /> : <Header />}
       <Split />
       <Overlays />
       <Toaster />
@@ -53,6 +55,7 @@ async function boot() {
     railSelection.value = `review:${sel.repo}/${sel.branch.replace(/\//g, "--")}`;
   else if (sel?.kind === "reviews") railSelection.value = "reviews";
 
+  if (LEAN) document.body.dataset.layout = "lean";
   render(<App />, document.getElementById("app"));
 
   // ⌘R / ⌘⇧R. Installed after mount so the first keypress can already see a

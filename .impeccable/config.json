@@ -1,0 +1,44 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "docs/mockups/lean-ui/a-blip-column.html"
+        ],
+        "createdAt": "2026-12-11T02:15:08.842Z",
+        "reason": "DESIGN.md Motion: needs-input is the one sanctioned pulse, tied to live pane state"
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "docs/mockups/lean-ui/b-sonar-header.html"
+        ],
+        "createdAt": "2026-12-11T02:15:08.897Z",
+        "reason": "DESIGN.md Motion: needs-input is the one sanctioned pulse, tied to live pane state"
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "docs/mockups/lean-ui/c-track-tabs.html"
+        ],
+        "createdAt": "2026-12-11T02:15:08.942Z",
+        "reason": "DESIGN.md Motion: needs-input is the one sanctioned pulse, tied to live pane state"
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "docs/mockups/lean-ui/index.html"
+        ],
+        "createdAt": "2026-12-11T02:15:08.988Z",
+        "reason": "DESIGN.md Motion: needs-input is the one sanctioned pulse, tied to live pane state"
+      }
+    ]
+  }
+}

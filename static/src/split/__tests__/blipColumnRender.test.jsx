@@ -1,0 +1,78 @@
+// Render smoke test for the lean layout's <BlipColumn>. A pane that wants you
+// shows twice, in Next and in its track; both tiles must say the same words.
+import render from "preact-render-to-string";
+import { afterEach, describe, expect, it } from "vitest";
+import { prefsSignal } from "../../prefs.js";
+import { alerts, dismissedAlertIds, projects, railSelection, tracks, windows } from "../../store.js";
+import { BlipColumn } from "../BlipColumn.jsx";
+
+const paneWin = (over = {}) => ({
+  pid: "p1", session: "managed", index: 0, target: "managed:0", name: "weighting", agent: "claude",
+  state: "idle", track_id: "/dev/myproj", track_name: "myproj", repo_key: "/dev/myproj", repo_label: "myproj",
+  branch: "master", cwd: "/dev/myproj", worktree_affiliation: { kind: "at-pin", label: null }, pane_id: "%1",
+  focused_at: 0, acted_at: 0, ...over,
+});
+const tileTags = (html) => [...html.matchAll(/<button[^>]*class="blip-col-tile[^"]*"[^>]*>/g)].map((m) => m[0]);
+const attr = (tag, name) => tag.match(new RegExp(` ${name}="([^"]*)"`))?.[1];
+const labels = (html) => tileTags(html).map((t) => attr(t, "aria-label"));
+
+afterEach(() => {
+  alerts.value = [];
+  windows.value = [];
+  dismissedAlertIds.value = new Set();
+  railSelection.value = null;
+  prefsSignal.value = { ...prefsSignal.value, ui: {} };
+});
+
+describe("<BlipColumn> tiles", () => {
+  it("names a pane that asks the same in Next and in its track, and describes it with the ask", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [{ id: "q1", kind: "need_human", target: "managed:0", ts: 1, session: "managed", name: "weighting", message: "may I run the tests?" }];
+    windows.value = [paneWin({ state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
+      pending_permission: { request_id: "r1", tool: "Bash", summary: "uv run pytest -x" } })];
+    const html = render(<BlipColumn />);
+    const [next, track] = labels(html);
+    expect(next).toBe("weighting: needs approval, /dev/myproj, master");
+    expect(track).toBe(next);
+    const described = attr(tileTags(html)[0], "aria-describedby");
+    expect(html).toContain(`<span id="${described}" hidden>may I run the tests?</span>`);
+  });
+
+  it("names a broken pane the same in Next and in its track", () => {
+    projects.value = [];
+    tracks.value = [];
+    windows.value = [paneWin({ name: "gcp", api_error: true })];
+    const [next, track] = labels(render(<BlipColumn />));
+    expect(next).toMatch(/^gcp: API error/);
+    expect(track).toBe(next);
+  });
+
+  it("dates a notify(done) Next tile by the event, as the rail's Next card does", () => {
+    projects.value = [];
+    tracks.value = [];
+    const now = Math.floor(Date.now() / 1000);
+    alerts.value = [{ id: "d1", kind: "done", target: "managed:0", ts: now - 120, session: "managed", name: "weighting", message: "tests pass" }];
+    windows.value = [paneWin({ state: "working", completed_at: now - 3600 })];
+    const [next] = labels(render(<BlipColumn />));
+    expect(next).toMatch(/^weighting: done 2m ago,/);
+  });
+
+  it("shows the selected pane's directory, git line and PR chip in the wide column", () => {
+    projects.value = [];
+    tracks.value = [];
+    prefsSignal.value = { ...prefsSignal.value, ui: { blip_column_wide: true } };
+    railSelection.value = "pane:p1";
+    // A CI-broken pane also shows in Next; only its track tile is the selected one.
+    windows.value = [paneWin({ cwd: "/dev/myproj/api", git: "+3 -1", pr: 42, pr_state: "open", ci: "✗" })];
+    const html = render(<BlipColumn />);
+    const tiles = tileTags(html);
+    expect(tiles).toHaveLength(2);
+    const current = tiles.filter((t) => attr(t, "aria-current") === "true");
+    expect(current).toHaveLength(1);
+    expect(attr(current[0], "class")).toContain("is-selected");
+    expect(html).toContain('<span class="blip-col-dir"><bdi>/dev/myproj/api</bdi></span>');
+    expect(html).toContain("<span>+3 -1</span>");
+    expect(html).toContain('class="pane-ci pane-ci-bad"');
+  });
+});
