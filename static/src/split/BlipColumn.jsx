@@ -21,7 +21,7 @@ import { nextEntries, openNextEntry, selectPane, selectReviewsQueue, waitingSinc
 import { paneBlip } from "./attention.js";
 import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
 import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
-import { closePane } from "./Rail.jsx";
+import { closePane, openLauncher } from "./Rail.jsx";
 import { PrChipText } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, sonarRows, tildify } from "./railTree.js";
 import { blipWords } from "./SonarStrip.jsx";
@@ -91,11 +91,16 @@ function Flyout({ tile, rect, fly }) {
   );
 }
 
-function Group({ label, isTrack, children }) {
+// `onNew`: a track's + under its last tile, as the rail's track header has.
+function Group({ label, isTrack, onNew, children }) {
   return (
     <div class="blip-col-group">
       <span class={`blip-col-label${isTrack ? " is-track" : ""}`} title={label}>{label}</span>
-      <span class="blip-col-blips">{children}</span>
+      <span class="blip-col-blips">
+        {children}
+        {onNew && <button type="button" class="blip-col-add" title={`new tab in ${label}`}
+                          aria-label={`new tab in ${label}`} onClick={onNew}>+</button>}
+      </span>
     </div>
   );
 }
@@ -220,7 +225,7 @@ export function BlipColumn() {
           </Group>
         )}
         {groups.map((g) => (
-          <Group key={g.id} label={g.label} isTrack>
+          <Group key={g.id} label={g.label} isTrack onNew={() => openLauncher(g.id)}>
             {g.tiles.map((t) => <Tile key={t.key} tile={t} isSel={selected === t.key} wide={wide} fly={fly} />)}
           </Group>
         ))}

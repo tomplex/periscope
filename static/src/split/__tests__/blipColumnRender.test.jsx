@@ -58,6 +58,19 @@ describe("<BlipColumn> tiles", () => {
     expect(next).toMatch(/^weighting: done 2m ago,/);
   });
 
+  it("puts a + under each track's tiles and none under Next", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [{ id: "q1", kind: "need_human", target: "managed:0", ts: 1, session: "managed", name: "weighting", message: "?" }];
+    windows.value = [
+      paneWin({ state: "needs-input", needs_since: 1 }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", pane_id: "%2", name: "api", track_id: "/dev/other",
+        track_name: "other", repo_key: "/dev/other", repo_label: "other", cwd: "/dev/other" }),
+    ];
+    const adds = [...render(<BlipColumn />).matchAll(/<button[^>]*class="blip-col-add"[^>]*>/g)].map((m) => attr(m[0], "aria-label"));
+    expect(adds).toEqual(["new tab in myproj", "new tab in other"]);
+  });
+
   it("shows the selected pane's directory, git line and PR chip in the wide column", () => {
     projects.value = [];
     tracks.value = [];
