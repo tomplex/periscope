@@ -10,6 +10,8 @@
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import { useEscape } from "../hooks/useEscape.js";
+import { setLayout } from "../prefs.js";
+import { LEAN } from "../split/panels.js";
 import { track } from "../track.js";
 import { FontPicker } from "./FontPicker.jsx";
 import { idleCloseLine } from "./idleClose.js";
@@ -27,6 +29,15 @@ function openSettingsModal() {
 }
 function close() {
   open.value = false;
+}
+
+// Saves on change, like Fonts. The layout is fixed at load, so the page
+// reloads, without a ?layout= that would outrank the new choice.
+async function pickLayout(id) {
+  if (!(await setLayout(id))) return;
+  const url = new URL(location.href);
+  url.searchParams.delete("layout");
+  location.replace(url);
 }
 
 export function SettingsModal() {
@@ -128,6 +139,14 @@ export function SettingsModal() {
           <button id="settings-modal-close" title="close" onClick={close}>×</button>
         </header>
         <form id="settings-form" onSubmit={handleSubmit}>
+          <label>
+            Layout
+            <select id="settings-layout" value={LEAN ? "lean" : "classic"} onChange={(e) => pickLayout(e.currentTarget.value)}>
+              <option value="classic">classic — the header and the rail</option>
+              <option value="lean">lean — a column of pane tiles</option>
+            </select>
+          </label>
+          <p class="settings-overrides-hint">Saves on change and reloads the page.</p>
           <FontPicker />
           <TabColourPicker />
           <TamaPicker />

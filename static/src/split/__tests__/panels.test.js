@@ -42,6 +42,20 @@ describe("panels", () => {
     expect(railHidden.value).toBe(true);
   });
 
+  it("applies the saved layout, unless the URL names one", async () => {
+    const plain = await load("");
+    plain.applySavedLayout("lean");
+    expect(plain.LEAN).toBe(true);
+    plain.applySavedLayout("classic");
+    expect(plain.LEAN).toBe(false);
+    const classic = await load("?layout=classic");
+    classic.applySavedLayout("lean");
+    expect(classic.LEAN).toBe(false);
+    const lean = await load("?layout=lean");
+    lean.applySavedLayout(undefined);
+    expect(lean.LEAN).toBe(true);
+  });
+
   it("writes the pref in the classic layout", async () => {
     const { LEAN, togglePanel } = await load("");
     expect(LEAN).toBe(false);
