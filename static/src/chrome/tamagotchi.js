@@ -1,7 +1,7 @@
 // The header's Claude tamagotchi (Tamagotchi.jsx): the pure parts, so the
 // day schedule and the sprite unit-test without a clock or a DOM.
 
-import { isStale, meterLabel, meterMood } from "./usageRules.js";
+import { meterLabel, meterMood } from "./usageRules.js";
 
 // What Claude is up to, by local hour. Each window runs [from, to); every
 // boundary is on the hour, so the hour alone finds the window. `coffee` keeps
@@ -411,16 +411,16 @@ export function activityLabel(activity, mood = "calm") {
 }
 
 // Clawd's mood while coding follows the usage trend, worst meter across every
-// account, by the pill's own rules (usageRules.meterMood): a meter burning at least
-// twice its even pace (`hot`, the pill's 🔥) is furious; one on track to hit
-// its limit (projectsPastLimit, the pill's red →) is grumpy; anything else is
-// calm. A stale or unavailable account counts as calm rather than replaying
-// an old reading. `atLimit` says the worst meter is already there, not on its
+// account, by usageRules.meterMood: a meter burning at least
+// twice its even pace (`hot`, Headroom's 🔥) is furious; one on track to hit
+// its limit (projectsPastLimit) is grumpy; anything else is
+// calm. An unavailable account (the server's word for a stale one too)
+// counts as calm. `atLimit` says the worst meter is already there, not on its
 // way.
-export function codingMood(plan, nowSec) {
+export function codingMood(plan) {
   let worst = { mood: "calm", account: null, meter: null, atLimit: false };
   for (const [account, entry] of Object.entries(plan || {})) {
-    if (!entry?.available || !entry.meters || isStale(entry, nowSec)) continue;
+    if (!entry?.available || !entry.meters) continue;
     for (const [meter, m] of Object.entries(entry.meters)) {
       if (!m) continue;
       const mood = meterMood(m);

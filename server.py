@@ -8,10 +8,11 @@
 #     "opentelemetry-api<1.46",
 #     "uvicorn[standard]",
 #     "anthropic",
-#     "httpx",
 #     "python-dotenv",
 #     "mcp==1.27.*",
 #     "websockets>=15,<17",
+#     # The conversation indexer (package `history`); same pin as pyproject.toml.
+#     "claude-history @ git+https://github.com/tomplex/claude-history@117168ab26b3ac596fb1ea69275f9d32cca61651",
 # ]
 # ///
 """Periscope — live tmux dashboard. Run with: uv run server.py

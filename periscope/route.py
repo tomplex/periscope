@@ -4,21 +4,18 @@
 with each account's plan usage.
 
 Accounts are the ~/.claude and ~/.claude-* config directories, as the Raycast extension finds them, not
-state.json's registry; the header pins are not read. Usage is fetched here, not read from the server's
-cache, and has no projections (those come from the server's sample history), so the session-pressure
-rule never fires: routing is earliest-reset only.
+state.json's registry; the header pins are not read. Usage is Headroom's, read once per run as the server
+reads it (periscope.usage), so the same rules apply. An account Headroom does not list, or every account
+while Headroom is not running, reads as no data.
 """
 
 import argparse
 import json
-import os
 import sys
 import time
 from pathlib import Path
 
 from periscope import config, launch_policy, usage
-
-CACHE = Path.home() / ".cache" / "periscope" / "route-usage.json"
 
 
 def accounts(home: Path) -> dict[str, str]:
@@ -30,41 +27,23 @@ def accounts(home: Path) -> dict[str, str]:
     return found
 
 
-def plan_usage(accts: dict[str, str], now: float, cache: Path = CACHE, fetch=usage.fetch_plan_usage) -> dict:
-    """Each account's usage, refetched at the server's cadence: the endpoint 429s readily, and the menu bar
-    asks every minute. A failed fetch keeps the last good usage and retries sooner."""
+def plan_usage(accts: dict[str, str], now: float) -> dict:
+    """Each account's usage from Headroom; no data for any account when it does not answer."""
     try:
-        entries = json.loads(cache.read_text())
-    except (OSError, ValueError):
-        entries = {}
-    fetched = False
-    for aid, config_dir in accts.items():
-        entry = entries.get(aid) or {}
-        ttl = usage.PLAN_USAGE_REFRESH_S if entry.get("ok") else usage.PLAN_USAGE_RETRY_S
-        if now - entry.get("checked_at", 0) < ttl:
-            continue
-        got = fetch(config_dir)
-        if got:
-            got["fetched_at"] = int(now)
-        entries[aid] = {"checked_at": now, "ok": bool(got), "usage": got or entry.get("usage")}
-        fetched = True
-    if fetched:
-        # Atomic: a concurrent run reading a half-written file would drop every account's last good usage.
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        tmp = cache.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(entries))
-        os.replace(tmp, cache)
-    return {aid: e["usage"] for aid, e in entries.items() if aid in accts and e.get("usage")}
+        claude = usage.read_headroom()["claude"]
+    except Exception:
+        claude = {}
+    return usage.readings(claude, accts, now)
 
 
-def route(argv: list[str], home: Path, now: float, **usage_kw) -> dict:
+def route(argv: list[str], home: Path, now: float) -> dict:
     p = argparse.ArgumentParser(prog="python -m periscope.route")
     p.add_argument("--account")
     p.add_argument("--model")
     p.add_argument("--effort")
     args = p.parse_args(argv)
     accts = accounts(home)
-    plan = plan_usage(accts, now, **usage_kw)
+    plan = plan_usage(accts, now)
     inputs = launch_policy.LaunchInputs(
         accounts=tuple(accts),
         usage=plan,

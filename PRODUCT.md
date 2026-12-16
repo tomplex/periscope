@@ -69,12 +69,11 @@ truthfully claim them together:
   - the ⌘K omnibox and the + New tab launcher
   - the reviews queue and PR walkthroughs
   - `/history` search (⌘/)
-  - Settings, cleanup, and the header's usage, resource and update pills
+  - Settings, cleanup, and the header's resource and update pills
 - **Workflows and rituals:**
   - one git worktree per branch, opened create-or-focus
   - PR review through walkthroughs that agents write with the bundled
     `walkthrough` skill, with comments routed back to the owning pane
-  - a daily 08:00 session poke for each account
   - releases as `vX.Y.Z` tags with a prose changelog that the Update popover shows
 - **Keyboard-first:** ⌘K, ⌘F in the terminal, ⌘/ for history, plus
   drag-to-reorder and double-click to rename on the rail.
@@ -89,7 +88,7 @@ truthfully claim them together:
   - **attention sections:** NEEDS YOU, READY, RUNNING, PINNED (★)
   - **file tabs:** previews on a pane, not rail tabs
   - also: **worktree**, **walkthrough**, **reviews**, **narrator**, **account**,
-    **wall**, **poke**
+    **wall**
   - the mascots: **Clawd**, **critters**, **Tamagotchi**
 - **Claude panes** get the full treatment: state, transcript, MCP tools, plan
   usage, narrator and auto-rename.

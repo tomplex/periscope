@@ -296,7 +296,7 @@ describe("<Tamagotchi>", () => {
   const at = (h, m) => new Date(2026, 9, 21, h, m);
   const furiousB = () => {
     const now = at(14, 30).getTime() / 1000;
-    usage.value = { plan: { b: { available: true, fetched_at: now - 60, meters: { week_all: { percent: 50, hot: true } } } } };
+    usage.value = { b: { available: true, fetched_at: now - 60, meters: { week_all: { percent: 50, hot: true } } } };
   };
   // Every account walled until `until` (epoch s), as /api/state serves it:
   // the walls, and their stretch dated from `since`.

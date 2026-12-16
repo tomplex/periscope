@@ -478,6 +478,35 @@ def test_install_entries_fail_open_and_uninstall_still_finds_them(tmp_path):
     assert json.loads(settings.read_text()).get("hooks", {}) == {}
 
 
+def _session_end_after_install(tmp_path, *commands: str) -> list[str]:
+    claude = tmp_path / ".claude"
+    claude.mkdir()
+    settings = claude / "settings.json"
+    hooks = [{"type": "command", "command": c, "timeout": 120} for c in commands]
+    settings.write_text(json.dumps({"hooks": {"SessionEnd": [{"matcher": "", "hooks": hooks}]}}))
+    r = _periscope(tmp_path, "install-claude-hook")
+    assert r.returncode == 0, r.stderr
+    return [h["command"] for g in json.loads(settings.read_text())["hooks"]["SessionEnd"] for h in g["hooks"]]
+
+
+def test_install_rewrites_the_old_history_hook_to_read_this_checkouts_env(tmp_path):
+    # Without CLAUDE_HISTORY_ENV the claude-history dependency finds no API
+    # key, and summaries stop with no error.
+    old = f"cd {REPO} && uv run python -m history hook"
+    assert _session_end_after_install(tmp_path, old) == [
+        f"cd {REPO} && CLAUDE_HISTORY_ENV=.env uv run python -m history hook"
+    ]
+
+
+def test_install_adds_no_history_hook_beside_a_standalone_one_and_uninstall_keeps_it(tmp_path):
+    # One indexer per session end: the standalone CLI's entry counts as ours.
+    assert _session_end_after_install(tmp_path, "claude-history hook") == ["claude-history hook"]
+    r = _periscope(tmp_path, "uninstall-claude-hook")
+    assert r.returncode == 0, r.stderr
+    hooks = json.loads((tmp_path / ".claude" / "settings.json").read_text())["hooks"]
+    assert [h["command"] for h in hooks["SessionEnd"][0]["hooks"]] == ["claude-history hook"]
+
+
 def _table_shape(c: sqlite3.Connection) -> tuple[list, list]:
     return (
         c.execute("PRAGMA table_info(pane_permissions)").fetchall(),

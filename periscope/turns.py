@@ -21,9 +21,10 @@ from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
+from history.search import messages_from_jsonl
+
 import periscope.activity as activity
 import periscope.session_status as session_status
-from history.search import messages_from_jsonl
 from periscope.panes import _resuming
 from periscope.tmux import tmux
 

@@ -872,9 +872,7 @@ export function Tamagotchi() {
     return () => clearTimeout(t);
   }, [petted, pets]);
 
-  // A minute tick for the stale check below: a failed poll leaves `usage`
-  // untouched, so without it a hot reading from a server that's gone away
-  // would keep Clawd furious forever rather than going stale and calm.
+  // A minute tick for the duty hover below: its wait times move on without a poll.
   const minute = useSignal(0);
   useEffect(() => {
     const i = setInterval(() => { minute.value += 1; }, 60_000);
@@ -888,9 +886,7 @@ export function Tamagotchi() {
   // The coding mood, as a string key: /api/state replaces `usage` every poll,
   // and a poll that leaves the mood unchanged mustn't rebuild the scene.
   const moodKey = useComputed(() => {
-    minute.value;
-    const plan = usage.value?.plan;
-    const r = codingMood(plan, Date.now() / 1000);
+    const r = codingMood(usage.value);
     const name = r.account && multiAccount() ? accountLabel(r.account) : null;
     return JSON.stringify([r.mood, moodReason(r, name)]);
   });

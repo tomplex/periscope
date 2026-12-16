@@ -80,10 +80,6 @@ def test_lifespan_starts_and_shuts_down_cleanly(mocker, monkeypatch):
     # narrator Haiku calls, and real renames of real windows. PORT defaults
     # to PROD_PORT here, so the prod-only guard does not protect tests.
     mocker.patch("periscope.activity.run_worker", side_effect=_noop)
-    # The poke loop is prod-gated too and its first tick runs on startup; with
-    # PORT at PROD_PORT here a real tick between 08:00 and 09:30 would spend a
-    # Haiku call on the developer's real subscription.
-    mocker.patch("periscope.poke.run", side_effect=_noop)
     # Prod-gated too, and its tick can kill panes: between 04:00 and 05:30 a
     # real one would sweep the developer's tmux server.
     mocker.patch("periscope.idle_close.run", side_effect=_noop)
@@ -105,16 +101,12 @@ def test_lifespan_starts_and_shuts_down_cleanly(mocker, monkeypatch):
     # would report forks_per_min: 0 and an empty top_forks with every other
     # assertion here still green.
     assert installed == [forks._on_audit]
-    # Regression for the intermittent 3.14 sqlite segfault + usage-bleed flake:
-    # building /api/state must NOT kick off the real plan-usage refresh. That
-    # background thread does httpx + record_usage_samples and, as a leaked
-    # daemon, writes into whatever per-test ACTIVITY_DB is live when it lands —
-    # corrupting unrelated tests' usage_samples and racing fresh_activity_db's
-    # connection close (use-after-free → segfault). The autouse
+    # Building /api/state must not start the real read of Headroom: a leaked
+    # thread would make a local HTTP call from every route test. The autouse
     # _no_plan_usage_refresh fixture neuters usage._bg so no spawn happens.
     import threading
 
-    assert not any(t.name == "plan-usage" for t in threading.enumerate())
+    assert not any(t.name == "headroom-usage" for t in threading.enumerate())
 
 
 def test_lifespan_skips_mcp_on_dev_port(mocker, monkeypatch, caplog):
@@ -180,10 +172,6 @@ def test_lifespan_binds_mcp_on_prod_port(mocker, monkeypatch):
     # See test_lifespan_starts_and_shuts_down_cleanly: the real worker
     # fires a live tick against the developer's tmux on every test run.
     mocker.patch("periscope.activity.run_worker", side_effect=_noop)
-    # The poke loop is prod-gated too and its first tick runs on startup; with
-    # PORT at PROD_PORT here a real tick between 08:00 and 09:30 would spend a
-    # Haiku call on the developer's real subscription.
-    mocker.patch("periscope.poke.run", side_effect=_noop)
     # Prod-gated too, and its tick can kill panes: between 04:00 and 05:30 a
     # real one would sweep the developer's tmux server.
     mocker.patch("periscope.idle_close.run", side_effect=_noop)

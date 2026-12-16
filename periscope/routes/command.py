@@ -4,9 +4,9 @@ status synced from `claude agents`). GET /api/command/jobs/{id}/turns — a job'
 transcript from its session JSONL."""
 
 from fastapi import APIRouter, HTTPException
+from history.search import messages_from_jsonl
 from pydantic import BaseModel
 
-from history.search import messages_from_jsonl
 from periscope import bg_commander, turns
 
 router = APIRouter()

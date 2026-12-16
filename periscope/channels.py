@@ -1464,6 +1464,7 @@ def _do_peek_tool(pane: str, arguments: dict):
     the MCP history tools use: text plus one-line tool summaries, results
     dropped except a Bash head."""
     from history.search import compact_messages
+
     from periscope.turns import (
         channel_messages_from_jsonl,
         jsonl_for_session,

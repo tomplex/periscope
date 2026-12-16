@@ -37,7 +37,6 @@ _V2_EMPTY_DEFAULTS = {
     "projects": {"__main__": _MAIN_PROJECT},
     "workspaces": {},
     "settings": {},
-    "poke_log": {},
     "idle_close_log": {},
 }
 
@@ -495,27 +494,6 @@ def test_account_email_is_none_when_the_account_is_not_logged_in(clean_state, tm
         (tmp_path / ".claude.json").write_text("{not json")
         assert store.account_email("default") is None
         assert "cannot read" in caplog.text
-
-
-def test_poke_log_round_trips_per_account(clean_state):
-    from periscope import store
-
-    assert store.get_poke_log() == {}
-    entry = {"date": "2026-09-08", "at": 1_800_000_000, "resets_at": 1_800_018_000, "verified": True}
-    store.record_poke("b", entry)
-    assert store.get_poke_log() == {"b": entry}
-    # A copy out, not a reference in.
-    store.get_poke_log()["b"]["verified"] = False
-    assert store.get_poke_log()["b"]["verified"] is True
-
-
-def test_poke_log_tolerates_a_state_file_that_predates_it(clean_state):
-    from periscope import store
-
-    del store._STATE["poke_log"]
-    assert store.get_poke_log() == {}
-    store.record_poke("default", {"date": "2026-09-08", "at": 1, "resets_at": None, "verified": False})
-    assert store.get_poke_log()["default"]["verified"] is False
 
 
 def test_wall_spans_persist_only_a_change(clean_state, mocker):

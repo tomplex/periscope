@@ -19,21 +19,17 @@
 // inside applyState's `stateSeq.value += 1`, so a throw would land in
 // poll.js as a bad frame and could raise the "disconnected" banner.
 import { effect, untracked } from "@preact/signals";
-import { openUsageDetails } from "../chrome/UsagePill.jsx";
 import { getNotifyPrefs } from "../prefs.js";
 import { revealPane, selectPane } from "../split/alertFeed.js";
 import { waitingPanes } from "../split/attention.js";
 import {
-  accounts,
   alerts,
   dismissedAlertIds,
   dismissedNeedsPids,
   dismissedReadyPids,
   dragState,
   editingTarget,
-  moveTargets,
   stateSeq,
-  usage,
   windows,
 } from "../store.js";
 import {
@@ -65,10 +61,6 @@ export function openFromBanner({ target, data } = {}) {
     openExternal(data.url);
     return;
   }
-  if (data.open === "usage") {
-    openUsageDetails();
-    return;
-  }
   // By pid first: tmux renumbers windows, so a target can name a neighbour by now.
   const w = data.pid != null && (windows.value || []).find((x) => String(x.pid) === String(data.pid));
   if (w) selectPane(w);
@@ -78,19 +70,19 @@ export function openFromBanner({ target, data } = {}) {
 const NO_NEWS = { sends: [], flush: [], badge: null };
 
 // One pass -> what to do: { state, recent, held, heldSince, lastBadge,
-// lastCategories } to carry to the next pass, `sends` and `flush` (a
+// categoriesSent } to carry to the next pass, `sends` and `flush` (a
 // summary) to notify, `badge` to set (null: unchanged), `categories` the set
 // to register (null: unchanged). ctx: { state, recent, held, heldSince,
-// lastBadge, lastCategories, editing }, where `editing` is a rename or drag
+// lastBadge, categoriesSent, editing }, where `editing` is a rename or drag
 // in flight. `build` is injectable so a test can make one banner throw.
 export function runPass(ctx, snap, prefs, nowMs, build = payloadFor) {
-  let { state, recent, held, heldSince, lastBadge, lastCategories } = ctx;
+  let { state, recent, held, heldSince, lastBadge, categoriesSent } = ctx;
   const quiet = { quiet_when_focused: prefs.quiet_when_focused };
   // WKWebView throttles setTimeout in a hidden window, so the burst timer can
   // fire long late; the next pass flushes an overdue summary instead. Clearing
   // `held` here is what keeps the timer from sending it again.
   const flush = [];
-  const bctx = { accounts: snap.accounts, windows: snap.windows, moveTargets: snap.moveTargets };
+  const bctx = { windows: snap.windows };
   if (held.length && nowMs - heldSince >= BURST_MS) {
     flush.push({ ...flushPayload(held, build, bctx), ...quiet });
     held = [];
@@ -101,30 +93,21 @@ export function runPass(ctx, snap, prefs, nowMs, build = payloadFor) {
   // pending registration the way this one used to.
   let cats = null;
   const out = (extra) => ({
-    state, recent, held, heldSince, lastBadge, lastCategories, ...NO_NEWS, flush, categories: cats,
+    state, recent, held, heldSince, lastBadge, categoriesSent, ...NO_NEWS, flush, categories: cats,
     timerAt: held.length ? heldSince + BURST_MS : null,
     ...extra,
   });
   // null until the first /api/state: unknown, not empty. Seeding from it would
   // announce every waiting pane as new on the first real poll.
   if (snap.alerts === null) return out();
-  // The buttons each banner category carries, sent whole when the set
-  // changes (accounts or move targets moved) and on a JS context's first pass
-  // (lastCategories starts undefined), which covers a reload and a recycle.
+  // The buttons each banner category carries, a fixed set: registered on a
+  // JS context's first pass, which covers a reload, a recycle and a new bundle.
   // Ordering (makeDelivery) narrows, not closes, the window: macOS registers
   // categories asynchronously too (tauri.js), so a banner needing a
-  // brand-new category can still show no buttons once. A thrown builder (a
-  // malformed accounts/moveTargets shape) must not cost the pass — keep the
-  // last-registered set and retry next pass, same as a bad banner below.
-  try {
-    const set = categories({ accounts: snap.accounts, moveTargets: snap.moveTargets });
-    const setKey = JSON.stringify(set);
-    if (setKey !== lastCategories) {
-      cats = set;
-      lastCategories = setKey;
-    }
-  } catch (e) {
-    console.error("[notify] category set failed", e);
+  // brand-new category can still show no buttons once.
+  if (!categoriesSent) {
+    cats = categories();
+    categoriesSent = true;
   }
   // Panes waiting on you, as the rail counts them, not alert rows. Computed
   // before the seeding/editing skip below, so a fresh context that can't seed
@@ -137,7 +120,7 @@ export function runPass(ctx, snap, prefs, nowMs, build = payloadFor) {
   lastBadge = count;
   // Seeding from a partial snapshot would announce the rest as new once it
   // lands: the first state can be empty (tmux answering nothing — with zero
-  // windows the feed doesn't seed, so usage and window-less question banners
+  // windows the feed doesn't seed, so window-less question banners
   // stay silent until a window exists; an accepted edge) or have its windows
   // held back by a rename/drag. Waiting only delays the seed.
   if (!state && (!snap.windows.length || ctx.editing)) return out({ badge });
@@ -146,7 +129,7 @@ export function runPass(ctx, snap, prefs, nowMs, build = payloadFor) {
   // detecting on that mix would pair new alerts with stale panes. The badge
   // still follows.
   if (!ctx.editing) {
-    const r = detect(state, snap, nowMs / 1000);
+    const r = detect(state, snap);
     state = r.state;
     // Toggles apply at send time: an event skipped while its kind was off is
     // still recorded, so turning the kind back on doesn't replay it.
@@ -215,7 +198,7 @@ export function startNotifyFeed() {
   started = true;
   const storage = typeof localStorage === "undefined" ? null : localStorage;
   const resumed = resumeState(storage, Date.now());
-  let ctx = { state: null, held: [], heldSince: null, ...resumed, recent: [], lastBadge: undefined, lastCategories: undefined };
+  let ctx = { state: null, held: [], heldSince: null, ...resumed, recent: [], lastBadge: undefined, categoriesSent: false };
   const save = (nowMs) => saveState(storage, ctx.state, nowMs, ctx.held, ctx.heldSince);
   // Shared by the effect and flushHeld, so a registration queued by either
   // one stays ahead of every banner from both.
@@ -236,7 +219,7 @@ export function startNotifyFeed() {
     ctx = { ...ctx, held: [], heldSince: null };
     if (!batch.length) return;
     if (ctx.state) save(Date.now());
-    const bctx = { accounts: accounts.peek(), windows: windows.peek() || [], moveTargets: moveTargets.peek() };
+    const bctx = { windows: windows.peek() || [] };
     deliver(null, [{ ...flushPayload(batch, payloadFor, bctx), quiet_when_focused: getNotifyPrefs().quiet_when_focused }]);
   };
 
@@ -251,7 +234,6 @@ export function startNotifyFeed() {
         const snap = {
           windows: windows.peek() || [], alerts: alerts.peek(), dismissedAlertIds: dismissedAlertIds.peek(),
           dismissedNeedsPids: dismissedNeedsPids.peek(), dismissedReadyPids: dismissedReadyPids.peek(),
-          plan: usage.peek()?.plan || {}, accounts: accounts.peek(), moveTargets: moveTargets.peek(),
         };
         const editing = !!(editingTarget.peek() || dragState.peek());
         const nowMs = Date.now();

@@ -1,8 +1,7 @@
 """History endpoints: /api/history/* search/session/stats + /history page.
 
-The history index lives in a sibling top-level `history` package; we
-import inside handlers to keep server startup independent of its
-optional sqlite/embeddings dependencies.
+The history index is the claude-history dependency (package `history`);
+handlers import it lazily, so server startup does not load it.
 """
 
 import time

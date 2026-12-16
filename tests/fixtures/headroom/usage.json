@@ -1,0 +1,51 @@
+{
+  "accounts": [
+    {
+      "config_dir": "",
+      "id": "default",
+      "label": "A"
+    }
+  ],
+  "antigravity": {
+    "available": false
+  },
+  "claude": {
+    "default": {
+      "available": true,
+      "fetched_at": 1797381276,
+      "meters": {
+        "week_all": {
+          "hot": false,
+          "label": "Current week (all models)",
+          "limit_at": null,
+          "over_pace": false,
+          "percent": 38,
+          "projected_percent": 80,
+          "projected_recent": 75,
+          "resets_at": 1797699599,
+          "utilization": 38.0
+        },
+        "week_fable": {
+          "hot": false,
+          "label": "Current week (Fable only)",
+          "limit_at": null,
+          "over_pace": false,
+          "percent": 30,
+          "projected_percent": 63,
+          "projected_recent": null,
+          "resets_at": 1797699599,
+          "utilization": 30.0
+        }
+      }
+    }
+  },
+  "next": {
+    "account": "default",
+    "fable_walled": false,
+    "walled_until": null
+  },
+  "pins": [
+    "default/week_all",
+    "default/week_fable"
+  ]
+}

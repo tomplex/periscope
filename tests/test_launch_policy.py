@@ -1,7 +1,7 @@
 """The launch policy's decision table. Pure: no fixtures, no I/O.
 
 Every case here is a row of docs/account-routing.md. `acct()` builds one
-account's plan-usage payload in the exact shape `usage.parse_plan_usage`
+account's plan-usage payload in the exact shape Headroom
 produces and `/api/state` serializes."""
 
 from dataclasses import replace
@@ -70,7 +70,7 @@ def test_model_family_strips_the_context_suffix_and_matches_full_ids():
 
 
 def test_sublimit_matches_the_family_key_and_any_slugified_suffix():
-    # Keys are slugified display names (usage.parse_plan_usage): "Fable" →
+    # Keys are slugified display names (Headroom's): "Fable" →
     # week_fable today, "Fable 5.1" → week_fable_5_1 tomorrow. Both must wall.
     meters = {"week_fable_5_1": {"percent": 100}, "week_all": {"percent": 3}}
     assert sublimit(meters, "fable") == {"percent": 100}

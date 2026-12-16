@@ -1,13 +1,12 @@
 // What deserves a native notification (notify/feed.js sends them): the pure
 // part, so every trigger and its dedupe unit-test without signals or Tauri.
 //
-// detect(prev, snapshot, nowSec) -> { state, events }. `prev` is the last
+// detect(prev, snapshot) -> { state, events }. `prev` is the last
 // state, or null to seed: the first snapshot records what is already there and
 // announces nothing, so a reload never replays old news. Each event fires once
 // per key; `seen` maps each key to the pass it was last seen on and drops it
 // GRACE_PASSES after that, so the state prunes itself.
 
-import { isStale, meterMood } from "../chrome/usageRules.js";
 import { buildNeedsYou, prKey } from "../split/attention.js";
 
 // A key missing from a pass is kept this many passes. A pass is one applied
@@ -37,12 +36,10 @@ export function questionKey(a) {
   return `question:${a.pane_id || a.target}@${a.ts}:${(h >>> 0).toString(36)}`;
 }
 
-const MOOD_RANK = { calm: 0, grumpy: 1, furious: 2 };
-
-export function detect(prev, snap, nowSec) {
+export function detect(prev, snap) {
   const {
     windows = [], alerts = [], dismissedAlertIds = new Set(), dismissedNeedsPids = new Set(),
-    dismissedReadyPids = new Set(), plan = {},
+    dismissedReadyPids = new Set(),
   } = snap;
   const seeding = !prev;
   const prevPass = prev?.pass ?? 0;
@@ -136,39 +133,9 @@ export function detect(prev, snap, nowSec) {
     }
   }
 
-  // Usage: a meter's mood getting worse, at most once per mood step per reset
-  // window, and at most one banner per account per pass (the worst). The
-  // window is keyed by the minute: the server truncates fractional resets_at,
-  // so it flickers a second either way within one window. The highest mood
-  // reached is kept until the window resets, not while the meter is present,
-  // so neither flapping back to calm nor a stale or unavailable fetch (left
-  // out, as the pill and Clawd's mood do) re-arms it.
-  const meters = {};
-  for (const [k, rank] of Object.entries(prev?.meters || {})) {
-    if (Number(k.slice(k.lastIndexOf("/") + 1)) * 60 > nowSec) meters[k] = rank;
-  }
-  for (const [account, entry] of Object.entries(plan || {})) {
-    // A stale fetch says nothing new, but seeding records it all the same: left
-    // out, a mood already there would announce on the first fresh fetch.
-    if (!entry?.available || !entry.meters || (!seeding && isStale(entry, nowSec))) continue;
-    let worst = null;
-    for (const [meter, m] of Object.entries(entry.meters)) {
-      // No reset time, no window to dedupe within.
-      if (!m?.resets_at) continue;
-      const mood = meterMood(m);
-      const k = `${account}/${meter}/${Math.round(m.resets_at / 60)}`;
-      const was = meters[k] ?? 0;
-      meters[k] = Math.max(was, MOOD_RANK[mood]);
-      if (!seeding && MOOD_RANK[mood] > was && (!worst || MOOD_RANK[mood] > MOOD_RANK[worst.mood])) {
-        worst = { key: `usage:${k}:${mood}`, kind: "usage", account, meter, m, mood };
-      }
-    }
-    if (worst) events.push(worst);
-  }
-
   for (const key of known) {
     if (!(key in seen) && pass - prevSeen[key] <= GRACE_PASSES) seen[key] = prevSeen[key];
   }
 
-  return { state: { pass, seen, ci, prs, prAt, meters }, events };
+  return { state: { pass, seen, ci, prs, prAt }, events };
 }

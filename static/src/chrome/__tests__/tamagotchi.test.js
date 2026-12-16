@@ -732,56 +732,50 @@ describe("headlines and labels", () => {
 });
 
 describe("codingMood", () => {
-  // Reads the usage pill's own fields: 🔥 `hot` is furious, a projection at
-  // or past 100% at reset (the pill's red →) is grumpy. Worst meter wins,
+  // Reads Headroom's fields: `hot` is furious, a projection at or past 100%
+  // at reset is grumpy. Worst meter wins,
   // across every account.
-  const now = 1_800_000_000;
   const meter = (o = {}) => ({ percent: 40, projected_percent: 80, projected_recent: 90, hot: false, ...o });
-  const acct = (meters, o = {}) => ({ available: true, fetched_at: now - 60, meters, ...o });
+  const acct = (meters, o = {}) => ({ available: true, meters, ...o });
 
   it("is calm with no usage, an unavailable account, or every meter on pace", () => {
-    expect(codingMood(null, now).mood).toBe("calm");
-    expect(codingMood({ default: { available: false } }, now).mood).toBe("calm");
-    expect(codingMood({ default: acct({ week_all: meter() }) }, now).mood).toBe("calm");
+    expect(codingMood(null).mood).toBe("calm");
+    expect(codingMood({ default: { available: false } }).mood).toBe("calm");
+    expect(codingMood({ default: acct({ week_all: meter() }) }).mood).toBe("calm");
   });
 
   it("is grumpy when a meter is on track to hit its limit by either projection", () => {
-    expect(codingMood({ default: acct({ week_all: meter({ projected_percent: 104 }) }) }, now).mood).toBe("grumpy");
-    expect(codingMood({ default: acct({ session: meter({ projected_recent: 130 }) }) }, now))
+    expect(codingMood({ default: acct({ week_all: meter({ projected_percent: 104 }) }) }).mood).toBe("grumpy");
+    expect(codingMood({ default: acct({ session: meter({ projected_recent: 130 }) }) }))
       .toEqual({ mood: "grumpy", account: "default", meter: "session", atLimit: false });
   });
 
   it("is furious when a meter burns hot, over a grumpy one", () => {
     const plan = { default: acct({ session: meter({ projected_recent: 130 }), week_all: meter({ hot: true }) }) };
-    expect(codingMood(plan, now)).toEqual({ mood: "furious", account: "default", meter: "week_all", atLimit: false });
+    expect(codingMood(plan)).toEqual({ mood: "furious", account: "default", meter: "week_all", atLimit: false });
   });
 
   it("keeps an earlier furious meter over a later grumpy one", () => {
     // The order production hits: the server emits session before week_all.
     const one = { default: acct({ session: meter({ hot: true }), week_all: meter({ projected_percent: 120 }) }) };
-    expect(codingMood(one, now)).toMatchObject({ mood: "furious", meter: "session" });
+    expect(codingMood(one)).toMatchObject({ mood: "furious", meter: "session" });
     const two = { default: acct({ week_all: meter({ hot: true }) }), b: acct({ session: meter({ projected_recent: 130 }) }) };
-    expect(codingMood(two, now)).toMatchObject({ mood: "furious", account: "default", meter: "week_all" });
+    expect(codingMood(two)).toMatchObject({ mood: "furious", account: "default", meter: "week_all" });
   });
 
   it("turns grumpy exactly at a 100% projection, as the pill turns red", () => {
-    expect(codingMood({ default: acct({ week_all: meter({ projected_percent: 100, projected_recent: 50 }) }) }, now).mood).toBe("grumpy");
-    expect(codingMood({ default: acct({ week_all: meter({ projected_percent: 99, projected_recent: 99 }) }) }, now).mood).toBe("calm");
+    expect(codingMood({ default: acct({ week_all: meter({ projected_percent: 100, projected_recent: 50 }) }) }).mood).toBe("grumpy");
+    expect(codingMood({ default: acct({ week_all: meter({ projected_percent: 99, projected_recent: 99 }) }) }).mood).toBe("calm");
   });
 
   it("knows a meter that has already hit its limit", () => {
     const plan = { default: acct({ week_all: meter({ percent: 100, projected_percent: 175, projected_recent: null }) }) };
-    expect(codingMood(plan, now)).toEqual({ mood: "grumpy", account: "default", meter: "week_all", atLimit: true });
+    expect(codingMood(plan)).toEqual({ mood: "grumpy", account: "default", meter: "week_all", atLimit: true });
   });
 
   it("takes the worst meter across every account", () => {
     const plan = { default: acct({ week_all: meter() }), b: acct({ week_all: meter({ hot: true }) }) };
-    expect(codingMood(plan, now)).toEqual({ mood: "furious", account: "b", meter: "week_all", atLimit: false });
-  });
-
-  it("ignores a stale account rather than guess", () => {
-    const plan = { b: acct({ week_all: meter({ hot: true }) }, { fetched_at: now - 3600 }) };
-    expect(codingMood(plan, now).mood).toBe("calm");
+    expect(codingMood(plan)).toEqual({ mood: "furious", account: "b", meter: "week_all", atLimit: false });
   });
 });
 
