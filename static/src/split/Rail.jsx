@@ -153,6 +153,16 @@ function isValidDropTarget(drag, target) {
   return false;   // no other row kind is draggable
 }
 
+// The rail's × and the lean layout's tiles close a pane the same way.
+export async function closePane(w) {
+  const ok = await confirmDialog(
+    `Close tab "${paneLabel(w)}"?\n\nThis kills its tmux window.`,
+    { okLabel: "Close", danger: true }
+  );
+  if (!ok) return;
+  await apiCall("close tab", `/api/window?${targetQuery(w.target)}`, { method: "DELETE" });
+}
+
 export function Rail() {
   // Drag descriptor (kind/key/trackKey/childKey) — captured on dragStart, read
   // on dragOver/drop. A ref, not state: it must not trigger re-renders mid-drag.
@@ -225,15 +235,7 @@ export function Rail() {
     prefs.setRailCollapsedKey(key, !cur);
   }
 
-  // --- Close / rename actions ----------------------------------------------
-  async function closePane(w) {
-    const ok = await confirmDialog(
-      `Close tab "${paneLabel(w)}"?\n\nThis kills its tmux window.`,
-      { okLabel: "Close", danger: true }
-    );
-    if (!ok) return;
-    await apiCall("close tab", `/api/window?${targetQuery(w.target)}`, { method: "DELETE" });
-  }
+  // --- Pane actions ----------------------------------------------------------
   // Re-open a pane's Claude session on another subscription. NOT a migration:
   // the server spawns a SECOND pane resuming the same transcript under the
   // target account and leaves this one running, so nothing is lost if the
