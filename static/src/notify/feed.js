@@ -70,13 +70,13 @@ export function openFromBanner({ target, data } = {}) {
 const NO_NEWS = { sends: [], flush: [], badge: null };
 
 // One pass -> what to do: { state, recent, held, heldSince, lastBadge,
-// lastCategories } to carry to the next pass, `sends` and `flush` (a
+// categoriesSent } to carry to the next pass, `sends` and `flush` (a
 // summary) to notify, `badge` to set (null: unchanged), `categories` the set
 // to register (null: unchanged). ctx: { state, recent, held, heldSince,
-// lastBadge, lastCategories, editing }, where `editing` is a rename or drag
+// lastBadge, categoriesSent, editing }, where `editing` is a rename or drag
 // in flight. `build` is injectable so a test can make one banner throw.
 export function runPass(ctx, snap, prefs, nowMs, build = payloadFor) {
-  let { state, recent, held, heldSince, lastBadge, lastCategories } = ctx;
+  let { state, recent, held, heldSince, lastBadge, categoriesSent } = ctx;
   const quiet = { quiet_when_focused: prefs.quiet_when_focused };
   // WKWebView throttles setTimeout in a hidden window, so the burst timer can
   // fire long late; the next pass flushes an overdue summary instead. Clearing
@@ -93,24 +93,21 @@ export function runPass(ctx, snap, prefs, nowMs, build = payloadFor) {
   // pending registration the way this one used to.
   let cats = null;
   const out = (extra) => ({
-    state, recent, held, heldSince, lastBadge, lastCategories, ...NO_NEWS, flush, categories: cats,
+    state, recent, held, heldSince, lastBadge, categoriesSent, ...NO_NEWS, flush, categories: cats,
     timerAt: held.length ? heldSince + BURST_MS : null,
     ...extra,
   });
   // null until the first /api/state: unknown, not empty. Seeding from it would
   // announce every waiting pane as new on the first real poll.
   if (snap.alerts === null) return out();
-  // The buttons each banner category carries, sent whole when the set
-  // changes (a new bundle) and on a JS context's first pass (lastCategories
-  // starts undefined), which covers a reload and a recycle.
+  // The buttons each banner category carries, a fixed set: registered on a
+  // JS context's first pass, which covers a reload, a recycle and a new bundle.
   // Ordering (makeDelivery) narrows, not closes, the window: macOS registers
   // categories asynchronously too (tauri.js), so a banner needing a
   // brand-new category can still show no buttons once.
-  const set = categories();
-  const setKey = JSON.stringify(set);
-  if (setKey !== lastCategories) {
-    cats = set;
-    lastCategories = setKey;
+  if (!categoriesSent) {
+    cats = categories();
+    categoriesSent = true;
   }
   // Panes waiting on you, as the rail counts them, not alert rows. Computed
   // before the seeding/editing skip below, so a fresh context that can't seed
@@ -201,7 +198,7 @@ export function startNotifyFeed() {
   started = true;
   const storage = typeof localStorage === "undefined" ? null : localStorage;
   const resumed = resumeState(storage, Date.now());
-  let ctx = { state: null, held: [], heldSince: null, ...resumed, recent: [], lastBadge: undefined, lastCategories: undefined };
+  let ctx = { state: null, held: [], heldSince: null, ...resumed, recent: [], lastBadge: undefined, categoriesSent: false };
   const save = (nowMs) => saveState(storage, ctx.state, nowMs, ctx.held, ctx.heldSince);
   // Shared by the effect and flushHeld, so a registration queued by either
   // one stays ahead of every banner from both.

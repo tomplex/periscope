@@ -191,8 +191,11 @@ describe("runPass", () => {
   it("sends no categories before the first /api/state, but registers them on the first real pass", () => {
     const r = runPass(fresh(), snapOf([], { alerts: null }), PREFS, 0);
     expect(r.categories).toBeNull();
-    expect(r.lastCategories).toBeUndefined();
-    expect(runPass(fresh({ lastCategories: r.lastCategories }), snapOf([win()]), PREFS, 0).categories).not.toBeNull();
+    expect(r.categoriesSent).toBeFalsy();
+    const first = runPass(fresh({ categoriesSent: r.categoriesSent }), snapOf([win()]), PREFS, 0);
+    expect(first.categories).not.toBeNull();
+    // A fixed set: the next pass registers nothing.
+    expect(runPass(fresh({ categoriesSent: first.categoriesSent }), snapOf([win()]), PREFS, 0).categories).toBeNull();
   });
 
   it("registers the category set even on a seeding-skipped first pass (empty windows, or mid-edit)", () => {
