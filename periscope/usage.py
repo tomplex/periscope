@@ -42,7 +42,8 @@ HEADROOM_STALE_S = 600
 # next_at: when the next read is due. data: Headroom's last answer. fails:
 # consecutive failed reads; the answer survives one (a single slow read must
 # not send a launch to the default account) and is dropped at the second.
-_headroom: dict = {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0}
+# missing: the registered ids the last good answer did not list.
+_headroom: dict = {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0, "missing": []}
 _headroom_lock = threading.Lock()
 # No proxy: urllib would send a loopback call through http_proxy or the macOS
 # system proxy. urllib, not httpx: httpx logs every request at INFO.
@@ -79,7 +80,7 @@ def _checked(answer: Any) -> dict:
 
 
 def _refresh_headroom() -> None:
-    data, fails = None, _headroom["fails"] + 1
+    data, fails, missing = None, _headroom["fails"] + 1, _headroom["missing"]
     try:
         with _open(f"{HEADROOM_URL}/usage", timeout=2) as resp:
             data, fails = _checked(json.load(resp)), 0
@@ -87,10 +88,22 @@ def _refresh_headroom() -> None:
         # Once per outage, not once per 15s.
         if fails == 1:
             log.warning("plan usage: no usable answer from Headroom at %s (%r)", HEADROOM_URL, e)
+    if data:
+        missing = [aid for a in store.get_accounts() if (aid := a.get("id")) and aid not in data["claude"]]
+        # Once per set: the read succeeded, so nothing else says why these
+        # accounts drop out of routing.
+        if missing and missing != _headroom["missing"]:
+            log.warning(
+                "plan usage: Headroom does not list account(s) %s, so routing skips them; "
+                "add them to ~/.config/headroom/accounts.json (docs/second-account-setup.md)",
+                ", ".join(missing),
+            )
     with _headroom_lock:
         if fails == 1:
             data = _headroom["data"]
-        _headroom.update(next_at=time.time() + HEADROOM_REFRESH_S, data=data, in_flight=False, fails=fails)
+        _headroom.update(
+            next_at=time.time() + HEADROOM_REFRESH_S, data=data, in_flight=False, fails=fails, missing=missing
+        )
 
 
 def _headroom_usage() -> dict:

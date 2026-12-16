@@ -10,7 +10,9 @@ from periscope import store, usage
 
 
 def _headroom_answers(monkeypatch, body):
-    monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0})
+    monkeypatch.setattr(
+        usage, "_headroom", {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0, "missing": []}
+    )
     monkeypatch.setattr(usage, "_open", lambda url, **kw: io.BytesIO(_json.dumps(body).encode()))
     usage._refresh_headroom()
 
@@ -31,6 +33,21 @@ def test_cached_plan_usage_is_headrooms_reading_for_each_registered_account(monk
     # "zzz" is an account Headroom lists and periscope does not; "b" the reverse.
     _headroom_answers(monkeypatch, {"claude": {"default": reading, "zzz": reading}})
     assert usage.cached_plan_usage() == {"default": reading, "b": {"available": False}}
+
+
+def test_a_registered_account_headroom_does_not_list_is_warned_once_per_set(monkeypatch, clean_state, caplog):
+    # A second account left out of Headroom's accounts.json drops out of
+    # routing although every read succeeds: only this warning says why.
+    body = {"claude": {"default": _reading()}}
+    _headroom_answers(monkeypatch, body)
+    usage._refresh_headroom()
+    registered = store.get_accounts()
+    monkeypatch.setattr(store, "get_accounts", lambda: [*registered, {"id": "c", "label": "C", "config_dir": "/c"}])
+    usage._refresh_headroom()
+    warned = [r.getMessage() for r in caplog.records if "does not list" in r.getMessage()]
+    assert len(warned) == 2
+    assert "account(s) b," in warned[0]
+    assert "account(s) b, c," in warned[1]
 
 
 def test_a_reading_older_than_two_headroom_refetches_is_no_reading(monkeypatch, clean_state):

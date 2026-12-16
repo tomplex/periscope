@@ -203,6 +203,21 @@ shell. `bin/periscope install` writes this into the periscope-owned tmux.conf;
 if the value is wrong or empty, run `bin/periscope install` and re-check — the
 option must be live in the **running** server, not merely correct in the file.
 
+## Step 8 — list the account in Headroom
+
+Periscope routes on Headroom's usage readings (`periscope/usage.py`), and
+Headroom tracks only the default account until it is told about others. Write
+`~/.config/headroom/accounts.json` with the **same ids** as periscope's registry
+(step 1), then quit and reopen Headroom:
+
+```json
+[{"id": "default", "label": "A", "config_dir": ""},
+ {"id": "b", "label": "B", "config_dir": "/Users/<you>/.claude-b"}]
+```
+
+An id that Headroom does not list reads as no data, so routing skips that
+account. Periscope logs `Headroom does not list account(s) …` when that happens.
+
 ## Verify
 
 | Check | Command | Expect |
@@ -213,6 +228,7 @@ option must be live in the **running** server, not merely correct in the file.
 | Config shared | `readlink ~/.claude-b/skills ~/.claude-b/projects` | paths under `~/.claude` |
 | Hooks registered | the step-5 python | `pane_session_hook.py` ×2 |
 | periscope sees both | dashboard header spawn-account pin | chips `auto`, A and B |
+| Headroom reads both | `curl -s --noproxy '*' 127.0.0.1:17380/usage \| python3 -c 'import json,sys; print({k: v["available"] for k, v in json.load(sys.stdin)["claude"].items()})'` | `{'default': True, 'b': True}` |
 | Launch works | launcher → Account picker → **B** → New tab | rail row chips the pane as B |
 | Reads work for B | that pane's Transcript tab | renders its conversation |
 
