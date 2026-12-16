@@ -5,8 +5,12 @@ Caller passes a repo path + new branch name + optional base. We:
   2. Resolve default branch via `git symbolic-ref refs/remotes/origin/HEAD`,
      fallback `main`/`master`.
   3. `git fetch origin <base>` (non-fatal — proceed with stale tracking
-     ref on failure, surface a warning).
-  4. `git worktree add -b <branch> <path> origin/<base>`. Path layout
+     ref on failure, surface a warning), then `origin <branch>`: a miss
+     means origin has no such branch.
+  4. `git worktree add -b <branch> <path> origin/<base>`, or, when origin
+     has the branch, `--track -b <branch> <path> origin/<branch>`. A local
+     branch is checked out instead, fast-forwarded to origin's first when
+     it is behind. Path layout
      is hardcoded sibling: `~/dev/worktrees/<repo-basename>/<branch>`
      (with `/` in branch → `-` for path safety), suffixed `-2`, `-3`, …
      when a drifted worktree already squats that name.
@@ -17,9 +21,9 @@ Idempotent: step 4 is skipped and the existing path returned when `branch`
 is already checked out in some worktree of the repo (git permits only one),
 decided under the lock off a FRESH `git worktree list`.
 
-Local default-branch ref is NOT touched. Local main-checkout HEAD is
-NOT touched. See the workflow-management spec §Verb 1 + the v1
-worktree-integration spec §"Pre-spawn fetch".
+Local default-branch ref is NOT touched, even when <branch> is it. Local
+main-checkout HEAD is NOT touched. See the workflow-management spec §Verb 1
++ the v1 worktree-integration spec §"Pre-spawn fetch".
 """
 
 import os
@@ -158,6 +162,11 @@ def worktree_add(repo: str, path: str, args: list[str]) -> tuple[int, str]:
     return code, out
 
 
+def _is_ancestor(repo: str, ancestor: str, ref: str) -> bool:
+    """True when `ancestor` is `ref` or behind it."""
+    return _run(["git", "-C", repo, "merge-base", "--is-ancestor", ancestor, ref], timeout=10.0)[0] == 0
+
+
 def _branch_exists(repo: str, branch: str) -> bool:
     """True when `branch` is already a local ref in `repo`."""
     code, _ = _run(
@@ -176,7 +185,10 @@ def spawn_worktree(
     """Create a worktree of `repo` at branch `branch`, forked from
     `origin/<base_branch>` (or the detected default branch).
 
-    When `fetch=True` (default), fetches origin/<base> first. When
+    When `fetch=True` (default), fetches origin/<base> first, then origin's
+    `branch`: a branch only origin has tracks it, and a local one that is
+    behind it moves forward (one ahead stays; one that diverged stays, with
+    a warning). When
     `fetch=False`, skips the network call and forks from the local
     <base_branch> ref directly, intended for new-worktree-tab callers
     where `base_branch` is the project's own (typically unpushed)
@@ -189,7 +201,8 @@ def spawn_worktree(
         "branch": <new branch name as created>,
         "reused": <True when an existing worktree on `branch` was returned
                    rather than a new one created>,
-        "warning": <optional message about non-fatal fetch failure>,
+        "warning": <optional message about a non-fatal fetch failure, or a
+                    local branch that diverged from origin's>,
       }
 
     Raises:
@@ -222,11 +235,18 @@ def spawn_worktree(
     # to fetch and don't need the remote to be up to date.
     # Phase-1's repo_locks.py:33-35 documents this: "Callers should hold
     # the lock only across the git mutation itself, not surrounding work."
+    on_origin = False
     if fetch:
         fetch_code, fetch_out = _run(["git", "-C", repo, "fetch", "origin", base], timeout=30.0)
         if fetch_code != 0:
             warning = f"fetch failed: origin/{base} may be stale ({fetch_out!r})"
             log.warning("worktree_spawn: %s", warning)
+        elif branch != base:
+            # Without origin's own `branch`, a teammate's PR branch was forked from <base>, and a stale local one
+            # opened behind origin. A miss (origin has no such branch: the usual new branch) keeps the fork. Skipped
+            # for <base>, whose local ref this module never moves, and after a failed fetch: one timeout is enough.
+            ref = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
+            on_origin = _run(["git", "-C", repo, "fetch", "origin", ref], timeout=30.0)[0] == 0
 
     with repo_lock(repo):
         # Idempotent: a branch already checked out somewhere comes back as THAT
@@ -258,7 +278,16 @@ def spawn_worktree(
         # launcher and the omnibox's BranchTarget — the "open something that
         # isn't currently open" gap.
         if _branch_exists(repo, branch):
+            if on_origin:
+                local, remote = f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"
+                if _is_ancestor(repo, local, remote):
+                    # No worktree has the branch (checked above, under this lock), so no checkout goes stale.
+                    _run(["git", "-C", repo, "update-ref", local, remote])
+                elif not _is_ancestor(repo, remote, local):
+                    warning = f"{branch} has diverged from origin/{branch}: the worktree has the local branch"
             code, out = worktree_add(repo, wt_path_str, [wt_path_str, branch])
+        elif on_origin:
+            code, out = worktree_add(repo, wt_path_str, ["--track", "-b", branch, wt_path_str, f"origin/{branch}"])
         else:
             # With fetch=True the fresh remote ref is the source of truth.
             # With fetch=False the local ref is what we want — typically
