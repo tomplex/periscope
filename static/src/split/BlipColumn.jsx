@@ -21,6 +21,7 @@ import { nextEntries, openNextEntry, selectPane, selectReviewsQueue, waitingSinc
 import { paneBlip } from "./attention.js";
 import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
 import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
+import { closePane } from "./Rail.jsx";
 import { PrChipText } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, sonarRows, tildify } from "./railTree.js";
 import { blipWords } from "./SonarStrip.jsx";
@@ -48,7 +49,7 @@ function Tile({ tile, isSel, wide, fly }) {
   // the facts as the name, the narrator line as the description.
   const label = [`${paneLabel(w)}: ${words}`, tildify(w.cwd), w.branch, w.git !== "clean" && w.git, w.pr && `PR #${w.pr}`]
     .filter(Boolean).join(", ");
-  return (
+  const button = (
     <button type="button" class={`blip-col-tile${isSel ? " is-selected" : ""}`} onClick={tile.open}
             aria-label={label} aria-describedby={narration ? narrationId : undefined} aria-current={isSel ? "true" : undefined}
             onPointerEnter={show} onFocus={show} onPointerLeave={fly.hide} onBlur={fly.close}>
@@ -62,6 +63,15 @@ function Tile({ tile, isSel, wide, fly }) {
         </>
       )}
     </button>
+  );
+  // A narrow tile is too small to hold a second button.
+  if (!wide) return button;
+  return (
+    <div class="blip-col-tile-wrap">
+      {button}
+      <button type="button" class="blip-col-close" title="kill this tab" aria-label={`Close ${paneLabel(w)}`}
+              onClick={() => closePane(w)}>×</button>
+    </div>
   );
 }
 
