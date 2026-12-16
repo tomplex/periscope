@@ -95,6 +95,13 @@ def test_patch_prefs_ui_panel_visibility_round_trips(client, clean_state):
     assert r.json()["ui"]["side_hidden"] is True
 
 
+def test_patch_prefs_ui_blip_column_wide_round_trips(client, clean_state):
+    r = client.patch("/api/prefs/ui", json={"blip_column_wide": True})
+    assert r.json()["ui"]["blip_column_wide"] is True
+    r = client.patch("/api/prefs/ui", json={"blip_column_wide": False})
+    assert r.json()["ui"]["blip_column_wide"] is False
+
+
 @pytest.mark.parametrize("critter", TAMA_CRITTERS)
 def test_patch_prefs_ui_tama_critter_round_trips(client, clean_state, critter):
     r = client.patch("/api/prefs/ui", json={"tama_critter": critter})
@@ -145,6 +152,19 @@ def test_patch_prefs_ui_rejects_unknown_tab_tint(client, clean_state):
     r = client.patch("/api/prefs/ui", json={"tab_tint": "loud"})
     assert r.status_code == 400
     assert "tab_tint" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("layout", ["classic", "lean"])
+def test_patch_prefs_ui_layout_round_trips(client, clean_state, layout):
+    r = client.patch("/api/prefs/ui", json={"layout": layout})
+    assert r.status_code == 200
+    assert r.json()["ui"]["layout"] == layout
+
+
+def test_patch_prefs_ui_rejects_unknown_layout(client, clean_state):
+    r = client.patch("/api/prefs/ui", json={"layout": "grid"})
+    assert r.status_code == 400
+    assert "layout" in r.json()["detail"]
 
 
 def test_patch_prefs_ui_tab_colour_names_are_trimmed_and_empties_dropped(client, clean_state):

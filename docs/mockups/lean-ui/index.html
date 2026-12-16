@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>periscope · leaner UI prototypes</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  body { overflow: auto; }
+  .page { max-width: 1220px; margin: 0 auto; padding: 40px 32px 80px; }
+  h1 { font: 600 22px/1.2 var(--sans); letter-spacing: -0.01em; color: var(--fg-0); margin: 0 0 8px; }
+  h2 { font: 600 15px/1.3 var(--sans); color: var(--fg-0); margin: 0 0 6px; }
+  p { margin: 0 0 10px; max-width: 70ch; }
+  .lede { color: var(--fg-2); margin-bottom: 32px; }
+  .weight { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin: 12px 0 44px; padding: 16px 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
+  .weight div { font-size: 12px; color: var(--fg-2); }
+  .weight b { display: block; color: var(--fg-0); font-weight: 600; font-size: 13px; margin-bottom: 3px; }
+  .proto { display: grid; grid-template-columns: 720px 1fr; gap: 28px; margin-bottom: 48px; align-items: start; }
+  .frame { width: 720px; height: 450px; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 12px 32px oklch(0 0 0 / .35); background: var(--bg-0); }
+  .frame iframe { width: 1440px; height: 900px; border: 0; transform: scale(.5); transform-origin: 0 0; }
+  .proto ul { margin: 6px 0 12px; padding-left: 18px; font-size: 12px; color: var(--fg-1); }
+  .proto li { margin-bottom: 4px; }
+  .proto li::marker { color: var(--fg-4); }
+  .idea { color: var(--fg-1); }
+  .risk { font-size: 12px; color: var(--fg-2); border-left: 2px solid var(--s-working); padding-left: 10px; }
+  .open { font-size: 12px; color: var(--accent); text-decoration: none; display: inline-block; margin-top: 10px; }
+  .open:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .shared { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; padding-top: 20px; border-top: 1px solid var(--line-soft); }
+  .shared ul { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
+  .shared li { margin-bottom: 4px; }
+  .k { font-family: var(--mono); font-size: 11px; color: var(--fg-2); }
+</style>
+</head>
+<body>
+<main class="page">
+  <h1>A leaner periscope: three prototypes</h1>
+  <p class="lede">Same world as today: the tokens, blips, glyphs and Clawd come from <span class="k">DESIGN.md</span>. Only the layout changes. Each frame is live: click blips and rows, press <span class="kbd">⌘K</span>, <span class="kbd">I</span> for details, and <span class="kbd">\</span> in A for the full rail. The panes are invented.</p>
+
+  <h2>What weighs today</h2>
+  <div class="weight">
+    <div><b>A two-row header</b>Plus Clawd's 136 × 96 device. The spawn pins keep 15 chips on screen for a choice you make only when you open a pane.</div>
+    <div><b>State said four times</b>The header counts, the sonar strip and its legend, the NEXT section, and each row's stripe.</div>
+    <div><b>Four nested containers</b>Rail tray, then a bordered track card, then a branch cluster, then the lifted pane card.</div>
+    <div><b>Two strips and a column</b>The pane header and the tab strip sit above the terminal. The 280px inspector stays open.</div>
+  </div>
+
+  <section class="proto">
+    <div class="frame"><iframe src="a-blip-column.html" title="Prototype A" loading="lazy"></iframe></div>
+    <div>
+      <h2>A. The terminal owns the screen</h2>
+      <p class="idea">The rail shrinks to a 52px column of blips, grouped by track, with what wants you at the top. Hover a blip for its name and its last line. The full tree slides out on <span class="kbd">\</span> or a click on the cursor.</p>
+      <ul>
+        <li>No header. The pane bar is the only top row.</li>
+        <li>Header actions go into <span class="kbd">⌘K</span>.</li>
+        <li>Clawd and the usage meter sit at the foot of the column.</li>
+      </ul>
+      <p class="risk">Names hide until you hover. You find panes by position, so this works only if your tracks stay stable.</p>
+      <a class="open" href="a-blip-column.html">Open A full size →</a>
+    </div>
+  </section>
+
+  <section class="proto">
+    <div class="frame"><iframe src="b-sonar-header.html" title="Prototype B" loading="lazy"></iframe></div>
+    <div>
+      <h2>B. The sonar strip is the header</h2>
+      <p class="idea">One 44px header holds the whole fleet: each track's label and its blips in one line. <b>Next</b> opens the queue as a popover. The rail below is a plain tree: one line per pane, and two only for the selected pane or one that asks.</p>
+      <ul>
+        <li>The sonar strip, legend, NEXT section and counts leave the rail.</li>
+        <li>Track cards lose their borders. Labels and spacing group the panes.</li>
+        <li>A branch line shows only where two panes share a branch.</li>
+      </ul>
+      <p class="risk">The Next queue is one click away, not always open. A pane that asks still shows its reason in the tree, and its blip pulses in the header.</p>
+      <a class="open" href="b-sonar-header.html">Open B full size →</a>
+    </div>
+  </section>
+
+  <section class="proto">
+    <div class="frame"><iframe src="c-track-tabs.html" title="Prototype C" loading="lazy"></iframe></div>
+    <div>
+      <h2>C. Tracks become tabs</h2>
+      <p class="idea">Tracks move to tabs across the top. Each tab carries its blips, so you still see every agent at once. The rail shows one track, with room for each pane's last line. <b>Next</b> is the first tab.</p>
+      <ul>
+        <li>The rail is short, so each row gets two lines without scrolling.</li>
+        <li>Switching tracks is one click or one key, like browser tabs.</li>
+        <li>Next is a tab of its own, with the reasons.</li>
+      </ul>
+      <p class="risk">You see one track's names at a time. Cross-track work, such as a review in one track and a fix in another, needs a tab switch.</p>
+      <a class="open" href="c-track-tabs.html">Open C full size →</a>
+    </div>
+  </section>
+
+  <div class="shared">
+    <div>
+      <h2>Kept in all three</h2>
+      <ul>
+        <li>The pane header and the tabs merge into one 36px bar: name, branch, PR, ticket, context, then Terminal, Transcript, Changes.</li>
+        <li>History, + new, reviews, cleanup, settings and commands go into <span class="kbd">⌘K</span>.</li>
+        <li>The spawn pins and the resource pill go into the usage popover.</li>
+        <li>The inspector becomes a Details drawer on <span class="kbd">I</span>.</li>
+        <li>Clawd keeps a smaller device and holds up a card when a pane asks. A click takes you there.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Not built yet</h2>
+      <ul>
+        <li>One header row over today's rail, with no change to the rail.</li>
+        <li>An inbox rail: the Next queue at the top, then a flat list.</li>
+        <li>Accordion tracks: only the current track opens.</li>
+        <li>Two modes: a full-width glance board, and a work view.</li>
+      </ul>
+    </div>
+  </div>
+</main>
+</body>
+</html>

@@ -13,8 +13,10 @@
 // Rename is inline (double-click the label): the label becomes an uncontrolled
 // <input>; Enter/blur commit, Escape cancels. A `settled` guard reproduces the
 // vanilla Enter-then-blur double-submit protection.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { accountLabel, multiAccount } from "../accounts.js";
+import { doubleClickWait } from "../doubleClick.js";
+import { useEscape } from "../hooks/useEscape.js";
 import { blipReason } from "../notify/copy.js";
 import { getTabColourName } from "../prefs.js";
 import { profileLabel } from "../profiles.js";
@@ -22,6 +24,7 @@ import { AGENT_META, memHint, paneLabel, prStateMeta, prUrl, relTime } from "../
 import { waitTier } from "./attention.js";
 import { ctxClass } from "./ctxBand.js";
 import { linearTicket } from "./linearTicket.js";
+import { LEAN } from "./panels.js";
 import { isPaneMenuOpen, openPaneMenu, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
 
 // Narrator status dims after 15 min: the work moved on (or the pane went
@@ -33,6 +36,13 @@ function ciClass(ci) {
   if (ci === "✗") return "bad";
   if (ci === "⟳") return "running";
   return "neutral";
+}
+
+// A PR chip's text: the number and, on an open PR, the CI glyph in its colour
+// (moot on a merged or closed PR, so a stale ✓/✗ can't ride a landed one).
+export function PrChipText({ w }) {
+  const ci = w.ci && !prStateMeta(w.pr_state).cls;
+  return <>#{w.pr}{ci ? <span class={`pane-ci pane-ci-${ciClass(w.ci)}`}> {w.ci}</span> : null}</>;
 }
 
 // Status-line model field carries a parenthetical context window ("Opus 4.8
@@ -85,11 +95,14 @@ function RailLabel({ label, kind, renameable, onCommit }) {
     const next = (value || "").trim();
     if (next && next !== label) onCommit(next);
   }
-  function cancel() {
+  const cancel = useCallback(() => {
     if (settled.current) return;
     settled.current = true;
     setEditing(false);
-  }
+  }, []);
+  // On the Escape stack, so Escape cancels even while an overlay under the
+  // input (the lean layout's slid-out rail) also closes on Escape.
+  useEscape(cancel, editing);
 
   if (editing) {
     return (
@@ -109,7 +122,6 @@ function RailLabel({ label, kind, renameable, onCommit }) {
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Enter") { e.preventDefault(); commit(e.currentTarget.value); }
-            else if (e.key === "Escape") { e.preventDefault(); cancel(); }
           }}
           onBlur={(e) => commit(e.currentTarget.value)}
         />
@@ -154,6 +166,14 @@ function blipWhy(w, blip) {
 // branch cluster, whose header already names it. The user's tab colour tints
 // the whole card. Hover shows pin, ⋯ and kill; ⋯ and a right-click open the
 // pane menu (PaneMenu.jsx) with the rest.
+// A click on a pane row picks it. In lean a pick closes the rail, so a click
+// on the pane's name picks one double-click later, and the double-click
+// cancels that pick (`wait`) to rename the pane instead (RailLabel).
+export function paneRowClick(e, pick, wait) {
+  if (!LEAN || !e.target.closest(".rail-label")) pick();
+  else if (e.detail === 1) wait.later(pick);
+}
+
 export function PaneRow({
   w, chip, blip, selectedKey, onSelect, onClose, onRename, dim, dragProps, dropPos,
   pinned, onTogglePin, waitingSince, showBranch,
@@ -178,15 +198,15 @@ export function PaneRow({
   const ctxCls = ctxClass(w);
   const menuActions = { onTogglePin, onMoveAccount, onToggleNamePin, onOpenInEditor, onClose };
   const menuOpen = isPaneMenuOpen(w.pid);
+  const [nameWait] = useState(doubleClickWait);
+  useEffect(() => nameWait.cancel, [nameWait]);
 
   // PR + Linear as clickable chips: PR on line 1 (compact) or the footer
   // (expanded), Linear on the bottom line or the footer. stop-prop so
   // clicking the chip opens the link without also selecting the pane (#4).
-  // CI glyph is moot on a merged/closed PR — suppress it so a stale ✓/✗ can't
-  // ride a landed PR.
   const prMeta = prStateMeta(w.pr_state);
   const prTitle = `PR #${w.pr}${prMeta.suffix}`;
-  const prInner = <>#{w.pr}{w.ci && !prMeta.cls ? <span class={`pane-ci pane-ci-${ciClass(w.ci)}`}> {w.ci}</span> : null}</>;
+  const prInner = <PrChipText w={w} />;
   const prChip = w.pr && (
     prHref
       ? <a class={`pane-pill pane-pill-pr ${prMeta.cls}`} href={prHref} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()} title={prTitle}>{prInner}</a>
@@ -228,7 +248,8 @@ export function PaneRow({
       class={`rail-row child-row pane-row pane-blip-${blip}${expanded ? " pane-expanded" : ""}${sel ? " selected" : ""}${tabColourClass(colour)}${menuOpen ? " is-menu-open" : ""}${dimCls}${drop}`}
       data-drop-pos={dropPos || undefined}
       draggable
-      onClick={() => onSelect(k)}
+      onClick={(e) => paneRowClick(e, () => onSelect(k), nameWait)}
+      onDblClickCapture={nameWait.cancel}
       onContextMenu={(e) => {
         // A link and a text field keep the browser's own menu: Copy Link, Paste.
         if (e.target.closest("a, input, textarea")) return;
@@ -376,17 +397,14 @@ export function TrackRow({
   // track for that repo tends to be named — the icon is the only distinction.
   const icon = kind === "goal" ? "⧉" : "🗀";
 
-  // Close the menu on any outside click / Escape while it's open.
+  // Close the menu on any outside click or Escape while it's open.
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useEscape(closeMenu, menuOpen);
   useEffect(() => {
     if (!menuOpen) return;
     const onDoc = (e) => { if (!e.target.closest(".track-menu")) setMenuOpen(false); };
-    const onKey = (e) => { if (e.key === "Escape") setMenuOpen(false); };
     document.addEventListener("click", onDoc, true);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("click", onDoc, true);
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("click", onDoc, true);
   }, [menuOpen]);
 
   return (

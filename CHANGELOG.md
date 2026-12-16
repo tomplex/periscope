@@ -3,6 +3,26 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.6.1 — 2026-12-15
+
+A new, narrower layout to try, and account routing for Claudes that
+periscope did not launch.
+
+- **Lean layout.** Open `/?layout=lean` to try it. A thin column of tiles
+  replaces the rail: one tile for each pane, with its name, state and
+  status line. Widen the column to see each pane's folder, branch, diff
+  and PR. Hover a tile to see the full card. The rail slides out when you
+  need it, and the pane header and tabs share one row. The `⋯` button
+  holds the header's actions and meters. The classic layout does not
+  change.
+- **Account routing.** `python -m periscope.route` picks the account and
+  model for a Claude that you launch outside periscope, with the same
+  rules that periscope uses for its own launches.
+- **Double-click.** A double-click now waits 500 ms, the macOS default,
+  everywhere. This includes the update click on Clawd.
+- **Escape on the rail.** Escape cancels a rename and closes the track
+  menu before it closes anything else.
+
 ## v0.6.0 — 2026-12-05
 
 Settings now tells you which periscope you run, and the pane header names

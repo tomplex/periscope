@@ -38,14 +38,14 @@ const POLL_MS = 2000;
 // The popover's open state, at module level so Clawd's parcel
 // (chrome/clawdClick.js) opens this same popover — the same commit list and
 // button as the pill, never a second, unreviewed way to start an update.
-const popoverOpen = signal(false);
+export const updatePopoverOpen = signal(false);
 let focusOnOpen = false;
 
 // Opened from the mascot, focus moves to the update button: the pill sits far
 // earlier in tab order, and the dialog announces nothing.
 export function openUpdatePopover({ focus = false } = {}) {
   focusOnOpen = focus;
-  popoverOpen.value = true;
+  updatePopoverOpen.value = true;
 }
 // The updater re-provisions (plist rewrite, bootout/bootstrap, hook install)
 // then waits for healthz. Past this, stop polling and let the banner speak.
@@ -72,12 +72,12 @@ export function ReleaseNotes({ releases }) {
 export function UpdatePill() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const open = popoverOpen.value;
-  const setOpen = (v) => { popoverOpen.value = v; };
+  const open = updatePopoverOpen.value;
+  const setOpen = (v) => { updatePopoverOpen.value = v; };
   const [releases, setReleases] = useState(null);
   const ref = useRef(null);
   const goRef = useRef(null);
-  const close = useCallback(() => { popoverOpen.value = false; }, []);
+  const close = useCallback(() => { updatePopoverOpen.value = false; }, []);
   usePopoverDismiss(ref, open, close);
   const info = updateInfo.value;
   const behind = info?.behind || 0;

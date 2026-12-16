@@ -11,7 +11,8 @@
 // .drag-over-bottom, and the body.commands-modal-open class.
 //
 // The opener is registered on window (#open-commands lives in the Preact
-// <Header>) — same imperative-by-id bridge the other secondary modals use.
+// <Header>, or in the lean layout's <BlipColumn>) — same imperative-by-id
+// bridge the other secondary modals use.
 import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { useEscape } from "../hooks/useEscape.js";
@@ -92,8 +93,8 @@ function Row({ c, i, onDragState }) {
 export function CommandsModal() {
   useEscape(close, open.value);
 
-  // Register the opener so the Preact <Header>'s #open-commands button drives
-  // this modal. Wired by id, the same bridge <Grid> uses for header buttons.
+  // Register the opener so the #open-commands button (in <Header> or
+  // <BlipColumn>) drives this modal. Wired by id, the same bridge <Grid> uses for header buttons.
   useEffect(() => {
     const btn = document.getElementById("open-commands");
     if (btn) btn.addEventListener("click", openCommandsModal);

@@ -10,6 +10,7 @@ import { alerts, dismissedAlertIds, dismissedNeedsPids, dismissedReadyPids, rail
 import { onNotificationClick } from "../tauri.js";
 import { buildNext, isSoftQuestion, nextToOpen } from "./attention.js";
 import { releaseFreeze } from "./layoutFreeze.js";
+import { closeLeanRail } from "./panels.js";
 
 // The pushed feed IS the read model — re-exported so consumers keep importing
 // alerts from the module that owns their semantics.
@@ -20,6 +21,12 @@ export const alertItems = alerts;
 // the poll: the time only stands in for a question's missing needs_since.
 export const nextEntries = computed(() => buildNext(windows.value, alerts.value, dismissedAlertIds.value,
   dismissedNeedsPids.value, dismissedReadyPids.value, Math.floor(Date.now() / 1000)));
+
+// The panes Next lists as asking, and since when. Every blip takes its asks
+// from here (attention.paneBlip), so the strip, the blip column, Next's
+// stripes, PINNED and the tree rows can't disagree about a pane's state.
+export const waitingSince = computed(() =>
+  new Map(nextEntries.value.filter((e) => e.kind === "asks" && e.w).map((e) => [e.w.pid, e.since])));
 
 // Which pane the rail has selected, or null. railSelection is a string
 // highlight-key ("pane:<pid>" | "review:<repo>/<slug>" | "reviews" | null) —
@@ -42,6 +49,7 @@ export function revealPane(target) {
 // Select a live window inline in the rail, as clicking its row does.
 export function selectPane(w) {
   if (!w?.pid) return;
+  closeLeanRail();
   railSelection.value = `pane:${w.pid}`;
   prefs.setLastSelected({ kind: "pane", pid: w.pid });
 }

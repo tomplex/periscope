@@ -99,6 +99,10 @@ class UIPatch(BaseModel):
     # Navigator / context-column visibility (the filter bar's panel toggles).
     rail_hidden: bool | None = None
     side_hidden: bool | None = None
+    # Settings → Layout: "classic" or "lean". A ?layout= in the URL wins.
+    layout: str | None = None
+    # The lean layout's blip column: wide or narrow.
+    blip_column_wide: bool | None = None
     # Clawd's day log, the local "YYYY-MM-DDTHH:MM" a PR last merged / usage
     # last went furious: the header tamagotchi's evening follows what happened
     # today, and /api/state can't say when a PR merged, only that it has. The
@@ -137,6 +141,8 @@ def patch_prefs_ui(body: UIPatch):
     for key in ("ui_font", "code_font"):
         if key in patch and patch[key] not in FONT_IDS:
             raise HTTPException(400, f"invalid {key}: {patch[key]!r}")
+    if "layout" in patch and patch["layout"] not in ("classic", "lean"):
+        raise HTTPException(400, f"invalid layout: {patch['layout']!r}")
     if "tab_tint" in patch and patch["tab_tint"] not in TAB_TINTS:
         raise HTTPException(400, f"invalid tab_tint: {patch['tab_tint']!r}")
     if "tab_colour_names" in patch:

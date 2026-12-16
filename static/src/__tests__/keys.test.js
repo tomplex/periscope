@@ -110,3 +110,18 @@ describe("isNextKey", () => {
     expect(isNextKey(j({ metaKey: true, repeat: true }))).toBe(false);
   });
 });
+
+// The lean layout has no header, so installKeys is ⌘/'s only path there.
+describe("⌘/", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(["metaKey", "ctrlKey"])("opens the history search on %s and /", (mod) => {
+    vi.stubGlobal("window", { location: { href: "/" } });
+    const target = new EventTarget();
+    installKeys(target);
+    const ev = Object.assign(new Event("keydown", { cancelable: true }), { key: "/", metaKey: false, ctrlKey: false, [mod]: true });
+    target.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(window.location.href).toBe("/history");
+  });
+});

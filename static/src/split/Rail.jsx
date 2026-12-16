@@ -36,11 +36,12 @@ import { currentFilter, dragState, projects, railSelection, reviews, tracks, win
 import { track } from "../track.js";
 import { apiCall, paneLabel, targetQuery } from "../util.js";
 import { ActivitySection, NextQueue, PinnedSection } from "./AttentionSections.jsx";
-import { nextEntries, selectReview, selectReviewsQueue } from "./alertFeed.js";
+import { selectReview, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
-import { railFocused, railHovered } from "./layoutFreeze.js";
+import { freezeLatch } from "./layoutFreeze.js";
+import { closeLeanRail } from "./panels.js";
 import { BranchRow, PaneRow, ReviewRow, TrackRow } from "./RailRows.jsx";
-import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, trackKind, trackLabel } from "./railTree.js";
+import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, sonarRows, trackKind, trackLabel } from "./railTree.js";
 import { SectionHeader } from "./SectionHeader.jsx";
 import { SonarStrip } from "./SonarStrip.jsx";
 import { PaneMenu } from "./PaneMenu.jsx";
@@ -152,6 +153,16 @@ function isValidDropTarget(drag, target) {
   return false;   // no other row kind is draggable
 }
 
+// The rail's × and the lean layout's tiles close a pane the same way.
+export async function closePane(w) {
+  const ok = await confirmDialog(
+    `Close tab "${paneLabel(w)}"?\n\nThis kills its tmux window.`,
+    { okLabel: "Close", danger: true }
+  );
+  if (!ok) return;
+  await apiCall("close tab", `/api/window?${targetQuery(w.target)}`, { method: "DELETE" });
+}
+
 export function Rail() {
   // Drag descriptor (kind/key/trackKey/childKey) — captured on dragStart, read
   // on dragOver/drop. A ref, not state: it must not trigger re-renders mid-drag.
@@ -177,12 +188,9 @@ export function Rail() {
   // Across-all-windows pid → window map (the flat per-track tab lists).
   const windowsByPid = {};
   for (const w of live) windowsByPid[w.pid] = w;
-  // The panes Next lists as asking, and since when. The rail's one paneBlip
-  // takes its asks from them, and the strip, the Next cards' stripes, PINNED
-  // and the tree rows all read it, so they can't disagree about a pane's state.
-  const waitingSince = new Map(nextEntries.value.filter((e) => e.kind === "asks" && e.w).map((e) => [e.w.pid, e.since]));
+  const waiting = waitingSince.value;
   const nowS = Math.floor(Date.now() / 1000);
-  const blipOf = (w) => paneBlip(w, nowS, waitingSince.has(w.pid));
+  const blipOf = (w) => paneBlip(w, nowS, waiting.has(w.pid));
   // Registry rows feed EMPTY goal tracks into the tree.
   const allTracks = tracks.value;
   const trackOf = (w) => trackLabel(w.track_id, live, allTracks);
@@ -192,16 +200,11 @@ export function Rail() {
       tabsByTrack: prefs.getTabsByTrack(),
     }, allTracks
   );
-  const stripTracks = trackOrder
-    .filter((t) => (tabsByTrack[t] || []).length > 0)
-    .map((t) => ({
-      id: t, label: trackLabel(t, live, allTracks),
-      panes: tabsByTrack[t].map((pid) => windowsByPid[pid]).filter(Boolean),
-    }));
+  const sonar = sonarRows(trackOrder, tabsByTrack, live, allTracks);
   // A scope whose track has emptied or gone is cleared, not just bypassed: the
   // strip has no line left to show it, so the track's next pane mustn't narrow
   // the tree again without warning.
-  const scoped = stripTracks.some((t) => t.id === trackScope);
+  const scoped = sonar.some((t) => t.id === trackScope);
   useEffect(() => {
     if (!scoped && trackScope !== "all") setTrackScope("all");
   }, [scoped, trackScope]);
@@ -212,6 +215,7 @@ export function Rail() {
 
   // --- Selection -----------------------------------------------------------
   function selectKey(key) {
+    closeLeanRail();
     if (key === "reviews") { selectReviewsQueue(); return; }
     if (key.startsWith("review:")) {
       const k = key.slice("review:".length); const i = k.indexOf("/");
@@ -231,15 +235,7 @@ export function Rail() {
     prefs.setRailCollapsedKey(key, !cur);
   }
 
-  // --- Close / rename actions ----------------------------------------------
-  async function closePane(w) {
-    const ok = await confirmDialog(
-      `Close tab "${paneLabel(w)}"?\n\nThis kills its tmux window.`,
-      { okLabel: "Close", danger: true }
-    );
-    if (!ok) return;
-    await apiCall("close tab", `/api/window?${targetQuery(w.target)}`, { method: "DELETE" });
-  }
+  // --- Pane actions ----------------------------------------------------------
   // Re-open a pane's Claude session on another subscription. NOT a migration:
   // the server spawns a SECOND pane resuming the same transcript under the
   // target account and leaves this one running, so nothing is lost if the
@@ -460,7 +456,7 @@ export function Rail() {
           onTogglePin={() => prefs.togglePin(w.pid)}
           onToggleNamePin={() => toggleNamePin(w)}
           onOpenInEditor={() => openInEditor(w)}
-          waitingSince={waitingSince.get(w.pid)}
+          waitingSince={waiting.get(w.pid)}
         />
       ));
   }
@@ -484,16 +480,11 @@ export function Rail() {
       aria-label="tracks rail"
       // Layout-freeze latch: while the pointer or keyboard focus is in the
       // rail, the strip and Next hold their membership so a row can't move out
-      // from under the cursor mid-click. Only :focus-visible counts, so a
-      // button a mouse click focused doesn't keep the rail held once the
-      // pointer leaves. See layoutFreeze.js.
-      onMouseEnter={() => { railHovered.value = true; }}
-      onMouseLeave={() => { railHovered.value = false; }}
-      onFocusIn={(e) => { railFocused.value = e.target.matches(":focus-visible"); }}
-      onFocusOut={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) railFocused.value = false; }}
+      // from under the cursor mid-click. See layoutFreeze.js.
+      {...freezeLatch}
     >
       <SonarStrip
-        tracks={stripTracks}
+        rows={sonar}
         blipOf={blipOf}
         selectedKey={selectedKey}
         scope={trackScope}

@@ -246,6 +246,15 @@ export function setTabTint(id) {
   return patchUI({ tab_tint: id });
 }
 
+// Settings → Layout: "classic" or "lean". Unset is classic.
+export function getLayout() {
+  return P().ui?.layout;
+}
+
+export function setLayout(id) {
+  return patchUI({ layout: id });
+}
+
 // ── One-time localStorage → server migration ─────────────────────────────
 
 async function migrateLocalStorage() {
@@ -430,6 +439,15 @@ export function getPanelHidden(which) {
 
 export function setPanelHidden(which, hidden) {
   return patchUI({ [`${which}_hidden`]: hidden });
+}
+
+// The lean layout's blip column: wide (tiles with names) or narrow (blips only).
+export function getBlipColumnWide() {
+  return !!P().ui?.blip_column_wide;
+}
+
+export function setBlipColumnWide(wide) {
+  return patchUI({ blip_column_wide: wide });
 }
 
 // Per-pane detail-mode toggle (split view). Reactive via prefsSignal — read

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>periscope · A · blip column</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  .app { display: grid; grid-template-columns: 52px minmax(0, 1fr) 0; height: 100vh; }
+  .app.with-drawer { grid-template-columns: 52px minmax(0, 1fr) 300px; }
+  .col { background: var(--bg-0); border-right: 1px solid var(--line-soft); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 4px; min-height: 0; }
+  .home { width: 32px; height: 30px; border-radius: 6px; display: grid; place-items: center; }
+  .home:hover, .home[aria-expanded="true"] { background: var(--bg-1-hi); }
+  .grp { display: grid; grid-template-columns: 12px 22px; column-gap: 4px; padding: 8px 0; width: 100%; justify-content: center; border-top: 1px solid var(--line-soft); }
+  .grp:first-of-type { border-top: 0; }
+  .vl { writing-mode: vertical-rl; transform: rotate(180deg); justify-self: center; align-self: start; white-space: nowrap; }
+  .stack { display: flex; flex-direction: column; gap: 3px; }
+  .b { width: 22px; height: 22px; border-radius: 4px; display: grid; place-items: center; transition: background .1s; }
+  .b:hover { background: var(--bg-1-hi); }
+  .b[aria-current="true"] { background: var(--bg-1-hi); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent) 55%, transparent); }
+  .col .spacer { flex: 1; }
+  .usage.v { flex-direction: column; height: auto; padding: 4px 3px; gap: 3px; font-size: 10px; }
+  main { display: grid; grid-template-rows: 36px minmax(0, 1fr); min-width: 0; }
+  .term { height: 100%; }
+  .drawer { grid-column: 3; }
+  .overlay { position: fixed; top: 0; bottom: 0; left: 52px; width: 300px; z-index: 30; background: var(--bg-0); border-right: 1px solid var(--line); box-shadow: 12px 0 32px oklch(0 0 0 / .35); overflow: auto; transform: translateX(-8px); opacity: 0; pointer-events: none; transition: transform .16s cubic-bezier(.2,.7,.2,1), opacity .16s; }
+  .overlay.open { transform: none; opacity: 1; pointer-events: auto; }
+  .overlay .top { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 4px 14px; }
+  .search.narrow { min-width: 0; height: 24px; }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<div class="overlay" id="overlay" aria-label="All panes"></div>
+<script type="module">
+import { TRACKS, PANES, nextQueue, byId, ui, onChange, select, blip, paneBar, terminal, drawer, clawd, tree, wireClicks, mountFlyout, mountUsage, mountPalette } from "./shared.js";
+
+const app = document.getElementById("app"), overlay = document.getElementById("overlay");
+let railOpen = false;
+const b = (p) => `<button class="b" data-pane="${p.id}" data-fly="${p.id}" aria-label="${p.name}" aria-current="${p.id === ui.sel}">${blip(p)}</button>`;
+
+function render() {
+  const p = byId(ui.sel), asking = PANES.find((x) => x.state === "needs");
+  const search = `<button class="search narrow" data-act="palette">Open… <span class="kbd">⌘K</span></button>`;
+  app.className = "app" + (ui.drawer ? " with-drawer" : "");
+  app.innerHTML = `
+    <nav class="col" aria-label="Panes">
+      <button class="home" id="home" title="All panes (\\)" aria-expanded="${railOpen}"><span class="brand-cursor"></span></button>
+      <div class="grp"><span class="label vl">next</span><div class="stack">${nextQueue().map(b).join("")}</div></div>
+      ${TRACKS.map((t) => `<div class="grp"><span class="label track vl">${t.label}</span><div class="stack">${t.panes.map(b).join("")}</div></div>`).join("")}
+      <div class="spacer"></div>
+      <button class="device" style="width:42px;height:36px;padding-bottom:3px" data-pane="${asking?.id ?? ui.sel}" title="Clawd: ${asking ? asking.name + " asks" : "nothing wants you"}">${clawd(1.6, !!asking)}</button>
+      <button class="usage v" data-act="usage" data-pop-up="1"><span class="chip acct">A</span><span class="num">16%</span></button>
+    </nav>
+    <main>${paneBar(p).replace('<button class="tbtn" data-act="drawer"', search + '<button class="tbtn" data-act="drawer"')}<div class="term">${terminal(p)}</div></main>
+    ${ui.drawer ? `<aside class="drawer">${drawer(p)}</aside>` : ""}`;
+  overlay.innerHTML = `<div class="top"><span class="brand">periscope<i class="brand-cursor"></i></span><span class="kbd">\\</span></div>${tree(TRACKS)}`;
+  overlay.classList.toggle("open", railOpen);
+}
+
+function setRail(v) { railOpen = v; render(); }
+document.addEventListener("click", (e) => {
+  if (e.target.closest("#home")) setRail(!railOpen);
+  else if (railOpen && !overlay.contains(e.target)) setRail(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches?.("input")) return;
+  if (e.key === "\\") setRail(!railOpen);
+  if (e.key === "Escape" && railOpen) setRail(false);
+});
+onChange(() => { railOpen = false; render(); });
+wireClicks(); mountFlyout(); mountUsage(); mountPalette();
+render();
+</script>
+</body>
+</html>
