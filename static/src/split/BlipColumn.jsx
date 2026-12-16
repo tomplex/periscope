@@ -20,6 +20,7 @@ import { paneLabel, prStateMeta } from "../util.js";
 import { nextEntries, openNextEntry, selectPane, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
 import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
+import { linearTicket } from "./linearTicket.js";
 import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
 import { closePane, openLauncher } from "./Rail.jsx";
 import { PrChipText } from "./RailRows.jsx";
@@ -27,15 +28,17 @@ import { mergeLiveAndPrefs, sonarRows, tildify } from "./railTree.js";
 import { blipWords } from "./SonarStrip.jsx";
 
 // The branch, its diff stats against HEAD (git_pr's "+adds -dels ?new", then *
-// when ahead) and the PR. Nothing without a branch: the pane is not in a repo.
-function GitLine({ w }) {
+// when ahead) and the PR, each unless the tile's `fields` turn it off (the
+// flyout passes none). Nothing without a branch: the pane is not in a repo.
+function GitLine({ w, fields }) {
   if (!w.branch) return null;
+  const on = (key) => !fields || fields[key];
   const pr = prStateMeta(w.pr_state);
   return (
     <span class="blip-col-git">
-      <span class="blip-col-branch">{w.branch}</span>
-      {w.git && w.git !== "clean" && <span>{w.git}</span>}
-      {w.pr && <span class={`pane-pill pane-pill-pr ${pr.cls}`}><PrChipText w={w} /></span>}
+      {on("branch") && <span class="blip-col-branch">{w.branch}</span>}
+      {on("changes") && w.git && w.git !== "clean" && <span>{w.git}</span>}
+      {on("pr") && w.pr && <span class={`pane-pill pane-pill-pr ${pr.cls}`}><PrChipText w={w} /></span>}
     </span>
   );
 }
@@ -44,13 +47,16 @@ function GitLine({ w }) {
 function Tile({ tile, isSel, wide, fly }) {
   const { w, blip, words, narration } = tile;
   const narrationId = useId();
+  // What the wide tile shows besides the name (Settings).
+  const fields = prefs.getBlipTileFields();
+  const lin = wide && fields.linear && linearTicket(w);
   const show = (e) => fly.show({ key: tile.key, rect: e.currentTarget.getBoundingClientRect() });
   // What the wide tile and the flyout show, since a screen reader gets neither:
   // the facts as the name, the narrator line as the description.
   const label = [`${paneLabel(w)}: ${words}`, tildify(w.cwd), w.branch, w.git !== "clean" && w.git, w.pr && `PR #${w.pr}`]
     .filter(Boolean).join(", ");
   const button = (
-    <button type="button" class={`blip-col-tile${isSel ? " is-selected" : ""}`} onClick={tile.open}
+    <button type="button" class={`blip-col-tile${isSel ? " is-selected" : ""}${lin ? " has-linear" : ""}`} onClick={tile.open}
             aria-label={label} aria-describedby={narration ? narrationId : undefined} aria-current={isSel ? "true" : undefined}
             onPointerEnter={show} onFocus={show} onPointerLeave={fly.hide} onBlur={fly.close}>
       <span class={`blip blip-${blip}`} aria-hidden="true"></span>
@@ -58,8 +64,8 @@ function Tile({ tile, isSel, wide, fly }) {
       {wide && (
         <>
           <span class="blip-col-tile-name">{paneLabel(w)}</span>
-          {w.cwd && <span class="blip-col-dir"><bdi>{tildify(w.cwd)}</bdi></span>}
-          <GitLine w={w} />
+          {fields.directory && w.cwd && <span class="blip-col-dir"><bdi>{tildify(w.cwd)}</bdi></span>}
+          <GitLine w={w} fields={fields} />
         </>
       )}
     </button>
@@ -69,6 +75,8 @@ function Tile({ tile, isSel, wide, fly }) {
   return (
     <div class="blip-col-tile-wrap">
       {button}
+      {/* Beside the tile's button, not in it: a link can't sit inside a button. */}
+      {lin && <a class="blip-col-linear" href={lin.href} target="_blank" rel="noopener" title={lin.tip}>{lin.id}</a>}
       <button type="button" class="blip-col-close" title="kill this tab" aria-label={`Close ${paneLabel(w)}`}
               onClick={() => closePane(w)}>×</button>
     </div>

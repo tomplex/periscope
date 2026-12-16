@@ -450,6 +450,18 @@ export function setBlipColumnWide(wide) {
   return patchUI({ blip_column_wide: wide });
 }
 
+// What a wide tile shows besides the pane name (Settings). The whole set is
+// written each time, as for the notify prefs.
+export const BLIP_TILE_DEFAULTS = { directory: true, branch: true, changes: true, pr: true, linear: false };
+
+export function getBlipTileFields() {
+  return { ...BLIP_TILE_DEFAULTS, ...(P().ui?.blip_tile_fields || {}) };
+}
+
+export function setBlipTileField(key, on) {
+  return patchUI({ blip_tile_fields: { ...getBlipTileFields(), [key]: on } });
+}
+
 // Per-pane detail-mode toggle (split view). Reactive via prefsSignal — read
 // directly in components for live updates. Map shape: { [pid]: "terminal" | "transcript" }.
 export function getDetailMode(pid) {
