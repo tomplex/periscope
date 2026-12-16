@@ -3,6 +3,26 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.7.0 — 2026-12-16
+
+The lean layout can now be your default, and you need the rail less often.
+
+- **Layout setting.** Settings → Layout chooses classic or lean, and
+  periscope opens in that layout from then on. A `?layout=` in the URL
+  still wins for that page.
+- **Lean tiles.** In the wide column, a tile shows a × when you hover or
+  focus it. Click the × to close the pane. Each track has a + under its
+  tiles. The + opens the New tab launcher for that track, as the + on a
+  rail track does.
+- **What a tile shows.** Settings → "Wide lean tiles show" chooses what a
+  wide tile shows next to the pane name: Directory, Branch, Line changes,
+  PR number and CI, and the Linear ticket as a link. The Linear ticket is
+  off at first, and the others are on.
+- **Next.** Click the Next title to hide its cards, and click it again to
+  show them. The count and ⌘J stay. In the lean column, click the `next`
+  label. The rail and the lean column share this choice, and periscope
+  keeps it.
+
 ## v0.6.1 — 2026-12-15
 
 A new, narrower layout to try, and account routing for Claudes that
