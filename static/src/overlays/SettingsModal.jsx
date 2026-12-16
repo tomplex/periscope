@@ -10,7 +10,7 @@
 import { signal } from "@preact/signals";
 import { useEffect, useState } from "preact/hooks";
 import { useEscape } from "../hooks/useEscape.js";
-import { setLayout } from "../prefs.js";
+import { getBlipTileFields, setBlipTileField, setLayout } from "../prefs.js";
 import { LEAN } from "../split/panels.js";
 import { track } from "../track.js";
 import { FontPicker } from "./FontPicker.jsx";
@@ -38,6 +38,33 @@ async function pickLayout(id) {
   const url = new URL(location.href);
   url.searchParams.delete("layout");
   location.replace(url);
+}
+
+// What a wide lean tile shows besides the pane name. Saves on change, like
+// Notifications; only the lean layout has the tiles.
+const TILE_FIELDS = [
+  ["directory", "Directory"],
+  ["branch", "Branch"],
+  ["changes", "Line changes"],
+  ["pr", "PR number and CI"],
+  ["linear", "Linear ticket, as a link"],
+];
+
+function TileFieldSettings() {
+  const fields = getBlipTileFields();
+  return (
+    <fieldset>
+      <legend>Wide lean tiles show</legend>
+      <p class="settings-overrides-hint">The pane name always shows.</p>
+      {TILE_FIELDS.map(([key, label]) => (
+        <label key={key} class="tile-field-option">
+          <input type="checkbox" name={`tile-${key}`} checked={fields[key]}
+                 onChange={(e) => setBlipTileField(key, e.currentTarget.checked)} />
+          {label}
+        </label>
+      ))}
+    </fieldset>
+  );
 }
 
 export function SettingsModal() {
@@ -147,6 +174,7 @@ export function SettingsModal() {
             </select>
           </label>
           <p class="settings-overrides-hint">Saves on change and reloads the page.</p>
+          {LEAN && <TileFieldSettings />}
           <FontPicker />
           <TabColourPicker />
           <TamaPicker />

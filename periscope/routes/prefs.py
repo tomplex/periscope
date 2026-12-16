@@ -68,6 +68,17 @@ class NotifyPrefs(BaseModel):
     badge: bool | None = None
 
 
+class BlipTileFields(BaseModel):
+    """Settings → what a wide tile in the lean blip column shows besides the
+    pane name. The client always sends the whole set, as for NotifyPrefs."""
+
+    directory: bool | None = None
+    branch: bool | None = None
+    changes: bool | None = None
+    pr: bool | None = None
+    linear: bool | None = None
+
+
 class UIPatch(BaseModel):
     session_order: list[str] | None = None
     collapsed_sessions: list[str] | None = None
@@ -104,6 +115,7 @@ class UIPatch(BaseModel):
     layout: str | None = None
     # The lean layout's blip column: wide or narrow.
     blip_column_wide: bool | None = None
+    blip_tile_fields: BlipTileFields | None = None
     # Clawd's day log, the local "YYYY-MM-DDTHH:MM" a PR last merged / usage
     # last went furious: the header tamagotchi's evening follows what happened
     # today, and /api/state can't say when a PR merged, only that it has. The

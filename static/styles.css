@@ -2064,8 +2064,8 @@ body.modal-open { overflow: hidden; }
 /* Settings → Notifications (overlays/NotifySettings.jsx): a checkbox per
    banner, inline with its label. ID-qualified to outrank #settings-form
    label / input, which would make every checkbox a full-width block. */
-#settings-form .notify-option { display: flex; align-items: center; gap: 6px; margin-bottom: 0.35em; }
-#settings-form .notify-option input { display: inline-block; width: auto; margin: 0; }
+#settings-form :is(.notify-option, .tile-field-option) { display: flex; align-items: center; gap: 6px; margin-bottom: 0.35em; }
+#settings-form :is(.notify-option, .tile-field-option) input { display: inline-block; width: auto; margin: 0; }
 
 .settings-overrides-empty {
   font-size: 0.85em;
@@ -4531,6 +4531,17 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-tile-wrap:is(:hover, :focus-within) .blip-col-close { opacity: 1; }
 .blip-col-close:hover { color: var(--fg-0); }
 .blip-col-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+/* The Linear ticket, a link on its own line under the tile's text: the tile
+   keeps the line free (6px padding + a 15px line + the 2px row gap). */
+.blip-col.is-wide .blip-col-tile.has-linear { padding-bottom: 23px; }
+.blip-col-linear {
+  position: absolute; left: 29px; bottom: 6px; border-radius: var(--r-sm);
+  font: 11px/15px var(--mono); color: var(--linear); text-decoration: none;
+}
+.blip-col-linear:hover { text-decoration: underline; }
+.blip-col-linear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Settings can turn off every part of the git line. */
+.blip-col-git:empty { display: none; }
 /* A track's + under its last tile: a new tab in that track. A tile's size;
    wide, it sits under the tiles' blips (8px padding + half the 13px column). */
 .blip-col-add {

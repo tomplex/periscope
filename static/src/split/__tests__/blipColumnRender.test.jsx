@@ -71,6 +71,30 @@ describe("<BlipColumn> tiles", () => {
     expect(adds).toEqual(["new tab in myproj", "new tab in other"]);
   });
 
+  it("shows a wide tile's fields as Settings choose, with the Linear ticket off by default", () => {
+    projects.value = [];
+    tracks.value = [];
+    windows.value = [paneWin({ git: "+3 -1", pr: 42, pr_state: "open", linked_linear: "THI-1" })];
+    prefsSignal.value = { ...prefsSignal.value, ui: { blip_column_wide: true } };
+    let html = render(<BlipColumn />);
+    expect(html).toContain('<span class="blip-col-dir">');
+    expect(html).toContain('<span class="blip-col-branch">master</span>');
+    expect(html).toContain("pane-pill-pr");
+    expect(html).not.toContain("blip-col-linear");
+
+    prefsSignal.value = { ...prefsSignal.value, ui: { blip_column_wide: true,
+      blip_tile_fields: { directory: false, branch: false, changes: true, pr: false, linear: true } } };
+    html = render(<BlipColumn />);
+    expect(html).not.toContain('<span class="blip-col-dir">');
+    expect(html).not.toContain("blip-col-branch");
+    expect(html).not.toContain("pane-pill-pr");
+    expect(html).toContain('<span class="blip-col-git"><span>+3 -1</span></span>');
+    expect(html).toContain('<a class="blip-col-linear" href="https://linear.app/issue/THI-1" target="_blank"');
+    expect(attr(tileTags(html)[0], "class")).toContain("has-linear");
+    // A screen reader still gets every fact: the name is the tile's label.
+    expect(labels(html)[0]).toBe("weighting: idle, /dev/myproj, master, +3 -1, PR #42");
+  });
+
   it("shows the selected pane's directory, git line and PR chip in the wide column", () => {
     projects.value = [];
     tracks.value = [];
