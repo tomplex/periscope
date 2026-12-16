@@ -10,7 +10,6 @@ dependencies = [
     # channel_server.py (sibling script) uses these via PEP-723; mirrored
     # here so the project venv resolves them for editor / LSP support.
     "mcp==1.27.*",
-    "httpx",
     "websockets>=15,<17",
     # The conversation indexer (package `history`). Pinned: `uv run server.py`
     # resolves from server.py's header with no lockfile — keep the two in step.
@@ -21,6 +20,9 @@ dependencies = [
 dev = [
     "pytest>=8",
     "pytest-mock>=3",
+    # tests/routes drive the ASGI app through it; at runtime it only arrives
+    # through anthropic and mcp.
+    "httpx",
     # Test-only terminal emulator: the verification oracle for
     # tests/test_tmux_mirror.py. Deliberately NOT a runtime dep — the
     # design keeps emulation out of periscope (tmux is the emulator).

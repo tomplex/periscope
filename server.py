@@ -8,7 +8,6 @@
 #     "opentelemetry-api<1.46",
 #     "uvicorn[standard]",
 #     "anthropic",
-#     "httpx",
 #     "python-dotenv",
 #     "mcp==1.27.*",
 #     "websockets>=15,<17",

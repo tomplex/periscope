@@ -522,7 +522,6 @@ dependencies = [
     { name = "anthropic" },
     { name = "claude-history" },
     { name = "fastapi" },
-    { name = "httpx" },
     { name = "mcp" },
     { name = "python-dotenv" },
     { name = "uvicorn", extra = ["standard"] },
@@ -531,6 +530,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "httpx" },
     { name = "pyte" },
     { name = "pytest" },
     { name = "pytest-mock" },
@@ -543,7 +543,6 @@ requires-dist = [
     { name = "anthropic" },
     { name = "claude-history", git = "https://github.com/tomplex/claude-history?rev=117168ab26b3ac596fb1ea69275f9d32cca61651" },
     { name = "fastapi" },
-    { name = "httpx" },
     { name = "mcp", specifier = "==1.27.*" },
     { name = "python-dotenv" },
     { name = "uvicorn", extras = ["standard"] },
@@ -552,6 +551,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "httpx" },
     { name = "pyte", specifier = ">=0.8" },
     { name = "pytest", specifier = ">=8" },
     { name = "pytest-mock", specifier = ">=3" },

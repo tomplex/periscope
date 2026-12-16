@@ -14,7 +14,6 @@ router = APIRouter()
 
 
 _VALID_LAYOUTS = ("sibling", "inline")
-_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 # A Linear team key, as git_pr.linear_ticket_for reads one off a PR title.
 _TEAM_KEY = re.compile(r"[A-Z][A-Z0-9]{1,9}")
 
