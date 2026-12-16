@@ -36,10 +36,12 @@ HEADROOM_URL = "http://127.0.0.1:17380"
 # Headroom refetches every 5 minutes; this is only how stale periscope's copy
 # of its answer may be. Local and cheap, but /api/state polls every 3s.
 HEADROOM_REFRESH_S = 15.0
+# A reading older than two of Headroom's refetches is no reading: its fetch is
+# failing, or periscope's copy is old because no dashboard asked for hours.
+HEADROOM_STALE_S = 600
 # next_at: when the next read is due. data: Headroom's last answer. fails:
 # consecutive failed reads; the answer survives one (a single slow read must
-# not send a launch to the default account) and is dropped at the second — a
-# stale reading must not keep steering launches.
+# not send a launch to the default account) and is dropped at the second.
 _headroom: dict = {"next_at": 0.0, "data": None, "in_flight": False, "fails": 0}
 _headroom_lock = threading.Lock()
 # No proxy: urllib would send a loopback call through http_proxy or the macOS
@@ -105,10 +107,16 @@ def _headroom_usage() -> dict:
 def cached_plan_usage() -> dict[str, AccountUsage]:
     """{account_id: {available, meters, fetched_at}} for every registered
     account, from Headroom. The two account lists are matched by id; an
-    account Headroom does not know, or any account while Headroom is down, is
-    {"available": False} rather than a missing key."""
+    account Headroom does not know, a reading older than HEADROOM_STALE_S, or
+    any account while Headroom is down, is {"available": False} rather than a
+    missing key."""
     claude = _headroom_usage().get("claude") or {}
-    return {aid: claude.get(aid) or {"available": False} for acct in store.get_accounts() if (aid := acct.get("id"))}
+    oldest = time.time() - HEADROOM_STALE_S
+    return {
+        aid: entry if (entry := claude.get(aid)) and entry.get("fetched_at", 0) >= oldest else {"available": False}
+        for acct in store.get_accounts()
+        if (aid := acct.get("id"))
+    }
 
 
 # --- Per-pane cost pressure ---

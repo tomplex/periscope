@@ -1,17 +1,7 @@
-// How Clawd's coding mood (tamagotchi.js) reads a plan-usage reading: when it
-// is stale, when a meter is on track to hit its limit, what a meter is called.
-// The readings are Headroom's (periscope/usage.py); periscope shows no meters.
-
-// Stale once the fetch is two refresh intervals old (server refreshes every
-// 5 min on success) — beyond that the server is failing to fetch, not just
-// between refreshes, and the percentages describe the past. Per ACCOUNT: one
-// dead credential must not grey out the other subscription's live numbers.
-export const STALE_AFTER_S = 600;
-
-// Clawd's coding mood (tamagotchi.codingMood) leaves a stale account out.
-export function isStale(entry, nowSec) {
-  return !!entry?.fetched_at && nowSec - entry.fetched_at > STALE_AFTER_S;
-}
+// How Clawd's coding mood (tamagotchi.js) reads a plan-usage reading: when a
+// meter is on track to hit its limit, what a meter is called. The readings
+// are Headroom's (periscope/usage.py); periscope shows no meters, and marks a
+// stale reading unavailable before it gets here.
 
 // On track to hit the limit by either projection heuristic: Clawd's grumpy.
 // Not when the projection adds nothing over the reading itself, which is why

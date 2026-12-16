@@ -2,6 +2,7 @@
 
 import io
 import json as _json
+import time
 
 from periscope import store, usage
 
@@ -17,7 +18,7 @@ def _headroom_answers(monkeypatch, body):
 def _reading(**meter):
     return {
         "available": True,
-        "fetched_at": 5,
+        "fetched_at": int(time.time()),
         "meters": {"week_all": {"percent": 49, "resets_at": 9, "limit_at": None, **meter}},
     }
 
@@ -30,6 +31,15 @@ def test_cached_plan_usage_is_headrooms_reading_for_each_registered_account(monk
     # "zzz" is an account Headroom lists and periscope does not; "b" the reverse.
     _headroom_answers(monkeypatch, {"claude": {"default": reading, "zzz": reading}})
     assert usage.cached_plan_usage() == {"default": reading, "b": {"available": False}}
+
+
+def test_a_reading_older_than_two_headroom_refetches_is_no_reading(monkeypatch, clean_state):
+    # With no dashboard open nothing refreshes periscope's copy, so the
+    # morning's first launch must not route on last night's walls.
+    fresh = _reading()
+    old = {**_reading(percent=100), "fetched_at": time.time() - usage.HEADROOM_STALE_S - 1}
+    _headroom_answers(monkeypatch, {"claude": {"default": old, "b": fresh}})
+    assert usage.cached_plan_usage() == {"default": {"available": False}, "b": fresh}
 
 
 def test_an_answer_not_shaped_like_headrooms_is_a_failed_read(monkeypatch, clean_state, caplog):
@@ -236,8 +246,6 @@ def test_wall_spans_record_each_poll_and_publish_the_stretches(monkeypatch, clea
 
 
 # --- per-pane cost pressure: transcript readers and the refresh cache -----
-
-import time
 
 
 def _iso(epoch):
