@@ -1,10 +1,16 @@
 """Plan usage read from Headroom, the launch shell over it, cost pressure."""
 
+import http.server
 import io
 import json as _json
+import threading
 import time
+from pathlib import Path
+
+import pytest
 
 from periscope import store, usage
+from periscope.launch_policy import AccountUsage, Meter
 
 # --- plan usage: read from Headroom over local HTTP ---------------------------
 
@@ -90,6 +96,66 @@ def test_cached_plan_usage_keeps_the_reading_through_one_missed_read_and_drops_i
     # A stale reading must not keep steering launches; one warning per outage.
     assert usage.cached_plan_usage() == NO_READING
     assert len([r for r in caplog.records if "no usable answer from Headroom" in r.getMessage()]) == 1
+
+
+# Captured from a running Headroom (5a88ba6) with `curl 127.0.0.1:17380/usage`.
+HEADROOM_SAMPLE = Path(__file__).parent / "fixtures" / "headroom" / "usage.json"
+
+
+@pytest.fixture
+def headroom_server(monkeypatch):
+    """The captured `/usage` sample, served over real HTTP on a free port, with
+    a dead http_proxy: a read through a proxy, or of another path, fails.
+    Yields the paths asked for."""
+    body = HEADROOM_SAMPLE.read_bytes()
+    paths = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            paths.append(self.path)
+            self.send_response(200 if self.path == "/usage" else 404)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    monkeypatch.setattr(usage, "HEADROOM_URL", f"http://127.0.0.1:{server.server_port}")
+    for var in ("http_proxy", "HTTP_PROXY"):
+        monkeypatch.setenv(var, "http://127.0.0.1:9")
+    for var in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(var, raising=False)
+    yield paths
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+def test_headroom_is_read_over_http_past_any_proxy(monkeypatch, headroom_server, clean_state):
+    sample = _json.loads(HEADROOM_SAMPLE.read_text())
+    timeouts = []
+    real_open = usage._open
+    monkeypatch.setattr(usage, "_open", lambda url, **kw: timeouts.append(kw) or real_open(url, **kw))
+    usage._refresh_headroom()
+    assert headroom_server == ["/usage"]
+    assert timeouts == [{"timeout": 2}]
+    monkeypatch.setattr(usage.time, "time", lambda: sample["claude"]["default"]["fetched_at"] + 60)
+    assert usage.cached_plan_usage()["default"] == sample["claude"]["default"]
+
+
+def test_the_captured_headroom_sample_has_every_field_periscope_reads():
+    # A rename on either side fails here: Headroom's in a new capture,
+    # periscope's in the TypedDicts that routing and Clawd's mood read through.
+    entries = _json.loads(HEADROOM_SAMPLE.read_text())["claude"].values()
+    assert [e for e in entries if e["available"]], "recapture with an available account"
+    for entry in entries:
+        if entry["available"]:
+            assert AccountUsage.__annotations__.keys() <= entry.keys()
+            for meter in entry["meters"].values():
+                assert Meter.__annotations__.keys() <= meter.keys()
 
 
 def test_cached_plan_usage_starts_one_read_when_due_and_none_inside_the_interval(monkeypatch, clean_state):
@@ -441,8 +507,6 @@ def test_readers_survive_a_missing_file(tmp_path):
 
 
 # --- annotate_cost_pressure: stamping pane views for the dashboard ----------
-
-import pytest
 
 from periscope import cost_pressure
 
