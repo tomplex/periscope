@@ -99,11 +99,16 @@ function Flyout({ tile, rect, fly }) {
   );
 }
 
+// `onToggle`: the label collapses the group (Next's, with the rail's Next).
 // `onNew`: a track's + under its last tile, as the rail's track header has.
-function Group({ label, isTrack, onNew, children }) {
+function Group({ label, isTrack, collapsed, onToggle, onNew, children }) {
+  const cls = `blip-col-label${isTrack ? " is-track" : ""}`;
   return (
     <div class="blip-col-group">
-      <span class={`blip-col-label${isTrack ? " is-track" : ""}`} title={label}>{label}</span>
+      {onToggle
+        ? <button type="button" class={cls} aria-expanded={!collapsed} title={collapsed ? `show ${label}` : `hide ${label}`}
+                  onClick={onToggle}>{label}</button>
+        : <span class={cls} title={label}>{label}</span>}
       <span class="blip-col-blips">
         {children}
         {onNew && <button type="button" class="blip-col-add" title={`new tab in ${label}`}
@@ -131,6 +136,7 @@ export function BlipColumn() {
   const railOpen = !railHidden.value;
   const sideOpen = !sideHidden.value;
   const wide = prefs.getBlipColumnWide();
+  const nextCollapsed = prefs.getRailCollapsed()["sec:next"] === true;
   const narrator = (w) => w.status_rail || w.status_line;
 
   // A done entry's time is its notify(done) event's, as the rail's Next card shows.
@@ -228,8 +234,8 @@ export function BlipColumn() {
       </button>
       <div class="blip-col-groups">
         {nextTiles.length > 0 && (
-          <Group label="next">
-            {nextTiles.map((t) => <Tile key={t.key} tile={t} wide={wide} fly={fly} />)}
+          <Group label="next" collapsed={nextCollapsed} onToggle={() => prefs.setRailCollapsedKey("sec:next", !nextCollapsed)}>
+            {!nextCollapsed && nextTiles.map((t) => <Tile key={t.key} tile={t} wide={wide} fly={fly} />)}
           </Group>
         )}
         {groups.map((g) => (
