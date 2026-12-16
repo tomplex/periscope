@@ -135,6 +135,9 @@ button, input, textarea, select { font-family: inherit; }
   font-weight: 600;
   color: var(--fg-0);
   letter-spacing: -0.01em;
+  /* Takes the slack, so the pills and spawn pins sit at the bar's right, above
+     the counts at the end of the filters row. */
+  margin-right: auto;
 }
 .brand-cursor {
   display: inline-block;
@@ -147,8 +150,8 @@ button, input, textarea, select { font-family: inherit; }
 }
 @keyframes brand-blink { 50% { opacity: 0; } }
 
-/* Spawn pins: two segmented rows (account auto|A|B, model default|fable|…)
-   stacked to the right of the resource pill.
+/* Spawn pins: segmented rows (account auto|A|B, model default|fable|…)
+   stacked at the bar's right, after the resource pill.
    Labels share a min-width so the two rows' chips line up in columns. */
 .spawn-pins {
   display: flex;
