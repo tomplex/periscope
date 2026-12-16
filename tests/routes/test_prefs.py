@@ -205,6 +205,13 @@ def test_tab_colours_match_the_client_list():
     assert re.search(r"TAB_COLOUR_NAME_MAX = (\d+);", src).group(1) == str(TAB_COLOUR_NAME_MAX)
 
 
+def test_patch_prefs_ui_blip_tile_fields_round_trips(client, clean_state):
+    fields = {"directory": False, "branch": True, "changes": False, "pr": True, "linear": True}
+    r = client.patch("/api/prefs/ui", json={"blip_tile_fields": fields})
+    assert r.status_code == 200
+    assert r.json()["ui"]["blip_tile_fields"] == fields
+
+
 def test_patch_prefs_ui_notify_round_trips(client, clean_state):
     prefs = {
         "needs_input": True,
