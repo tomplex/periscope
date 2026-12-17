@@ -8,7 +8,6 @@ import { getPaneWidth } from "../prefs.js";
 import { startAlertFeed } from "./alertFeed.js";
 import { Detail } from "./Detail.jsx";
 import { railHidden, sideHidden } from "./panels.js";
-import { PaneMenu } from "./PaneMenu.jsx";
 import { PANE_WIDTHS, storedWidth } from "./paneResize.js";
 import { Rail } from "./Rail.jsx";
 import { ResizeHandle } from "./ResizeHandle.jsx";
@@ -56,8 +55,6 @@ export function Split() {
       <Rail />
       <ResizeHandle which="rail" />
       <Detail />
-      {/* Out of the rail: a lean tile opens it while the rail is display:none. */}
-      <PaneMenu />
     </div>
   );
 }
