@@ -239,9 +239,10 @@ Six colours the user gives a pane, to group sessions by their own meaning: Rose
 - Their hues keep clear of the state hues and of the kind hues around them (Account Teal,
   Periscope Glass, Ticket Purple, Worktree Violet, Track Magenta): at least 0.040 apart in
   OKLab, as far as Ticket Purple sits from Worktree Violet.
-- A colour tints the whole block a pane shows as: its tree card, its Next card and its
-  PINNED row. The mix goes `in srgb` into the surface under it, at Settings → Tab colours'
-  strength (`--tab-wash`: Quiet 6%, Default 13%, Strong 25%).
+- A colour tints the whole block a pane shows as: its tree card, its Next card, its
+  PINNED row and its lean tiles. The mix goes `in srgb` into the surface under it, at
+  Settings → Tab colours' strength (`--tab-wash`: Quiet 6%, Default 13%, Strong 25%).
+- A right-click on a lean tile opens the same pane menu as the card.
 - The selected card names its colour in a chip, in the colour, like the account chip. The
   user can rename each colour, for example Iris → "ci".
 - A swatch is a bar with 2px corners, 14 × 9px, in the pane menu's strip.

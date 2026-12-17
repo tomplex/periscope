@@ -39,7 +39,7 @@ export function TabColourPicker() {
         ))}
       </div>
       <p class="settings-overrides-hint">
-        How strongly a tab's color tints its card in the rail. Right-click a card to color it.
+        How strongly a tab's color tints its card in the rail and its tiles in lean. Right-click a card or a tile to color it.
       </p>
     </fieldset>
   );

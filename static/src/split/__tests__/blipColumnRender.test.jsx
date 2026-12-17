@@ -21,7 +21,7 @@ afterEach(() => {
   windows.value = [];
   dismissedAlertIds.value = new Set();
   railSelection.value = null;
-  prefsSignal.value = { ...prefsSignal.value, ui: {} };
+  prefsSignal.value = { ...prefsSignal.value, windows: {}, ui: {} };
 });
 
 describe("<BlipColumn> tiles", () => {
@@ -93,6 +93,24 @@ describe("<BlipColumn> tiles", () => {
     expect(attr(tileTags(html)[0], "class")).toContain("has-linear");
     // A screen reader still gets every fact: the name is the tile's label.
     expect(labels(html)[0]).toBe("weighting: idle, /dev/myproj, master, +3 -1, PR #42");
+  });
+
+  it("tints a coloured pane's tiles, in Next and in its track, and names the colour; never the blip", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [{ id: "q1", kind: "need_human", target: "managed:0", ts: 1, session: "managed", name: "weighting", message: "?" }];
+    windows.value = [
+      paneWin({ state: "needs-input", needs_since: 1 }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", pane_id: "%2", name: "api" }),
+    ];
+    prefsSignal.value = { ...prefsSignal.value, windows: { p1: { colour: "iris" } }, ui: { tab_colour_names: { iris: "ci" } } };
+    const html = render(<BlipColumn />);
+    const [next, track, plain] = tileTags(html);
+    expect(attr(next, "class")).toContain("tab-colour tab-colour-iris");
+    expect(attr(track, "class")).toContain("tab-colour tab-colour-iris");
+    expect(attr(plain, "class")).not.toContain("tab-colour");
+    expect(attr(track, "aria-label")).toMatch(/, color ci$/);
+    expect(html).not.toMatch(/class="blip [^"]*tab-colour/);
   });
 
   it("collapses Next to its label with the rail's Next, and keeps the track tiles", () => {
