@@ -3,6 +3,16 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.8.0 — 2026-12-16
+
+- **Tab colours in lean.** A tile in the lean column now takes its pane's
+  tab colour, as the pane's card in the rail does. This includes the tiles
+  under Next and the tiles in the narrow column. Right-click a tile to open
+  the pane menu, then pick a colour (or press 1–6, or 0 for no colour).
+  The menu also holds pin, move to another account, freeze the name, open
+  in the editor and kill. Settings → Tab colors still sets how strong the
+  tint is.
+
 ## v0.7.0 — 2026-12-16
 
 The lean layout can now be your default, and you need the rail less often.
