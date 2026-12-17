@@ -13,7 +13,7 @@ import {
 } from "../../store.js";
 import { prefsSignal } from "../../prefs.js";
 import { PaneHeader } from "../Detail.jsx";
-import { closePaneMenu, openPaneMenu } from "../PaneMenu.jsx";
+import { closePaneMenu, openPaneMenu, PaneMenu } from "../PaneMenu.jsx";
 import { Rail } from "../Rail.jsx";
 import { paneRowClick } from "../RailRows.jsx";
 import { doubleClickWait } from "../../doubleClick.js";
@@ -179,7 +179,7 @@ describe("<Rail> render smoke", () => {
     const menuFor = (pid) => {
       vi.stubGlobal("document", { activeElement: null });
       openPaneMenu(windows.value.find((w) => w.pid === pid), { left: 0, right: 0, top: 0, bottom: 0 }, {});
-      const html = render(<Rail />);
+      const html = render(<><Rail /><PaneMenu /></>);
       closePaneMenu({ refocus: false });
       vi.unstubAllGlobals();
       return html;
@@ -660,7 +660,7 @@ describe("<Rail> tab colours", () => {
     withPrefs({ p1: { colour: "iris" }, p2: { colour: "iris" } }, { tab_colour_names: { iris: "ci" } });
     vi.stubGlobal("document", { activeElement: null });
     openPaneMenu(windows.value[0], { left: 10, right: 10, top: 10, bottom: 10 }, {});
-    const html = render(<Rail />);
+    const html = render(<><Rail /><PaneMenu /></>);
     expect(html).toContain("Actions for <b>worker</b>");
     expect(html).toMatch(/aria-checked="true" aria-label="ci"[^>]*class="pane-menu-swatch active"/);
     expect(html).toContain("<b>ci</b><span>Iris</span><span>· 2 tabs</span>");

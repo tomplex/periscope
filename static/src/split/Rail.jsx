@@ -44,7 +44,6 @@ import { BranchRow, PaneRow, ReviewRow, TrackRow } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, sonarRows, trackKind, trackLabel } from "./railTree.js";
 import { SectionHeader } from "./SectionHeader.jsx";
 import { SonarStrip } from "./SonarStrip.jsx";
-import { PaneMenu } from "./PaneMenu.jsx";
 
 // Bridge to the launcher modal. A track's + (rail header, blip column) opens it via
 // window.__periscopeOpenLauncher; no-op if nothing is wired yet.
@@ -163,6 +162,79 @@ export async function closePane(w) {
   await apiCall("close tab", `/api/window?${targetQuery(w.target)}`, { method: "DELETE" });
 }
 
+// Re-open a pane's Claude session on another subscription. NOT a migration:
+// the server spawns a SECOND pane resuming the same transcript under the
+// target account and leaves this one running, so nothing is lost if the
+// resume doesn't take.
+//
+// Goes through modalRequest, not apiCall: apiCall toasts every failure and
+// returns null, and the one failure this action must READ is the 409 "session
+// looks live" — Claude writes the limit-reached message into the transcript,
+// so a walled pane (the one most worth moving) always trips the server's
+// 60s mtime guard. That 409 becomes a confirm and one forced retry; the
+// `force` parameter bounds the recursion to a single level. Not
+// `danger: true`: the move is additive (the original pane stays open).
+async function movePaneAccount(w, accountId, force = false) {
+  const url =
+    `/api/pane/move-account?pid=${encodeURIComponent(w.pid)}&account=${encodeURIComponent(accountId)}` +
+    (force ? "&force=1" : "");
+  const { data, error, reason, status } = await modalRequest("move account", url, { method: "POST" });
+  // apiCall used to emit this on every call; keep the instrumentation event.
+  track("api:move account", { path: url, method: "POST", ok: !!data });
+  if (data?.pid) {
+    // Select the pane we just made — same reason /api/open does it: a spawn
+    // the user can't see reads as a no-op. It lands in this pane's own
+    // track, so the selection moves one row, not across the rail.
+    railSelection.value = `pane:${data.pid}`;
+    prefs.setLastSelected({ kind: "pane", pid: data.pid });
+    return;
+  }
+  // Prefix pinned by turns.resume_refusal — change both or neither.
+  if (status === 409 && !force && reason?.startsWith("session looks live")) {
+    const ok = await confirmDialog(
+      `${error}\n\nMove anyway? The original pane stays open; if the session really is mid-turn, the two copies will interleave writes to one transcript.`,
+      { okLabel: "Move anyway" }
+    );
+    if (ok) await movePaneAccount(w, accountId, true);
+    return;
+  }
+  showToast(`move account failed: ${reason || "unknown error"}`, "bad", 6000);
+}
+
+// The server resolves pid → pane cwd → git toplevel and launches the
+// configured app, so the client sends only the pid. A failure (no editor
+// set, pane not in a repo, launch refused) comes back as a 4xx/5xx whose
+// detail apiCall already toasts.
+async function openInEditor(w) {
+  await apiCall("open in editor", "/api/editor/open", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pid: w.pid }),
+  });
+}
+
+// Freeze/release the pane's name against the narrator's auto-rename. A
+// rename pins on its own (server-side); this is the release, plus a way to
+// keep a generated name you happen to like.
+async function toggleNamePin(w) {
+  await apiCall("pin tab name", "/api/name-pin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pid: w.pid, pinned: !w.name_pinned }),
+  });
+}
+
+// The pane menu's actions on `w`, for a rail card and a lean tile alike.
+export function paneMenuActions(w) {
+  return {
+    onTogglePin: () => prefs.togglePin(w.pid),
+    onMoveAccount: (acct) => movePaneAccount(w, acct),
+    onToggleNamePin: () => toggleNamePin(w),
+    onOpenInEditor: () => openInEditor(w),
+    onClose: () => closePane(w),
+  };
+}
+
 export function Rail() {
   // Drag descriptor (kind/key/trackKey/childKey) — captured on dragStart, read
   // on dragOver/drop. A ref, not state: it must not trigger re-renders mid-drag.
@@ -235,74 +307,12 @@ export function Rail() {
     prefs.setRailCollapsedKey(key, !cur);
   }
 
-  // --- Pane actions ----------------------------------------------------------
-  // Re-open a pane's Claude session on another subscription. NOT a migration:
-  // the server spawns a SECOND pane resuming the same transcript under the
-  // target account and leaves this one running, so nothing is lost if the
-  // resume doesn't take.
-  //
-  // Goes through modalRequest, not apiCall: apiCall toasts every failure and
-  // returns null, and the one failure this action must READ is the 409 "session
-  // looks live" — Claude writes the limit-reached message into the transcript,
-  // so a walled pane (the one most worth moving) always trips the server's
-  // 60s mtime guard. That 409 becomes a confirm and one forced retry; the
-  // `force` parameter bounds the recursion to a single level. Not
-  // `danger: true`: the move is additive (the original pane stays open).
-  async function movePaneAccount(w, accountId, force = false) {
-    const url =
-      `/api/pane/move-account?pid=${encodeURIComponent(w.pid)}&account=${encodeURIComponent(accountId)}` +
-      (force ? "&force=1" : "");
-    const { data, error, reason, status } = await modalRequest("move account", url, { method: "POST" });
-    // apiCall used to emit this on every call; keep the instrumentation event.
-    track("api:move account", { path: url, method: "POST", ok: !!data });
-    if (data?.pid) {
-      // Select the pane we just made — same reason /api/open does it: a spawn
-      // the user can't see reads as a no-op. It lands in this pane's own
-      // track, so the selection moves one row, not across the rail.
-      railSelection.value = `pane:${data.pid}`;
-      prefs.setLastSelected({ kind: "pane", pid: data.pid });
-      return;
-    }
-    // Prefix pinned by turns.resume_refusal — change both or neither.
-    if (status === 409 && !force && reason?.startsWith("session looks live")) {
-      const ok = await confirmDialog(
-        `${error}\n\nMove anyway? The original pane stays open; if the session really is mid-turn, the two copies will interleave writes to one transcript.`,
-        { okLabel: "Move anyway" }
-      );
-      if (ok) await movePaneAccount(w, accountId, true);
-      return;
-    }
-    showToast(`move account failed: ${reason || "unknown error"}`, "bad", 6000);
-  }
   async function renamePane(w, next) {
     if (!w.target) return;
     await apiCall("rename tab", `/api/rename?${targetQuery(w.target)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: next }),
-    });
-  }
-
-  // Freeze/release the pane's name against the narrator's auto-rename. The
-  // rename above pins on its own (server-side); this is the release, plus a
-  // way to keep a generated name you happen to like.
-  // The server resolves pid → pane cwd → git toplevel and launches the
-  // configured app, so the client sends only the pid. A failure (no editor
-  // set, pane not in a repo, launch refused) comes back as a 4xx/5xx whose
-  // detail apiCall already toasts.
-  async function openInEditor(w) {
-    await apiCall("open in editor", "/api/editor/open", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pid: w.pid }),
-    });
-  }
-
-  async function toggleNamePin(w) {
-    await apiCall("pin tab name", "/api/name-pin", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pid: w.pid, pinned: !w.name_pinned }),
     });
   }
 
@@ -447,15 +457,11 @@ export function Rail() {
           selectedKey={selectedKey}
           dim={passesFilter(w, filter)}
           onSelect={selectKey}
-          onClose={() => closePane(w)}
           onRename={(next) => renamePane(w, next)}
-          onMoveAccount={(acct) => movePaneAccount(w, acct)}
+          {...paneMenuActions(w)}
           dragProps={makeDragProps({ kind: "pane", key: `pane:${w.pid}`, childKey: w.pid, trackKey })}
           dropPos={dropPosFor(`pane:${w.pid}`)}
           pinned={prefs.getPinnedPids().includes(w.pid)}
-          onTogglePin={() => prefs.togglePin(w.pid)}
-          onToggleNamePin={() => toggleNamePin(w)}
-          onOpenInEditor={() => openInEditor(w)}
           waitingSince={waiting.get(w.pid)}
         />
       ));
@@ -586,7 +592,6 @@ export function Rail() {
         );
       })}
       <ActivitySection />
-      <PaneMenu />
     </aside>
   );
 }

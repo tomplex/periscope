@@ -1,10 +1,10 @@
-// The pane menu, one per rail: a pane card's ⋯ button or a right-click on the
-// card opens it. It holds what the card's hover leaves out (the tab colour,
-// moving the session to another account, freezing the name, opening the
-// worktree in the editor) and pin and kill again, for the keyboard. Keys
-// follow paneMenuKey (paneMenuItems.js). While a swatch is under the pointer
-// or the cursor, the card already shows that colour (shownTabColour), so you
-// see it before you pick. The menu holds focus while open, so its keys never
+// The pane menu, one per page: a pane card's ⋯ button, or a right-click on
+// the card or on a lean tile, opens it. It holds what the card's hover leaves
+// out (the tab colour, moving the session to another account, freezing the
+// name, opening the worktree in the editor) and pin and kill again, for the
+// keyboard. Keys follow paneMenuKey (paneMenuItems.js). While a swatch is
+// under the pointer or the cursor, the card already shows that colour
+// (shownTabColour), so you see it before you pick. The menu holds focus while open, so its keys never
 // reach a terminal: it closes when focus leaves it, and gives focus back to
 // whatever had it when it opened.
 import { signal } from "@preact/signals";
@@ -118,18 +118,17 @@ function Menu({ m }) {
   useLayoutEffect(() => { setPos(placeMenu(m.rect, ref.current.getBoundingClientRect())); }, [m]);
   useEffect(() => { if (pos) ref.current.focus(); }, [pos]);
 
-  // A click elsewhere, a wheel over the rail or a resize closes it: its place
+  // A click elsewhere, a wheel outside it or a resize closes it: its place
   // would be stale. The wheel, not `scroll`: the browser's scroll anchoring
   // moves the rail on its own when a poll reshapes the rows above.
   useEffect(() => {
-    const rail = document.getElementById("rail");
     const outside = (e) => { if (!ref.current?.contains(e.target)) finish(); };
     document.addEventListener("pointerdown", outside, true);
-    rail?.addEventListener("wheel", outside, { passive: true });
+    document.addEventListener("wheel", outside, { passive: true });
     window.addEventListener("resize", finish);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
-      rail?.removeEventListener("wheel", outside);
+      document.removeEventListener("wheel", outside);
       window.removeEventListener("resize", finish);
     };
   });
