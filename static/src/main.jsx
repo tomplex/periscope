@@ -10,6 +10,7 @@ import { Overlays } from "./overlays/Overlays.jsx";
 import { Toaster } from "./overlays/Toast.jsx";
 import { getFont, getLastSelected, getLayout, getTabTint, loadPrefs } from "./prefs.js";
 import { BlipColumn } from "./split/BlipColumn.jsx";
+import { PaneMenu } from "./split/PaneMenu.jsx";
 import { applySavedLayout, LEAN } from "./split/panels.js";
 import { Split } from "./split/Split.jsx";
 import { railSelection } from "./store.js";
@@ -21,6 +22,9 @@ function App() {
     <>
       {LEAN ? <BlipColumn /> : <Header />}
       <Split />
+      {/* Out of the rail, which is display:none while the lean rail is closed,
+          and out of #split-view, whose stacking context sits under the blip column. */}
+      <PaneMenu />
       <Overlays />
       <Toaster />
       <DialogHost />

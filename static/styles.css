@@ -4532,6 +4532,12 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 }
 /* fg-2 is 4.1:1 on bg-1-hi; fg-1 keeps the lit tile's lines above 4.5:1. */
 .blip-col.is-wide .blip-col-tile:is(:hover, .is-selected) :is(.blip-col-dir, .blip-col-git) { color: var(--fg-1); }
+/* A tab colour tints the tile, as it tints the rail's card, and never its
+   blip; its lines start from fg-1, as on a tinted card. */
+.blip-col-tile.tab-colour { background: var(--tab-bg-0); }
+.blip-col-tile.tab-colour:hover,
+.blip-col.is-wide .blip-col-tile.tab-colour.is-selected { background: var(--tab-bg-1-hi); }
+.blip-col.is-wide .blip-col-tile.tab-colour :is(.blip-col-dir, .blip-col-git) { color: color-mix(in srgb, var(--tab-colour) 20%, var(--fg-1)); }
 /* The × shows on the tile's hover or focus, over the tile's top-right corner. */
 .blip-col-tile-wrap { position: relative; }
 .blip-col-close {

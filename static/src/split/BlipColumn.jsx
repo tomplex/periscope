@@ -2,7 +2,8 @@
 // track, and what wants you on top. Narrow, a tile is its blip. Wide, it shows
 // the name, the working directory, then the branch, diff stats and PR; Clawd
 // fills the column. Hovering or focusing either shows the full card, with the
-// narrator line. The full rail slides out over the terminal (⌘B or the cursor).
+// narrator line. A tile takes its pane's tab colour, and a right-click opens
+// the pane menu. The full rail slides out over the terminal (⌘B or the cursor).
 // The ⋯ popover at the foot holds the topbar, + new, reviews, history, cleanup,
 // settings and commands; the state filter and the counts are not in lean.
 import { effect } from "@preact/signals";
@@ -22,7 +23,8 @@ import { paneBlip } from "./attention.js";
 import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
 import { linearTicket } from "./linearTicket.js";
 import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
-import { closePane, openLauncher } from "./Rail.jsx";
+import { openPaneMenu, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
+import { closePane, openLauncher, paneMenuActions } from "./Rail.jsx";
 import { PrChipText } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, sonarRows, tildify } from "./railTree.js";
 import { blipWords } from "./SonarStrip.jsx";
@@ -50,13 +52,20 @@ function Tile({ tile, isSel, wide, fly }) {
   // What the wide tile shows besides the name (Settings).
   const fields = prefs.getBlipTileFields();
   const lin = wide && fields.linear && linearTicket(w);
+  const colour = shownTabColour(w.pid);
   const show = (e) => fly.show({ key: tile.key, rect: e.currentTarget.getBoundingClientRect() });
+  const openMenu = (e) => {
+    e.preventDefault();
+    fly.close();
+    openPaneMenu(w, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }, paneMenuActions(w));
+  };
   // What the wide tile and the flyout show, since a screen reader gets neither:
   // the facts as the name, the narrator line as the description.
-  const label = [`${paneLabel(w)}: ${words}`, tildify(w.cwd), w.branch, w.git !== "clean" && w.git, w.pr && `PR #${w.pr}`]
-    .filter(Boolean).join(", ");
+  const label = [`${paneLabel(w)}: ${words}`, tildify(w.cwd), w.branch, w.git !== "clean" && w.git, w.pr && `PR #${w.pr}`,
+    colour && `color ${prefs.getTabColourName(colour)}`].filter(Boolean).join(", ");
   const button = (
-    <button type="button" class={`blip-col-tile${isSel ? " is-selected" : ""}${lin ? " has-linear" : ""}`} onClick={tile.open}
+    <button type="button" class={`blip-col-tile${isSel ? " is-selected" : ""}${lin ? " has-linear" : ""}${tabColourClass(colour)}`}
+            onClick={tile.open} onContextMenu={openMenu}
             aria-label={label} aria-describedby={narration ? narrationId : undefined} aria-current={isSel ? "true" : undefined}
             onPointerEnter={show} onFocus={show} onPointerLeave={fly.hide} onBlur={fly.close}>
       <span class={`blip blip-${blip}`} aria-hidden="true"></span>
@@ -200,7 +209,8 @@ export function BlipColumn() {
   }, [railOpen]);
   useEffect(() => {
     if (!railOpen) return;
-    const away = (e) => { if (!e.target.closest("#rail, .blip-col-home")) closeLeanRail(); };
+    // The pane menu sits outside the rail, but a card's menu belongs to it.
+    const away = (e) => { if (!e.target.closest("#rail, .blip-col-home, .pane-menu")) closeLeanRail(); };
     document.addEventListener("pointerdown", away);
     document.addEventListener("focusin", away);
     return () => {
