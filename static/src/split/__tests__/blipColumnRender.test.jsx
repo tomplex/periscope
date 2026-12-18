@@ -90,9 +90,20 @@ describe("<BlipColumn> tiles", () => {
     expect(html).not.toContain("pane-pill-pr");
     expect(html).toContain('<span class="blip-col-git"><span>+3 -1</span></span>');
     expect(html).toContain('<a class="blip-col-linear" href="https://linear.app/issue/THI-1" target="_blank"');
-    expect(attr(tileTags(html)[0], "class")).toContain("has-linear");
+    expect(attr(tileTags(html)[0], "class")).toContain("has-links");
     // A screen reader still gets every fact: the name is the tile's label.
     expect(labels(html)[0]).toBe("weighting: idle, /dev/myproj, master, +3 -1, PR #42");
+  });
+
+  it("links a wide tile's PR beside its button, as the Linear ticket is: a click in the button selects the pane", () => {
+    projects.value = [];
+    tracks.value = [];
+    prefsSignal.value = { ...prefsSignal.value, ui: { blip_column_wide: true } };
+    windows.value = [paneWin({ pr: 42, pr_state: "open", repo_slug: "tomplex/periscope" })];
+    const html = render(<BlipColumn />);
+    expect(html.match(/<button[^>]*class="blip-col-tile[\s\S]*?<\/button>/)[0]).not.toContain("pane-pill-pr");
+    expect(html).toMatch(/<a class="blip-col-pr pane-pill-pr[^"]*" href="https:\/\/github.com\/tomplex\/periscope\/pull\/42" target="_blank"/);
+    expect(attr(tileTags(html)[0], "class")).toContain("has-links");
   });
 
   it("tints a coloured pane's tiles, in Next and in its track, and names the colour; never the blip", () => {

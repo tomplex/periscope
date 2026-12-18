@@ -20,6 +20,7 @@ import {
   editingTarget,
   editor as editorSignal,
   launchDefault,
+  linearTeamKeys,
   moveTargets,
   projects,
   resources,
@@ -91,6 +92,7 @@ function applyState(data) {
     walls.value = data.walls || null;
     wallSpans.value = data.wall_spans || [];
     editorSignal.value = data.editor || "";
+    linearTeamKeys.value = data.linear_team_keys || [];
     // Another app asked for a pane (POST /api/select): select it as a rail click does.
     const pick = selectToApply(data.select, lastSelectAt, Date.now(), windows.value);
     lastSelectAt = pick.lastAt;

@@ -21,7 +21,8 @@ import { DEFAULT_FONT, fontById } from "../fonts.js";
 import { getFont } from "../prefs.js";
 import { openExternal } from "../tauri.js";
 import { track } from "../track.js";
-import { paneIdQuery } from "../util.js";
+import { linearTeamKeys, windows } from "../store.js";
+import { paneIdQuery, prUrl } from "../util.js";
 import { afterSend, NOTHING_SENT, pinWidth, resizeAsk, xtermDims } from "./sizing.js";
 import { terminalTheme } from "./theme.js";
 
@@ -210,10 +211,47 @@ export function setTerminalFileCallback(cb) {
   fileLinkCallback = cb;
 }
 
-// URL: http/https/ws/wss with no embedded whitespace; conservative on what
-// terminates — most CLI URLs don't include trailing punctuation we'd want
-// to strip, so we eat as much as possible up to whitespace or quote/paren.
-const URL_RE = /\b(?:https?|wss?):\/\/[^\s)"'`<>]+/g;
+// URL: http/https/ws/wss up to whitespace or quote/paren. The last char can't
+// be sentence punctuation: prose ends "see https://x.com/docs." and the
+// period isn't part of the link.
+const URL_RE = /\b(?:https?|wss?):\/\/[^\s)"'`<>]*[^\s)"'`<>.,;:!?]/g;
+
+// Refs Claude prints bare, each bounded so it never fires inside a URL, a path
+// or a longer word. A PR and a commit link into the pane's GitHub repo; a
+// commit is 7-40 hex with a digit and a letter ("1234567", "deadbeef" are words).
+const PR_RE = /(?<![\w&/#-])#(\d+)\b/g;
+const SHA_RE = /(?<![\w/#.-])(?=[\da-f]*[a-f])(?=[\da-f]*\d)[\da-f]{7,40}(?![\w-])/g;
+// A Linear ticket by git_pr.linear_ticket_for's branch rule: the configured team
+// keys only, else 2-5 letters and a 2+ digit number, minus standards of that shape.
+const NOT_TEAM_KEYS = new Set(["FIX", "BUG", "GH", "PR", "MR", "ISSUE", "FEAT", "CHORE", "WIP",
+  "PEP", "RFC", "CVE", "ISO", "SHA", "UTF", "NODE", "PY", "HTTP", "ES"]);
+const linearRe = (keys) => keys.length
+  ? new RegExp(`(?<![\\w/-])(${keys.join("|")})-\\d+(?![\\w-])`, "g")
+  : /(?<![\w/-])([A-Z]{2,5})-\d{2,}(?![\w-])/g;
+
+// Every link in a row of text that opens in the browser, URLs first, none
+// overlapping (a URL's ?id=e7e14ee5 stays the URL's). The pane's repo is read
+// on each hover and click: a pane can cd into another repo.
+function externalLinks(text) {
+  const slug = windows.value.find((w) => w.pane_id === termWsTarget)?.repo_slug;
+  const keys = linearTeamKeys.value;
+  const found = [];
+  const take = (re, urlFor) => {
+    for (const m of text.matchAll(re)) {
+      const start = m.index;
+      const end = start + m[0].length;
+      const url = urlFor(m);
+      if (url && !found.some((l) => start < l.end && l.start < end)) found.push({ start, end, text: m[0], url });
+    }
+  };
+  take(URL_RE, (m) => m[0]);
+  take(linearRe(keys), (m) => (keys.length || !NOT_TEAM_KEYS.has(m[1])) && `https://linear.app/issue/${m[0]}`);
+  if (slug) {
+    take(PR_RE, (m) => prUrl(slug, m[1]));
+    take(SHA_RE, (m) => `https://github.com/${slug}/commit/${m[0]}`);
+  }
+  return found;
+}
 
 // Absolute file path: starts with /, followed by path chars. Excludes
 // trailing punctuation (.,)";:) — common in prose. Bounded on the left by
@@ -240,8 +278,8 @@ const REL_PATH_RE = /(?<![:\w./-])(?:\.{1,2}\/[\w./-]+|[\w.-]+(?:\/[\w.-]+)+)\.(
 // One routing link provider. xterm supports N providers but a single
 // routing provider keeps the regex passes minimal (one per row) and routing
 // decisions in one place. Precedence:
-//   1. URL — handed to urlLinkCallback if registered, else openExternal
-//      (browser: new tab; Tauri: OS browser via plugin-opener).
+//   1. URL, Linear ticket, PR, commit (externalLinks) — opened by the click
+//      handler below (browser: new tab; Tauri: OS browser via plugin-opener).
 //   2. File path (any ext in REL_PATH_RE, plus any absolute path) —
 //      handed to fileLinkCallback. The preview overlay routes by
 //      extension (md → rendered markdown, html → iframe, else source).
@@ -275,13 +313,7 @@ function urlAtClick(e, t) {
   const buf = t.buffer.active;
   const line = buf.getLine(buf.viewportY + cy);
   if (!line) return null;
-  const text = line.translateToString(true);
-  for (const m of text.matchAll(URL_RE)) {
-    const s = m.index;
-    const e2 = s + m[0].length;
-    if (cx >= s && cx < e2) return m[0];
-  }
-  return null;
+  return externalLinks(line.translateToString(true)).find((l) => cx >= l.start && cx < l.end)?.url ?? null;
 }
 
 // Pixel → 1-based (col,row) on the .xterm-screen grid, for SGR mouse coords,
@@ -340,50 +372,48 @@ function registerRoutingLinkProvider(t) {
       if (!line) return callback(undefined);
       const links = [];
 
-      function pushMatch(re, kind) {
-        for (const m of line.matchAll(re)) {
-          const text = m[0];
-          const start = m.index + 1;       // xterm columns are 1-indexed
-          const end = start + text.length - 1;
-          links.push({
-            text,
-            range: {
-              start: { x: start, y: rowNumber },
-              end:   { x: end,   y: rowNumber },
-            },
-            activate(event, linkText) {
-              // URLs activate on a plain click — opening a wrong tab is
-              // mild, and the friction of "Cmd is required even for a
-              // URL" was a real pain point. File paths still demand
-              // Cmd/Ctrl: the preview overlay is more invasive than a
-              // browser tab, and scrollback often has incidental
-              // path-shaped text.
-              if (kind === "url") {
-                // URL activation is handled by the custom mousedown/mouseup
-                // pair installed below (installUrlClickHandler). xterm's
-                // own activate path races a TUI mouse-reporting redraw
-                // that clears _currentLink mid-click, so we can't rely on
-                // it. Keeping URL matches in the link provider gives us
-                // the hover decoration (underline + pointer cursor) for
-                // free; the actual open lives in the custom handler.
-                return;
-              }
-              if (!event.metaKey && !event.ctrlKey) return;
-              if (kind === "file" && fileLinkCallback) {
-                fileLinkCallback(linkText);
-              }
-            },
-            hover() {},
-            leave() {},
-          });
-        }
+      function push(index, text, kind) {
+        const start = index + 1;         // xterm columns are 1-indexed
+        const end = start + text.length - 1;
+        links.push({
+          text,
+          range: {
+            start: { x: start, y: rowNumber },
+            end:   { x: end,   y: rowNumber },
+          },
+          activate(event, linkText) {
+            // URLs activate on a plain click — opening a wrong tab is
+            // mild, and the friction of "Cmd is required even for a
+            // URL" was a real pain point. File paths still demand
+            // Cmd/Ctrl: the preview overlay is more invasive than a
+            // browser tab, and scrollback often has incidental
+            // path-shaped text.
+            if (kind === "url") {
+              // URL activation is handled by the custom mousedown/mouseup
+              // pair installed below (installUrlClickHandler). xterm's
+              // own activate path races a TUI mouse-reporting redraw
+              // that clears _currentLink mid-click, so we can't rely on
+              // it. Keeping URL matches in the link provider gives us
+              // the hover decoration (underline + pointer cursor) for
+              // free; the actual open lives in the custom handler.
+              return;
+            }
+            if (!event.metaKey && !event.ctrlKey) return;
+            if (kind === "file" && fileLinkCallback) {
+              fileLinkCallback(linkText);
+            }
+          },
+          hover() {},
+          leave() {},
+        });
       }
 
       // Order matters: URLs first so http://foo.md isn't claimed as a
       // file. ABS before REL so /abs/foo.html doesn't double-match.
-      pushMatch(URL_RE, "url");
-      pushMatch(ABS_PATH_RE, "file");
-      pushMatch(REL_PATH_RE, "file");
+      for (const l of externalLinks(line)) push(l.start, l.text, "url");
+      for (const re of [ABS_PATH_RE, REL_PATH_RE]) {
+        for (const m of line.matchAll(re)) push(m.index, m[0], "file");
+      }
 
       callback(links);
     },

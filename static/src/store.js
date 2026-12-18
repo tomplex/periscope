@@ -43,6 +43,7 @@ export const spawnEffort = signal(null);      // pinned spawn effort (`--effort`
 export const walls = signal(null);            // /api/state walls: { until } while no account can take an unnamed launch (launch_policy.walls), else null
 export const wallSpans = signal([]);          // /api/state wall_spans: [{ since, until }] — the stretches it was so, dated (usage.next_wall_spans); Clawd plans on these
 export const launchDefault = signal(null);    // /api/state launch_default: { account, model, reason } — what an unnamed spawn gets right now
+export const linearTeamKeys = signal([]);     // /api/state settings.linear_team_keys; [] => git_pr's shape rule
 export const editor = signal("");              // /api/state preferred editor display name; "" => action hidden
 
 // Bumped once per applied /api/state (poll.js applyState), after every
