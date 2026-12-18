@@ -168,6 +168,24 @@ def test_ensure_session_spawns_when_dead(tmp_git_repo, clean_state, tmux_test_se
 
 
 @needs_tmux
+def test_ensure_session_ignores_prefix_sibling_session(tmp_git_repo, clean_state, tmux_test_server):
+    # tmux resolves `-t periscope` to periscope-input by prefix when no exact
+    # match exists: every ⌘K open landed hidden in the input client's session.
+    from periscope.tmux import tmux
+
+    sibling = f"{config.MANAGED_SESSION}-input"
+    _tmux_mutate("new-session", "-d", "-s", sibling)
+    repo = str(tmp_git_repo)
+    proj = open_ops.ensure_project(repo, repo)
+    open_ops.ensure_session(proj, repo)
+    assert tmux("list-windows", "-t", f"={sibling}", "-F", "#{window_id}").count("@") == 1
+    assert tmux("list-windows", "-t", f"={config.MANAGED_SESSION}", "-F", "#{window_name}").split() == [
+        "claude",
+        "shell",
+    ]
+
+
+@needs_tmux
 def test_ensure_session_focuses_when_live_and_ours(tmp_git_repo, clean_state, tmux_test_server):
     repo = str(tmp_git_repo)
     proj = open_ops.ensure_project(repo, repo)

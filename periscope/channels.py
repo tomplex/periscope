@@ -556,7 +556,7 @@ async def spawn_claude_with_prompt(
     launch = usage.choose_launch(account, model)
     config_dir = store.account_config_dir(launch.account)
     model_env = config.model_env(launch.model)
-    code, _ = _run(["tmux", "has-session", "-t", session])
+    code, _ = _run(["tmux", "has-session", "-t", f"={session}"])
     if code != 0:
         ok, msg = _tmux_mutate(
             "new-session",
@@ -581,7 +581,7 @@ async def spawn_claude_with_prompt(
         ok, msg = _tmux_mutate(
             "new-window",
             "-t",
-            f"{session}:",
+            f"={session}:",
             "-c",
             cwd,
             *tmux_mod.env_args(config_dir, None, model_env),
