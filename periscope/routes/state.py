@@ -226,6 +226,8 @@ def build_state() -> dict:
         # rather than re-scanning /Applications every poll — detection is only
         # needed at the Settings write boundary, which already validates it.
         "editor": (get_settings().get("editor") or ""),
+        # The terminal links a Linear ticket by these keys, as git_pr reads a branch.
+        "linear_team_keys": get_settings().get("linear_team_keys") or [],
         # server / webview / panes / elsewhere / machine (resources.measure);
         # the header pill and its popover.
         "resources": measured.totals if measured else None,
