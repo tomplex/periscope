@@ -35,7 +35,7 @@ class StubTerminal {
   open(host) { env.host = host; }
   hasSelection() { return env.selection !== ""; }
   getSelection() { return env.selection; }
-  loadAddon() {} registerLinkProvider() {} focus() {} reset() {}
+  loadAddon() {} registerLinkProvider(p) { env.linkProvider = p; } focus() {} reset() {}
   attachCustomWheelEventHandler() {} attachCustomKeyEventHandler() {}
   onData() {} onBell() {} write() {} writeln() {} scrollToBottom() {}
 }
@@ -224,6 +224,26 @@ describe("terminal copy", () => {
     expect(ev.clipboardData.setData).not.toHaveBeenCalled();
     expect(ev.preventDefault).not.toHaveBeenCalled();
     expect(ev.stopPropagation).not.toHaveBeenCalled();
+  });
+});
+
+describe("terminal links", () => {
+  // The click handler matches the same URL_RE, so this covers what a click opens too.
+  beforeEach(() => mount("%1"));
+  const linksIn = (line) => {
+    env.term.buffer.active.getLine = () => ({ translateToString: () => line });
+    let links;
+    env.linkProvider.provideLinks(1, (l) => { links = l; });
+    return links.map((l) => l.text);
+  };
+
+  it("leaves the sentence's punctuation out of a URL", () => {
+    expect(linksIn("See https://example.com/docs.")).toEqual(["https://example.com/docs"]);
+    expect(linksIn("https://a.com/x, https://b.com/y; ok?")).toEqual(["https://a.com/x", "https://b.com/y"]);
+  });
+
+  it("keeps the dots and query inside a URL", () => {
+    expect(linksIn("open https://example.com/a.html?q=1.")).toEqual(["https://example.com/a.html?q=1"]);
   });
 });
 

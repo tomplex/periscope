@@ -210,10 +210,10 @@ export function setTerminalFileCallback(cb) {
   fileLinkCallback = cb;
 }
 
-// URL: http/https/ws/wss with no embedded whitespace; conservative on what
-// terminates — most CLI URLs don't include trailing punctuation we'd want
-// to strip, so we eat as much as possible up to whitespace or quote/paren.
-const URL_RE = /\b(?:https?|wss?):\/\/[^\s)"'`<>]+/g;
+// URL: http/https/ws/wss up to whitespace or quote/paren. The last char can't
+// be sentence punctuation: prose ends "see https://x.com/docs." and the
+// period isn't part of the link.
+const URL_RE = /\b(?:https?|wss?):\/\/[^\s)"'`<>]*[^\s)"'`<>.,;:!?]/g;
 
 // Absolute file path: starts with /, followed by path chars. Excludes
 // trailing punctuation (.,)";:) — common in prose. Bounded on the left by
