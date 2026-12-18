@@ -293,3 +293,108 @@ def test_spawn_worktree_reuses_the_worktree_already_on_the_branch(tmp_git_repo, 
     assert again["reused"] is True
     # No second directory was minted for the same branch.
     assert sorted(p.name for p in (tmp_worktrees / "repo").iterdir()) == ["feat"]
+
+
+@pytest.fixture
+def cloned(tmp_path, tmp_worktrees, monkeypatch):
+    """A clone of a bare origin that has `main` and `feat`; the clone has only `main` as a local branch. `push()` adds
+    a commit to origin's `feat`, `git(*args)` runs in the clone, `head(ref)` is a ref's commit there."""
+    import os
+    import subprocess
+    from types import SimpleNamespace
+
+    for var in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.setenv(var, "t")
+    for var in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(var, "t@t")
+
+    def run(*args):
+        return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    origin, author, repo = (str(tmp_path / n) for n in ("origin.git", "author", "repo"))
+    run("init", "-q", "--bare", "-b", "main", origin)
+    run("init", "-q", "-b", "main", author)
+    run("-C", author, "commit", "-q", "--allow-empty", "-m", "one")
+    run("-C", author, "push", "-q", origin, "main", "main:feat")
+    run("clone", "-q", origin, repo)
+
+    def push():
+        run("-C", author, "commit", "-q", "--allow-empty", "-m", "theirs")
+        run("-C", author, "push", "-q", origin, "HEAD:feat")
+        return run("-C", author, "rev-parse", "HEAD")
+
+    def git(*args):
+        return run("-C", repo, *args)
+
+    return SimpleNamespace(repo=os.path.realpath(repo), push=push, git=git, head=lambda ref: git("rev-parse", ref))
+
+
+def test_spawn_worktree_tracks_a_branch_only_origin_has(cloned):
+    """A teammate's PR branch used to fork from origin/main: Claude started without the PR's commits."""
+    from periscope.worktree_spawn import spawn_worktree
+
+    theirs = cloned.push()
+    res = spawn_worktree(cloned.repo, "feat")
+
+    assert "warning" not in res
+    assert cloned.head("feat") == theirs
+    assert cloned.git("rev-parse", "--abbrev-ref", "feat@{upstream}") == "origin/feat"
+
+
+def test_spawn_worktree_fast_forwards_a_local_branch_that_is_behind(cloned):
+    from periscope.worktree_spawn import spawn_worktree
+
+    cloned.git("branch", "feat", "origin/feat")
+    theirs = cloned.push()
+    res = spawn_worktree(cloned.repo, "feat")
+
+    assert "warning" not in res
+    assert cloned.git("-C", res["path"], "rev-parse", "HEAD") == theirs
+
+
+@pytest.mark.parametrize("theirs", [False, True])
+def test_spawn_worktree_keeps_a_local_branch_with_its_own_commits(cloned, theirs):
+    """Ahead of origin: unpushed work, no warning. Diverged: the same, with a warning."""
+    from periscope.worktree_spawn import spawn_worktree
+
+    cloned.git("branch", "feat", "origin/feat")
+    cloned.git("update-ref", "refs/heads/feat", cloned.git("commit-tree", "-p", "feat", "-m", "mine", "feat^{tree}"))
+    mine = cloned.head("feat")
+    if theirs:
+        cloned.push()
+    res = spawn_worktree(cloned.repo, "feat")
+
+    assert cloned.head("feat") == mine
+    assert res.get("warning") == (
+        "feat has diverged from origin/feat: the worktree has the local branch" if theirs else None
+    )
+
+
+def test_spawn_worktree_forks_a_branch_origin_does_not_have_from_the_default_branch(cloned):
+    from periscope.worktree_spawn import spawn_worktree
+
+    res = spawn_worktree(cloned.repo, "brand-new")
+
+    assert "warning" not in res
+    assert cloned.head("brand-new") == cloned.head("origin/main")
+
+
+def test_spawn_worktree_without_fetch_ignores_origins_branch(cloned):
+    """Workspace tabs fork from a local base with no network: origin's branch of the same name stays out."""
+    from periscope.worktree_spawn import spawn_worktree
+
+    cloned.push()
+    spawn_worktree(cloned.repo, "feat", base_branch="main", fetch=False)
+
+    assert cloned.head("feat") == cloned.head("main")
+
+
+def test_spawn_worktree_never_moves_the_local_default_branch(cloned):
+    from periscope.worktree_spawn import spawn_worktree
+
+    cloned.git("switch", "-q", "--detach")
+    old = cloned.head("main")
+    cloned.git("push", "-q", "origin", f"{cloned.git('commit-tree', '-p', 'main', '-m', 'new', 'main^{tree}')}:main")
+    spawn_worktree(cloned.repo, "main")
+
+    assert cloned.head("main") == old
