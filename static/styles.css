@@ -4548,15 +4548,17 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 .blip-col-tile-wrap:is(:hover, :focus-within) .blip-col-close { opacity: 1; }
 .blip-col-close:hover { color: var(--fg-0); }
 .blip-col-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
-/* The Linear ticket, a link on its own line under the tile's text: the tile
-   keeps the line free (6px padding + a 15px line + the 2px row gap). */
-.blip-col.is-wide .blip-col-tile.has-linear { padding-bottom: 23px; }
-.blip-col-linear {
-  position: absolute; left: 29px; bottom: 6px; border-radius: var(--r-sm);
-  font: 11px/15px var(--mono); color: var(--linear); text-decoration: none;
+/* The Linear ticket and the PR, links on their own line under the tile's text:
+   the tile keeps the line free (6px padding + a 15px line + the 2px row gap). */
+.blip-col.is-wide .blip-col-tile.has-links { padding-bottom: 23px; }
+.blip-col-linear, .blip-col-pr {
+  position: absolute; bottom: 6px; border-radius: var(--r-sm);
+  font: 11px/15px var(--mono); text-decoration: none;
 }
-.blip-col-linear:hover { text-decoration: underline; }
-.blip-col-linear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.blip-col-linear { left: 29px; color: var(--linear); }
+.blip-col-pr { right: 8px; }
+.blip-col-linear:hover, .blip-col-pr:hover { text-decoration: underline; }
+.blip-col-linear:focus-visible, .blip-col-pr:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Settings can turn off every part of the git line. */
 .blip-col-git:empty { display: none; }
 /* A track's + under its last tile: a new tab in that track. A tile's size;

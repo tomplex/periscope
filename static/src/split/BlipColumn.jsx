@@ -17,7 +17,7 @@ import { useEscape } from "../hooks/useEscape.js";
 import * as prefs from "../prefs.js";
 import { unresolvedTotal } from "../review/walkthrough.js";
 import { projects, railSelection, reviews, tracks, windows, workspaces } from "../store.js";
-import { paneLabel, prStateMeta } from "../util.js";
+import { paneLabel, prStateMeta, prUrl } from "../util.js";
 import { nextEntries, openNextEntry, selectPane, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
 import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
@@ -52,6 +52,9 @@ function Tile({ tile, isSel, wide, fly }) {
   // What the wide tile shows besides the name (Settings).
   const fields = prefs.getBlipTileFields();
   const lin = wide && fields.linear && linearTicket(w);
+  // A linkable PR leaves the git line for the links line: a click in the button selects the pane.
+  const prHref = wide && fields.pr && w.pr && prUrl(w.repo_slug, w.pr);
+  const prMeta = prStateMeta(w.pr_state);
   const colour = shownTabColour(w.pid);
   const show = (e) => fly.show({ key: tile.key, rect: e.currentTarget.getBoundingClientRect() });
   const openMenu = (e) => {
@@ -64,7 +67,7 @@ function Tile({ tile, isSel, wide, fly }) {
   const label = [`${paneLabel(w)}: ${words}`, tildify(w.cwd), w.branch, w.git !== "clean" && w.git, w.pr && `PR #${w.pr}`,
     colour && `color ${prefs.getTabColourName(colour)}`].filter(Boolean).join(", ");
   const button = (
-    <button type="button" class={`blip-col-tile${isSel ? " is-selected" : ""}${lin ? " has-linear" : ""}${tabColourClass(colour)}`}
+    <button type="button" class={`blip-col-tile${isSel ? " is-selected" : ""}${lin || prHref ? " has-links" : ""}${tabColourClass(colour)}`}
             onClick={tile.open} onContextMenu={openMenu}
             aria-label={label} aria-describedby={narration ? narrationId : undefined} aria-current={isSel ? "true" : undefined}
             onPointerEnter={show} onFocus={show} onPointerLeave={fly.hide} onBlur={fly.close}>
@@ -74,7 +77,7 @@ function Tile({ tile, isSel, wide, fly }) {
         <>
           <span class="blip-col-tile-name">{paneLabel(w)}</span>
           {fields.directory && w.cwd && <span class="blip-col-dir"><bdi>{tildify(w.cwd)}</bdi></span>}
-          <GitLine w={w} fields={fields} />
+          <GitLine w={w} fields={prHref ? { ...fields, pr: false } : fields} />
         </>
       )}
     </button>
@@ -86,6 +89,10 @@ function Tile({ tile, isSel, wide, fly }) {
       {button}
       {/* Beside the tile's button, not in it: a link can't sit inside a button. */}
       {lin && <a class="blip-col-linear" href={lin.href} target="_blank" rel="noopener" title={lin.tip}>{lin.id}</a>}
+      {prHref && (
+        <a class={`blip-col-pr pane-pill-pr ${prMeta.cls}`} href={prHref} target="_blank" rel="noopener"
+           title={`PR #${w.pr}${prMeta.suffix}`}><PrChipText w={w} /></a>
+      )}
       <button type="button" class="blip-col-close" title="kill this tab" aria-label={`Close ${paneLabel(w)}`}
               onClick={() => closePane(w)}>×</button>
     </div>
