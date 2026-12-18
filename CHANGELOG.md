@@ -3,6 +3,25 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.9.0 — 2026-12-18
+
+More of what a pane prints is now a link.
+
+- **Links in the terminal.** Click a PR number (`#97`), a Linear ticket
+  (`THI-497`) or a commit hash (`d7a50509`) in a pane to open it. A PR
+  number or a commit hash opens in the pane's GitHub repository. When
+  `linear_team_keys` is set, only tickets with those keys are links.
+  Words that only look like one, such as `SHA-256` or `UTF-8`, stay text.
+- **URL ends.** A URL at the end of a sentence no longer takes the full
+  stop into its link. The same is true for `, ; : ! ?`.
+- **PR on lean tiles.** In the wide lean column, a click on a tile's PR
+  number now opens the PR. Before, the click selected the pane. The PR
+  number now sits on the line of the Linear ticket.
+- **⌘K opens.** When the `periscope` tmux session did not exist yet, a
+  ⌘K open of the periscope repository went into periscope's hidden input
+  session, where you could not see it. It now makes the `periscope`
+  session.
+
 ## v0.8.0 — 2026-12-16
 
 - **Tab colours in lean.** A tile in the lean column now takes its pane's
