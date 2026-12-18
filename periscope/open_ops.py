@@ -98,7 +98,7 @@ def ensure_project(toplevel: str, repo: str) -> projects.Project:
 
 
 def _session_live(name: str) -> bool:
-    return _tmux_mutate("has-session", "-t", name)[0]  # socket-aware; False when missing
+    return _tmux_mutate("has-session", "-t", f"={name}")[0]  # `=`: a bare name prefix-matches periscope-input
 
 
 # How long the dir an open recorded on a window (`@periscope_opened`) stands in

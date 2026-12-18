@@ -332,7 +332,7 @@ def _layout_two_window(
     # override with nothing on the card saying so. Effort rides the agent's own
     # command line (build_agent_command below), so the shell never sees it.
     model_env = config.model_env(model) if agent == "claude" else ""
-    if not _tmux_mutate("has-session", "-t", tmux_session)[0]:
+    if not _tmux_mutate("has-session", "-t", f"={tmux_session}")[0]:
         ok, claude_win = _tmux_mutate(
             "new-session",
             "-d",
@@ -359,7 +359,7 @@ def _layout_two_window(
         ok, claude_win = _tmux_mutate(
             "new-window",
             "-t",
-            f"{tmux_session}:",
+            f"={tmux_session}:",
             "-c",
             pinned_dir,
             *tmux_mod.env_args(config_dir, None, model_env),
@@ -387,7 +387,7 @@ def _layout_two_window(
     ok, shell_win = _tmux_mutate(
         "new-window",
         "-t",
-        f"{tmux_session}:",
+        f"={tmux_session}:",
         "-c",
         pinned_dir,
         *tmux_mod.env_args(config_dir),
