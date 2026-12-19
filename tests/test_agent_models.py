@@ -34,7 +34,7 @@ def test_parse_skips_lines_that_are_not_models():
 
 
 def test_no_agy_means_no_models(monkeypatch):
-    monkeypatch.setattr(agent_models.usage.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(agent_models.session_status, "pane_which", lambda _name: None)
     assert agent_models.antigravity_models() == []
 
 
@@ -101,8 +101,7 @@ def test_parse_codex_keeps_the_listed_models_in_priority_order():
 
 
 def test_no_codex_means_no_models(monkeypatch):
-    monkeypatch.delenv("PERISCOPE_CODEX_EXEC", raising=False)
-    monkeypatch.setattr(agent_models.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(agent_models.session_status, "pane_which", lambda _name: None)
     assert agent_models.codex_models() == []
 
 
@@ -113,7 +112,7 @@ def test_the_codex_models_come_from_codex_debug_models(monkeypatch):
         calls.append((argv, kw["executable"]))
         return subprocess.CompletedProcess(argv, 0, stdout=CODEX_MODELS + "\n", stderr="")
 
-    monkeypatch.setattr(agent_models.shutil, "which", lambda _name: "/opt/bin/codex")
+    monkeypatch.setattr(agent_models.session_status, "pane_which", lambda _name: "/opt/bin/codex")
     monkeypatch.setattr(agent_models.subprocess, "run", run)
     assert agent_models.codex_models()[0]["id"] == "gpt-6.3-astra"
     # Not argv[0] `codex`: a server in a pane would turn its card into a Codex one.

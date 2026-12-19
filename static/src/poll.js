@@ -19,6 +19,7 @@ import {
   dragState,
   editingTarget,
   editor as editorSignal,
+  installedAgents,
   launchDefault,
   linearTeamKeys,
   moveTargets,
@@ -89,6 +90,7 @@ function applyState(data) {
     spawnModel.value = data.spawn_model || null;
     spawnEffort.value = data.spawn_effort || null;
     launchDefault.value = data.launch_default || null;
+    installedAgents.value = data.installed_agents || null;
     walls.value = data.walls || null;
     wallSpans.value = data.wall_spans || [];
     editorSignal.value = data.editor || "";

@@ -90,6 +90,8 @@ def _no_live_session_scan(monkeypatch):
     # pane_config_dirs' 15s TTL outlives a test — a populated cache would bleed
     # one test's pane->config-dir map into every later view build.
     monkeypatch.setattr(session_status, "_config_dirs_cache", None, raising=False)
+    # pane_which would ask the real tmux for its PATH: search the test's own PATH.
+    monkeypatch.setattr(session_status, "_panes_path_cache", (math.inf, os.environ.get("PATH", "")), raising=False)
 
 
 @pytest.fixture(autouse=True)

@@ -139,6 +139,20 @@ model_reasoning_effort=<level>`. Rules:
 - **The catalog call runs as `periscope-codex`**, for the reason agy's runs as
   `periscope-agy`: a process named `codex` under a pane makes it a Codex pane.
 
+**The launcher and the ⌘K omnibox offer only the agents a pane can run.**
+`/api/state` `installed_agents` lists each agent whose program
+`session_status.pane_which` finds. Rules:
+
+- **Search the panes' PATH, not the server's.** launchd gives the server a
+  short PATH, and a pane's shell adds its rc files' dirs (`npm i -g` lands in
+  one). So `pane_which` searches each live Claude's PATH (read off its
+  environment), tmux's global one, then the server's. agy's calls and the
+  Codex model list use the same lookup.
+- **Before the first poll, everything is offered.**
+- **Known gap:** a dir that only an rc file adds is missed while no Claude
+  runs and tmux started without it. Periscope starts tmux at boot, but
+  resurrect brings the Claudes back soon after.
+
 **Per-pane model/effort (the pane header's pickers).** The header pins and
 the launcher only shape NEW panes. A running session is changed from its own
 header: `SessionPickers.jsx` → `POST /api/pane/session-setting?pid&setting=

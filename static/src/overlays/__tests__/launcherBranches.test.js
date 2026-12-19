@@ -174,4 +174,9 @@ describe("launchTargets", () => {
   it("works with no commands configured", () => {
     expect(launchTargets(null).map((t) => t.label)).toEqual(["Claude", "Codex", "Antigravity"]);
   });
+
+  it("offers only the agents a pane can run, and all of them before the first poll", () => {
+    expect(launchTargets([], ["claude", "antigravity"]).map((t) => t.label)).toEqual(["Claude", "Antigravity"]);
+    expect(launchTargets([], null).map((t) => t.label)).toEqual(["Claude", "Codex", "Antigravity"]);
+  });
 });

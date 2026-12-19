@@ -11,12 +11,13 @@ its own clock, so this handler is mostly orchestration.
 import contextvars
 import dataclasses
 import time
+import typing
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from periscope import agent_processes, forks, resources, state_hub, store, tmux, updater, usage
+from periscope import agent_processes, config, forks, resources, session_status, state_hub, store, tmux, updater, usage
 from periscope.activity import pane_status_lines
 from periscope.agent_processes import process_snapshot
 from periscope.channels import _channel_gc
@@ -222,6 +223,12 @@ def build_state() -> dict:
         # Each account's most recent session poke; the pill tooltip shows it.
         "poke": store.get_poke_log(),
         "update": updater.summary(),
+        # The agents a pane can run: the launcher and the ⌘K omnibox offer only these.
+        "installed_agents": [
+            a
+            for a in typing.get_args(config.Agent)
+            if session_status.pane_which(config.build_agent_command(a, cwd="")[0])
+        ],
         # The rail gates its open-in-editor action on this. Read from settings
         # rather than re-scanning /Applications every poll — detection is only
         # needed at the Settings write boundary, which already validates it.

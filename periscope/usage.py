@@ -17,7 +17,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
@@ -27,7 +26,7 @@ from pathlib import Path
 
 import httpx
 
-from periscope import activity, config, launch_policy, store
+from periscope import activity, config, launch_policy, session_status, store
 from periscope.cost_pressure import (
     CostSample,
     TailSummary,
@@ -521,7 +520,7 @@ def run_agy(*args: str) -> subprocess.CompletedProcess | None:
     """One `agy <args>` call, or None when agy is not installed. `--log-file`
     goes before the subcommand (agy rejects it after) and keeps each call from
     leaving a ~13 KB log under ~/.gemini/antigravity-cli/log."""
-    agy = shutil.which("agy")
+    agy = session_status.pane_which("agy")
     if not agy:
         return None
     return subprocess.run(

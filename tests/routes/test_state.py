@@ -27,6 +27,19 @@ def test_state_empty(client, mocker, clean_state):
     assert "usage" in body
 
 
+def test_state_offers_only_the_agents_a_pane_can_run(client, mocker, clean_state):
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    mocker.patch("periscope.config.codex_exec", return_value="codex")
+    found = {"claude": "/opt/bin/claude", "agy": "/opt/bin/agy"}
+    mocker.patch("periscope.session_status.pane_which", side_effect=found.get)
+
+    r = client.get("/api/state")
+
+    assert r.json()["installed_agents"] == ["claude", "antigravity"]
+
+
 def test_state_with_window(client, mocker, clean_state):
     fake_windows = [
         {
