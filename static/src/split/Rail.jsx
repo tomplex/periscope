@@ -26,6 +26,7 @@
 // "track" (top-level reorder) and "pane" (reorder within a track, or move a tab
 // to another track by POST /api/tracks/move-tab?track_id=). The id is a QUERY
 // param, never a path segment — a repo-default id is a repo PATH (invariant #6).
+import { batch } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { passesFilter } from "../filter.js";
 import { confirmDialog } from "../overlays/Dialog.jsx";
@@ -38,7 +39,7 @@ import { apiCall, paneLabel, targetQuery } from "../util.js";
 import { ActivitySection, NextQueue, PinnedSection } from "./AttentionSections.jsx";
 import { selectReview, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
-import { freezeLatch } from "./layoutFreeze.js";
+import { freezeLatch, releaseFreeze } from "./layoutFreeze.js";
 import { closeLeanRail } from "./panels.js";
 import { BranchRow, PaneRow, ReviewRow, TrackRow } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, sonarRows, trackKind, trackLabel } from "./railTree.js";
@@ -152,14 +153,22 @@ function isValidDropTarget(drag, target) {
   return false;   // no other row kind is draggable
 }
 
-// The rail's × and the lean layout's tiles close a pane the same way.
+// The rail's × and the lean layout's tiles close a pane the same way. Drop the
+// killed window and release the layout freeze once the delete lands, so a held
+// blip column or sonar strip drops the tile at once instead of pinning a dead
+// tile while the pointer is in the column (or returns before /ws/state lands).
 export async function closePane(w) {
   const ok = await confirmDialog(
     `Close tab "${paneLabel(w)}"?\n\nThis kills its tmux window.`,
     { okLabel: "Close", danger: true }
   );
   if (!ok) return;
-  await apiCall("close tab", `/api/window?${targetQuery(w.target)}`, { method: "DELETE" });
+  const res = await apiCall("close tab", `/api/window?${targetQuery(w.target)}`, { method: "DELETE" });
+  if (!res) return;
+  batch(() => {
+    windows.value = (windows.value || []).filter((x) => (!w.pid || x.pid !== w.pid) && x.target !== w.target);
+    releaseFreeze();
+  });
 }
 
 // Re-open a pane's Claude session on another subscription. NOT a migration:

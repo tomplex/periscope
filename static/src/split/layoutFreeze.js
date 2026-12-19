@@ -36,10 +36,10 @@ export const freezeLatch = {
   onFocusOut: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) focusInside.value = false; },
 };
 
-// Bumped when you act on what Next lists, wherever from: opening an entry (its
-// card, ⌘J) or dismissing one (its ×, a banner's Mark seen). That is a user
-// action, so a held list lets its pending changes through at once rather than
-// keep showing the card you just acted on.
+// Bumped when you act on a held list, wherever from: opening a Next entry (its
+// card, ⌘J), dismissing one (its ×, a banner's Mark seen), or closing a pane
+// (its ×). That is a user action, so a held list lets its pending changes
+// through at once rather than keep showing the row or tile you just acted on.
 export const freezeReleases = signal(0);
 export function releaseFreeze() {
   freezeReleases.value += 1;
