@@ -19,11 +19,12 @@ function Preview({ critter }) {
 
 export function TamaPicker() {
   const current = getTamaCritter();
+  const sorted = [...CRITTERS].sort((a, b) => a.name.localeCompare(b.name));
   return (
     <fieldset class="tama-picker">
       <legend>Tamagotchi</legend>
       <div class="tama-picker-options">
-        {CRITTERS.map((c) => (
+        {sorted.map((c) => (
           <label key={c.id} class="settings-tile tama-picker-option">
             <input type="radio" name="tama-critter" value={c.id} checked={c.id === current}
                    onChange={() => setTamaCritter(c.id)} />
