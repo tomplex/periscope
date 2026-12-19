@@ -258,6 +258,24 @@ def is_prod() -> bool:
     return PORT == PROD_PORT and not DEV
 
 
+def is_allowed_origin(origin: str | None) -> bool:
+    """True when `origin` is absent (CLI, curl, same-host macOS app) or one of
+    periscope's own local origins. Rejects remote websites and `Origin: null`
+    (sandboxed iframes) so no webpage can fire CORS-simple POSTs or hijack
+    local WebSockets."""
+    if origin is None:
+        return True
+    allowed = {
+        f"http://127.0.0.1:{PORT}",
+        f"http://localhost:{PORT}",
+        f"http://[::1]:{PORT}",
+        "tauri://localhost",
+    }
+    if not is_prod():
+        allowed.update({"http://127.0.0.1:5174", "http://localhost:5174", "http://[::1]:5174"})
+    return origin in allowed
+
+
 def config_dir() -> Path:
     """The periscope config directory ($XDG_CONFIG_HOME/periscope, default
     ~/.config/periscope). Computed per call — not a module constant — so tests
