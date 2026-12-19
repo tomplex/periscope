@@ -355,9 +355,15 @@ export function Rail() {
       { okLabel: "Tear down", danger: true }
     );
     if (!ok) return;
-    await apiCall("teardown track", `/api/tracks/teardown?track_id=${encodeURIComponent(trackId)}`, {
+    const res = await apiCall("teardown track", `/api/tracks/teardown?track_id=${encodeURIComponent(trackId)}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ delete_worktrees: false }),
+    });
+    if (!res) return;
+    const killedPanes = new Set((res.killed || []).map(([, paneId]) => paneId));
+    batch(() => {
+      if (killedPanes.size) windows.value = (windows.value || []).filter((w) => !killedPanes.has(w.pane_id));
+      releaseFreeze();
     });
   }
 
