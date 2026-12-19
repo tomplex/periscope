@@ -2,8 +2,8 @@
 // track, and what wants you on top. Narrow, a tile is its blip. Wide, it shows
 // the name, the working directory, then the branch, diff stats and PR; Clawd
 // fills the column. Hovering or focusing either shows the full card, with the
-// narrator line. A tile takes its pane's tab colour, and a right-click opens
-// the pane menu. The full rail slides out over the terminal (⌘B or the cursor).
+// narrator line. A tile takes its pane's tab colour, a right-click opens the
+// pane menu, and a double-click on a wide tile's name renames the pane. The full rail slides out over the terminal (⌘B or the cursor).
 // The ⋯ popover at the foot holds the topbar, + new, reviews, history, cleanup,
 // settings and commands; the state filter and the counts are not in lean.
 import { effect } from "@preact/signals";
@@ -24,8 +24,8 @@ import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
 import { linearTicket } from "./linearTicket.js";
 import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
 import { openPaneMenu, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
-import { closePane, openLauncher, paneMenuActions } from "./Rail.jsx";
-import { PrChipText } from "./RailRows.jsx";
+import { closePane, openLauncher, paneMenuActions, renamePane } from "./Rail.jsx";
+import { PrChipText, RenameInput } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, sonarRows, tildify } from "./railTree.js";
 import { blipWords } from "./SonarStrip.jsx";
 
@@ -56,6 +56,11 @@ function Tile({ tile, isSel, wide, fly }) {
   const prHref = wide && fields.pr && w.pr && prUrl(w.repo_slug, w.pr);
   const prMeta = prStateMeta(w.pr_state);
   const colour = shownTabColour(w.pid);
+  // A double-click on a wide tile's name renames the pane. The field can't sit
+  // in a button, so the tile is a plain box while it is open.
+  const [renaming, setRenaming] = useState(false);
+  const doneRenaming = useCallback(() => setRenaming(false), []);
+  const Box = renaming ? "div" : "button";
   const show = (e) => fly.show({ key: tile.key, rect: e.currentTarget.getBoundingClientRect() });
   const openMenu = (e) => {
     e.preventDefault();
@@ -67,20 +72,22 @@ function Tile({ tile, isSel, wide, fly }) {
   const label = [`${paneLabel(w)}: ${words}`, tildify(w.cwd), w.branch, w.git !== "clean" && w.git, w.pr && `PR #${w.pr}`,
     colour && `color ${prefs.getTabColourName(colour)}`].filter(Boolean).join(", ");
   const button = (
-    <button type="button" class={`blip-col-tile${isSel ? " is-selected" : ""}${lin || prHref ? " has-links" : ""}${tabColourClass(colour)}`}
-            onClick={tile.open} onContextMenu={openMenu}
+    <Box type={renaming ? undefined : "button"} class={`blip-col-tile${isSel ? " is-selected" : ""}${lin || prHref ? " has-links" : ""}${tabColourClass(colour)}`}
+            onClick={renaming ? undefined : tile.open} onContextMenu={openMenu}
             aria-label={label} aria-describedby={narration ? narrationId : undefined} aria-current={isSel ? "true" : undefined}
             onPointerEnter={show} onFocus={show} onPointerLeave={fly.hide} onBlur={fly.close}>
       <span class={`blip blip-${blip}`} aria-hidden="true"></span>
       {narration && <span id={narrationId} hidden>{narration}</span>}
       {wide && (
         <>
-          <span class="blip-col-tile-name">{paneLabel(w)}</span>
+          {renaming
+            ? <RenameInput label={paneLabel(w)} onCommit={(next) => renamePane(w, next)} onDone={doneRenaming} />
+            : <span class="blip-col-tile-name" onDblClick={() => setRenaming(true)}>{paneLabel(w)}</span>}
           {fields.directory && w.cwd && <span class="blip-col-dir"><bdi>{tildify(w.cwd)}</bdi></span>}
           <GitLine w={w} fields={prHref ? { ...fields, pr: false } : fields} />
         </>
       )}
-    </button>
+    </Box>
   );
   // A narrow tile is too small to hold a second button.
   if (!wide) return button;
