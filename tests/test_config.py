@@ -197,8 +197,19 @@ def test_build_antigravity_command_carries_the_launchers_model_and_effort():
     ]
 
 
-def test_build_agent_command_never_gives_codex_an_effort():
-    assert "--effort" not in config.build_agent_command("codex", cwd="/x", effort="high")
+def test_build_codex_command_takes_the_launchers_model_and_effort(monkeypatch):
+    monkeypatch.setenv("PERISCOPE_CODEX_EXEC", "codex")
+    assert config.build_agent_command("codex", cwd="/x", model="gpt-6.2-sol", effort="xhigh") == [
+        "codex",
+        "-C",
+        "/x",
+        "-m",
+        "gpt-6.2-sol",
+        "-c",
+        "model_reasoning_effort=xhigh",
+    ]
+    # "default" leaves both to Codex's own config.toml.
+    assert config.build_agent_command("codex", cwd="/x", model="default", effort="default") == ["codex", "-C", "/x"]
 
 
 def test_build_agent_command_names_a_new_claude_session():

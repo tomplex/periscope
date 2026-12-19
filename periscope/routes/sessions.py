@@ -351,7 +351,7 @@ def _window_new_plain(
     repo = row["repo"] if row and row.get("repo") else None
     config_dir = store.account_config_dir(account)
     profile_env = config.profile_env(profile)
-    # Claude's model rides the window env; agy's rides its own command line.
+    # Claude's model rides the window env; agy's and Codex's ride their own command lines.
     model_env = config.model_env(model) if agent == "claude" else ""
     effort_level = config.effort_level(effort)
 

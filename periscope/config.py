@@ -190,8 +190,8 @@ def build_agent_command(
     model: str | None = None,
 ) -> list[str]:
     """Build a typed agent argv. Shell serialization belongs at the tmux edge.
-    `session_id` names a new Claude session. `effort` goes to Claude and agy; `model` goes to agy only, because
-    Claude's model rides the env (MODEL_ENV_VAR). Codex runs on its own settings. agy takes no directory flag;
+    `session_id` names a new Claude session. `effort` goes to Claude, agy and Codex; `model` goes to agy and Codex,
+    because Claude's model rides the env (MODEL_ENV_VAR). "default" sends no flag. agy takes no directory flag;
     it works in the window's cwd."""
     if agent == "claude":
         argv = shlex.split(claude_exec())
@@ -207,6 +207,10 @@ def build_agent_command(
         if resume_id:
             argv.extend(["resume", resume_id])
         argv.extend(["-C", cwd])
+        if model and model != "default":
+            argv.extend(["-m", model])
+        if effort and effort != "default":
+            argv.extend(["-c", f"model_reasoning_effort={effort}"])
         return argv
     if agent == "antigravity":
         if resume_id:
