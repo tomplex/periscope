@@ -100,8 +100,9 @@ function Tile({ tile, isSel, wide, fly }) {
         <a class={`blip-col-pr pane-pill-pr ${prMeta.cls}`} href={prHref} target="_blank" rel="noopener"
            title={`PR #${w.pr}${prMeta.suffix}`}><PrChipText w={w} /></a>
       )}
-      <button type="button" class="blip-col-close" title="kill this tab" aria-label={`Close ${paneLabel(w)}`}
-              onClick={() => closePane(w)}>×</button>
+      {/* Not while renaming: it would sit over the end of the field. */}
+      {!renaming && <button type="button" class="blip-col-close" title="kill this tab" aria-label={`Close ${paneLabel(w)}`}
+                            onClick={() => closePane(w)}>×</button>}
     </div>
   );
 }
