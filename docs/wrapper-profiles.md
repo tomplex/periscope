@@ -107,7 +107,7 @@ What the flag costs, and how each is handled:
   makes it safe to splice unquoted into `spawn_claude`'s command line.
 
 **Antigravity's model and effort ride agy's own flags.** The launcher shows
-the options of the picked service only. For Antigravity it lists
+the options of the picked launch target only. For Antigravity it lists
 `GET /api/open/antigravity-models` (`agent_models.py`, which runs `agy models`
 once per page load) and sends `model` and `effort` to `/api/window/new`, which
 puts them on the agent's command line as `agy --model <id> --effort <level>`.

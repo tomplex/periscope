@@ -1,7 +1,7 @@
 // Per-track "+ New tab" launcher. One launcher per track (see Rail.jsx); the
-// user picks WHICH branch the new tab lands in, then the service to run (Claude
-// is preselected), then that service's own options. Enter, the Launch button or
-// a double-click on a service starts it.
+// user picks WHICH branch the new tab lands in, then the launch target to run (Claude
+// is preselected), then that target's own options. Enter, the Launch button or
+// a double-click on a target starts it.
 //
 // The branch list spans the track's whole repo, not just what's running:
 // live branches (badged), then the repo's other worktrees, then remaining git
@@ -25,7 +25,7 @@
 // CSS: #launcher-modal / .launcher-modal-overlay / -card / -head / -sub /
 // .launcher-empty / #launcher-session-name; the branch picker's and the chips'
 // .launcher-branches / .launcher-branch / -new / -input / .launcher-section;
-// the service list and its options panel, .launcher-run / -service / -options.
+// the launch targets and their options panel, .launcher-run / -target(s) / -options.
 import { computed, signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { multiAccount } from "../accounts.js";
@@ -274,7 +274,7 @@ function startNewBranch() {
   newBranchName.value = "";
 }
 
-function pickService(t) {
+function pickTarget(t) {
   picked.value = t.id;
   if (t.mode === "agent" && t.agent === "antigravity") loadAgyModels();
 }
@@ -284,17 +284,17 @@ function pickAgyModel(id) {
   if (!agyEfforts(agyModels.value, id).includes(agyEffort.value)) agyEffort.value = "default";
 }
 
-// A service's logo: its brand mark where brandMarks.js has one, else its glyph.
-function ServiceMark({ t }) {
+// A launch target's logo: its brand mark where brandMarks.js has one, else its glyph.
+function TargetMark({ t }) {
   const mark = t.mode === "agent" ? BRAND_MARKS[t.agent] : null;
   if (mark) {
     return (
-      <svg class="launcher-service-mark" viewBox="0 0 24 24" aria-hidden="true" fill={mark.color}>
+      <svg class="launcher-target-mark" viewBox="0 0 24 24" aria-hidden="true" fill={mark.color}>
         <path d={mark.path} />
       </svg>
     );
   }
-  return <span class="launcher-service-mark" aria-hidden="true">{t.mode === "agent" ? AGENT_META[t.agent]?.glyph : "$"}</span>;
+  return <span class="launcher-target-mark" aria-hidden="true">{t.mode === "agent" ? AGENT_META[t.agent]?.glyph : "$"}</span>;
 }
 
 // One labelled row of option chips. `options` are ids or { id, label }.
@@ -321,9 +321,9 @@ function ChipRow({ label, options, value, onPick, titleFor }) {
   );
 }
 
-// The options of the picked service. Claude's pickers mean nothing to the
+// The options of the picked launch target. Claude's pickers mean nothing to the
 // others: the server sets them only on a Claude agent window.
-function ServiceOptions({ t }) {
+function TargetOptions({ t }) {
   if (sendsProfile(t)) {
     return (
       <>
@@ -395,7 +395,7 @@ function ServiceOptions({ t }) {
 export function LauncherModal() {
   useEscape(close, target.value != null);
   const launchRef = useRef(null);
-  // Focus Launch on open, so Enter starts the preselected service at once.
+  // Focus Launch on open, so Enter starts the preselected target at once.
   useEffect(() => {
     if (target.value != null) launchRef.current?.focus();
   }, [target.value]);
@@ -549,17 +549,17 @@ export function LauncherModal() {
         )}
 
         <div class="launcher-run">
-          <div class="launcher-services" role="group" aria-label="Service">
+          <div class="launcher-targets" role="group" aria-label="Run">
             <div class="launcher-section-label">Run</div>
             {targets.map((t) => (
               <button
                 key={t.id}
-                class={`launcher-service${t.id === current.id ? " is-active" : ""}`}
+                class={`launcher-target${t.id === current.id ? " is-active" : ""}`}
                 aria-pressed={t.id === current.id}
                 data-label={t.label}
-                onClick={() => pickService(t)}
+                onClick={() => pickTarget(t)}
                 onDblClick={() => run(t)}
-                // Enter launches the focused service, as a double-click does.
+                // Enter launches the focused target, as a double-click does.
                 // A chip keeps its native Enter, which picks it.
                 onKeyDown={(e) => {
                   if (e.key !== "Enter") return;
@@ -567,17 +567,17 @@ export function LauncherModal() {
                   run(t);
                 }}
               >
-                <ServiceMark t={t} />
+                <TargetMark t={t} />
                 <span>{t.label}</span>
               </button>
             ))}
           </div>
           <div class="launcher-options">
             <div class="launcher-options-head">
-              <ServiceMark t={current} />
+              <TargetMark t={current} />
               <h3>{current.label}</h3>
             </div>
-            <ServiceOptions t={current} />
+            <TargetOptions t={current} />
             <div class="launcher-options-foot">
               <span class="launcher-options-hint">⏎ on a service or Launch starts it · or double-click a service</span>
               <button ref={launchRef} class="launcher-launch" onClick={() => run(current)}>

@@ -2627,13 +2627,13 @@ body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-rig
 .launcher-branch.is-dormant:hover,
 .launcher-branch.is-dormant.is-active { opacity: 1; }
 .launcher-branch-new { opacity: .7; border-style: dashed; }
-/* Services on the left; the picked one's options and Launch on the right. */
+/* Launch targets on the left; the picked one's options and Launch on the right. */
 .launcher-run { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; }
-.launcher-services { display: flex; flex-direction: column; gap: 2px; }
-.launcher-service { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; font-size: 13px; text-align: left; }
-.launcher-service:hover { background: rgba(255,255,255,.05); }
-.launcher-service.is-active { border-color: var(--accent); background: color-mix(in oklch, var(--accent) 14%, transparent); font-weight: 600; }
-.launcher-service-mark { flex: 0 0 18px; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
+.launcher-targets { display: flex; flex-direction: column; gap: 2px; }
+.launcher-target { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: inherit; cursor: pointer; font-size: 13px; text-align: left; }
+.launcher-target:hover { background: rgba(255,255,255,.05); }
+.launcher-target.is-active { border-color: var(--accent); background: color-mix(in oklch, var(--accent) 14%, transparent); font-weight: 600; }
+.launcher-target-mark { flex: 0 0 18px; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
 .launcher-options { min-width: 0; display: flex; flex-direction: column; padding: 12px 14px; border-radius: 6px; background: var(--bg-2); }
 .launcher-options-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .launcher-options-head h3 { margin: 0; font-size: 14px; }
