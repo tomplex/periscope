@@ -16,6 +16,7 @@ def _reset(monkeypatch):
     monkeypatch.setattr(updater, "_ahead", 0)
     monkeypatch.setattr(updater, "_target", "")
     monkeypatch.setattr(updater, "_releases", [])
+    monkeypatch.setattr(updater, "_checkout", None)
     monkeypatch.setattr(updater, "_proc", None)
     monkeypatch.setattr(updater, "_started_at", 0.0)
 
@@ -163,6 +164,38 @@ def test_version_names_the_checkout_only_once_head_moved_since_boot(monkeypatch)
         "running": running,
         "checkout": {"release": "v0.5.1", "ahead": 0, "sha": "7b431b67"},
     }
+
+
+def test_refresh_checkout_tracks_restart_pending_for_summary(monkeypatch):
+    running = {"release": "v0.5.0", "ahead": 0, "sha": "deec049a"}
+    monkeypatch.setattr(updater, "RUNNING", running)
+    monkeypatch.setattr(updater, "_git", _git_stub({"describe": "v0.5.0-0-gdeec049a", "rev-parse": "deec049a"}))
+    assert updater.refresh_checkout() is None
+    assert updater.summary()["restart_pending"] is None
+
+    monkeypatch.setattr(updater, "_git", _git_stub({"describe": "v0.5.1-0-g7b431b67", "rev-parse": "7b431b67"}))
+    expected = {"release": "v0.5.1", "ahead": 0, "sha": "7b431b67"}
+    assert updater.refresh_checkout() == expected
+    assert updater.summary()["restart_pending"] == expected
+    assert updater.status()["restart_pending"] == expected
+
+
+def test_refresh_checkout_ignores_unknown_sha(monkeypatch):
+    monkeypatch.setattr(updater, "RUNNING", {"release": "v0.5.0", "ahead": 0, "sha": "deec049a"})
+    monkeypatch.setattr(updater, "_git", lambda *args, **kwargs: None)
+    assert updater.refresh_checkout() is None
+    assert updater.summary()["restart_pending"] is None
+
+
+def test_status_reads_local_changelog_notes_when_restart_pending(monkeypatch, tmp_path):
+    (tmp_path / "CHANGELOG.md").write_text(CHANGELOG)
+    monkeypatch.setattr(config, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(updater, "RUNNING", {"release": "v0.2.0", "ahead": 0, "sha": "deec049a"})
+    monkeypatch.setattr(updater, "_checkout", {"release": "v0.3.0", "ahead": 0, "sha": "7b431b67"})
+    monkeypatch.setattr(updater, "tail", lambda *a, **k: [])
+    st = updater.status()
+    assert st["restart_pending"] == {"release": "v0.3.0", "ahead": 0, "sha": "7b431b67"}
+    assert [r["heading"] for r in st["releases"]] == ["v0.3.0 — 2026-11-01"]
 
 
 def test_release_notes_stop_on_the_version_not_a_prefix_of_it():
@@ -368,3 +401,47 @@ def test_status_includes_log(monkeypatch, tmp_path):
 def test_tail_missing_log_is_empty(monkeypatch, tmp_path):
     monkeypatch.setattr(updater, "log_path", lambda: tmp_path / "nope.log")
     assert updater.tail() == []
+
+
+# --- restart() -------------------------------------------------------------
+
+
+def test_restart_refuses_on_dev_instance(monkeypatch):
+    monkeypatch.setattr(config, "DEV", True)
+    with pytest.raises(RuntimeError, match="prod-only"):
+        updater.restart()
+
+
+def test_restart_refuses_when_already_running(monkeypatch):
+    monkeypatch.setattr(config, "PORT", config.PROD_PORT)
+    monkeypatch.setattr(config, "DEV", False)
+    monkeypatch.setattr(updater, "_proc", LiveProc())
+    monkeypatch.setattr(updater, "_started_at", time.time())
+    with pytest.raises(RuntimeError, match="already running"):
+        updater.restart()
+
+
+def test_restart_spawns_detached(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "PORT", config.PROD_PORT)
+    monkeypatch.setattr(config, "DEV", False)
+    monkeypatch.setattr(updater, "log_path", lambda: tmp_path / "update.log")
+    seen = {}
+
+    class FakeProc:
+        pid = 5150
+
+        def poll(self):
+            return None
+
+    def fake_popen(argv, **kwargs):
+        seen["argv"] = argv
+        seen["kwargs"] = kwargs
+        return FakeProc()
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    updater.restart()
+
+    assert seen["kwargs"]["start_new_session"] is True
+    assert seen["argv"][1] == "restart"
+    assert seen["argv"][0].endswith("bin/periscope")
+    assert seen["kwargs"]["stdin"] is subprocess.DEVNULL

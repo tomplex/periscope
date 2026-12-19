@@ -157,6 +157,25 @@ describe("dutyItems", () => {
     expect(dutyItems({ update: { behind: 2, running: true }, nowSec: NOW })).toEqual([]);
     expect(dutyItems({ update: { behind: 0 }, nowSec: NOW })).toEqual([]);
   });
+
+  it("offers the update when a restart is pending and not already running", () => {
+    const rp = { release: "v0.11.0", ahead: 0, sha: "6a4af21e" };
+    const items = dutyItems({ update: { behind: 0, running: false, restart_pending: rp }, nowSec: NOW });
+    expect(items).toEqual([
+      {
+        kind: "update",
+        count: 1,
+        label: "new",
+        phrase: "periscope v0.11.0 is ready — restart to load it",
+        target: { action: "update", says: "restart periscope" },
+      },
+    ]);
+    expect(dutyItems({ update: { behind: 0, running: true, restart_pending: rp }, nowSec: NOW })).toEqual([]);
+    // Remote release takes precedence over a local restart pending.
+    const both = dutyItems({ update: { behind: 2, target: "v0.12.0", running: false, restart_pending: rp }, nowSec: NOW });
+    expect(both).toHaveLength(1);
+    expect(both[0].phrase).toBe("periscope v0.12.0 is out");
+  });
 });
 
 describe("wallLabel", () => {

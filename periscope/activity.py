@@ -1168,11 +1168,13 @@ def _worker_tick(last_ctx: dict) -> None:
         _heal_tmux_conf()
     except Exception:
         log.exception("tmux conf heal failed")
-    # How far behind origin this checkout is, for the header's update pill.
-    # Self-throttled to hourly; the tick is just a convenient heartbeat.
+    # How far behind origin this checkout is, for the header's update pill,
+    # plus whether HEAD on disk has moved past what this process booted on.
+    # check() is self-throttled to hourly; refresh_checkout() is local-only.
     try:
         from periscope import updater
 
+        updater.refresh_checkout()
         updater.check()
     except Exception:
         log.exception("update check failed")

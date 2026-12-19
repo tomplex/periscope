@@ -162,7 +162,7 @@ export function SettingsModal() {
       <div class="settings-modal-card">
         <header class="settings-modal-head">
           <h2>🛠 settings</h2>
-          <VersionLine version={version} />
+          <VersionLine version={version} onRestart={close} />
           <button id="settings-modal-close" title="close" onClick={close}>×</button>
         </header>
         <form id="settings-form" onSubmit={handleSubmit}>

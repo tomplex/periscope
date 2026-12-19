@@ -45,6 +45,12 @@ describe("<VersionLine>", () => {
     // The tooltip is mouse-only; the description reaches keyboard and screen-reader users.
     expect(html).toContain('aria-describedby="settings-version-why"');
     expect(html).toContain(`<span id="settings-version-why" hidden>${why}</span>`);
+    expect(html).toContain('class="settings-version-restart"');
+    expect(html).toContain(">Restart</button>");
+  });
+
+  it("omits the restart button when the running server matches the checkout", () => {
+    expect(render(<VersionLine version={RELEASE} />)).not.toContain("settings-version-restart");
   });
 
   it("shows the commit alone before the first release", () => {
