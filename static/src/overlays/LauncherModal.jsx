@@ -482,16 +482,7 @@ export function LauncherModal() {
       class="launcher-modal-overlay"
       onClick={(e) => { if (e.target.id === "launcher-modal") close(); }}
     >
-      <div
-        class="launcher-modal-card"
-        onKeyDown={(e) => {
-          // Enter on a service, a chip or Launch starts the picked service.
-          // The branch area keeps its own Enter.
-          if (e.key !== "Enter" || !e.target.closest?.(".launcher-run")) return;
-          e.preventDefault();
-          run(current);
-        }}
-      >
+      <div class="launcher-modal-card">
         <header class="launcher-modal-head">
           <h2>+ New tab</h2>
           <button id="launcher-close" title="close" onClick={close}>×</button>
@@ -568,6 +559,13 @@ export function LauncherModal() {
                 data-label={t.label}
                 onClick={() => pickService(t)}
                 onDblClick={() => run(t)}
+                // Enter launches the focused service, as a double-click does.
+                // A chip keeps its native Enter, which picks it.
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  run(t);
+                }}
               >
                 <ServiceMark t={t} />
                 <span>{t.label}</span>
@@ -581,7 +579,7 @@ export function LauncherModal() {
             </div>
             <ServiceOptions t={current} />
             <div class="launcher-options-foot">
-              <span class="launcher-options-hint">⏎ launches · double-click a service to launch it</span>
+              <span class="launcher-options-hint">⏎ on a service or Launch starts it · or double-click a service</span>
               <button ref={launchRef} class="launcher-launch" onClick={() => run(current)}>
                 Launch {current.label}
               </button>
