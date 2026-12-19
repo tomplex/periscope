@@ -133,6 +133,31 @@ def test_window_new_antigravity_carries_the_launchers_model_and_effort(client, m
     assert not any("ANTHROPIC_MODEL" in str(a) for a in created)
 
 
+def test_window_new_codex_carries_the_launchers_model_and_effort(client, mocker, fresh_activity_db, tmp_path):
+    _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="3", pane_id="%codex"))
+    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
+    _patch(mocker, "_run", return_value=(0, ""))
+    _patch(mocker, "stamp_new_window", return_value="feed0005")
+    mocker.patch("periscope.config.codex_exec", return_value="codex")
+
+    r = client.post(
+        "/api/window/new",
+        params={
+            "session": "untracked",
+            "mode": "agent",
+            "agent": "codex",
+            "cwd": str(tmp_path),
+            "model": "gpt-6.2-sol",
+            "effort": "xhigh",
+        },
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["exec"] == f"codex -C {tmp_path} -m gpt-6.2-sol -c model_reasoning_effort=xhigh"
+    created = next(c.args for c in mutate.call_args_list if c.args[0] == "new-window")
+    assert not any("ANTHROPIC_MODEL" in str(a) for a in created)
+
+
 def test_window_new_rejects_invalid_agent(client):
     r = client.post("/api/window/new?session=untracked&mode=agent&agent=other")
     assert r.status_code == 422
@@ -606,8 +631,8 @@ def test_window_new_explicit_effort_beats_the_pin(client, mocker, fresh_activity
     assert "-e" not in list(_created(calls)[1])
 
 
-def test_window_new_codex_gets_no_effort(client, mocker, fresh_activity_db):
-    # Codex isn't Claude: CLAUDE_CODE_EFFORT_LEVEL would be meaningless there.
+def test_window_new_codex_gets_no_effort_pin(client, mocker, fresh_activity_db):
+    # The header's effort pin is Claude's: Codex gets an effort only from the launcher's pick.
     calls: list[tuple] = []
     _patch_account_path(mocker, calls)
     mocker.patch("periscope.store.get_settings", return_value={"spawn_effort": "xhigh"})
@@ -617,6 +642,7 @@ def test_window_new_codex_gets_no_effort(client, mocker, fresh_activity_db):
     assert r.status_code == 200, r.text
     assert r.json()["effort"] == "default"
     assert "--effort" not in r.json()["exec"]
+    assert "model_reasoning_effort" not in r.json()["exec"]
 
 
 def test_window_new_rejects_unsafe_model_string_to_default(client, mocker, fresh_activity_db):

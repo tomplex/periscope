@@ -126,6 +126,19 @@ Rules:
 - **A resumed conversation keeps its own model**: `--conversation` takes no
   `--model`.
 
+**Codex's model and effort ride Codex's own flags too.** The launcher lists
+`GET /api/open/codex-models` (`agent_models.py`, which runs `codex debug
+models` once per page load) and sends the picks as `codex -m <slug> -c
+model_reasoning_effort=<level>`. Rules:
+
+- **Only the models Codex's own picker lists** (`visibility: "list"`), in its
+  `priority` order. Each model carries its own `supported_reasoning_levels`,
+  and the launcher offers those.
+- **"default" sends no flag**, so `~/.codex/config.toml` decides. The header's
+  spawn pins stay Claude's.
+- **The catalog call runs as `periscope-codex`**, for the reason agy's runs as
+  `periscope-agy`: a process named `codex` under a pane makes it a Codex pane.
+
 **Per-pane model/effort (the pane header's pickers).** The header pins and
 the launcher only shape NEW panes. A running session is changed from its own
 header: `SessionPickers.jsx` → `POST /api/pane/session-setting?pid&setting=

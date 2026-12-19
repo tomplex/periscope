@@ -61,3 +61,10 @@ def test_antigravity_models_route_reports_a_failed_call(client, monkeypatch):
     r = client.get("/api/open/antigravity-models")
     assert r.status_code == 502
     assert r.json()["detail"] == "Error: not signed in"
+
+
+def test_codex_models_route(client, monkeypatch):
+    monkeypatch.setattr(agent_models, "codex_models", lambda: [{"id": "m", "label": "M", "efforts": ["low"]}])
+    r = client.get("/api/open/codex-models")
+    assert r.status_code == 200
+    assert r.json() == {"models": [{"id": "m", "label": "M", "efforts": ["low"]}]}

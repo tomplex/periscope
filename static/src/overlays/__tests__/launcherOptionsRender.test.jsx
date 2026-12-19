@@ -7,38 +7,46 @@ import { TargetOptions } from "../LauncherModal.jsx";
 
 const CLAUDE = { id: "claude", label: "Claude", mode: "agent", agent: "claude" };
 const AGY = { id: "antigravity", label: "Antigravity", mode: "agent", agent: "antigravity" };
+const CODEX = { id: "codex", label: "Codex", mode: "agent", agent: "codex" };
 const MODELS = [{ id: "gemini-4-neon", label: "Gemini Neon", efforts: ["low", "high"] }];
 const labels = (html) => [...html.matchAll(/class="launcher-section-label">([^<]+)</g)].map((m) => m[1]);
 
 describe("<TargetOptions>", () => {
   it("gives Claude its Profile, Model and Effort rows", () => {
-    expect(labels(render(<TargetOptions t={CLAUDE} agyModels={null} />))).toEqual(["Profile", "Model", "Effort"]);
+    expect(labels(render(<TargetOptions t={CLAUDE} cliModels={null} />))).toEqual(["Profile", "Model", "Effort"]);
   });
 
   it("gives Antigravity agy's models and none of Claude's rows", () => {
-    const html = render(<TargetOptions t={AGY} agyModels={MODELS} />);
+    const html = render(<TargetOptions t={AGY} cliModels={MODELS} />);
     expect(labels(html)).toEqual(["Model"]);
     expect(html).toContain(">Gemini Neon<");
   });
 
   it("marks the picked chip for screen readers", () => {
-    const html = render(<TargetOptions t={CLAUDE} agyModels={null} />);
+    const html = render(<TargetOptions t={CLAUDE} cliModels={null} />);
     expect(html).toMatch(/aria-pressed="true"[^>]*>default</);
     expect(html).toMatch(/aria-pressed="false"[^>]*>sonnet</);
   });
 
   it("says so when agy lists no models, instead of a lone default chip", () => {
-    const html = render(<TargetOptions t={AGY} agyModels={[]} />);
+    const html = render(<TargetOptions t={AGY} cliModels={[]} />);
     expect(labels(html)).toEqual([]);
     expect(html).toContain("agy lists no models");
   });
 
   it("shows a loading line until the list arrives", () => {
-    expect(render(<TargetOptions t={AGY} agyModels={null} />)).toContain("Loading agy models");
+    expect(render(<TargetOptions t={AGY} cliModels={null} />)).toContain("Loading agy models");
   });
 
-  it("gives codex and commands a line, not pickers", () => {
-    expect(labels(render(<TargetOptions t={{ id: "codex", label: "Codex", mode: "agent", agent: "codex" }} />))).toEqual([]);
+  it("gives Codex its own models, with codex's flags in the titles", () => {
+    const codexModels = [{ id: "gpt-6.2-sol", label: "GPT-6.2-Sol", efforts: ["low", "xhigh"] }];
+    const html = render(<TargetOptions t={CODEX} cliModels={codexModels} />);
+    expect(labels(html)).toEqual(["Model"]);
+    expect(html).toContain('title="codex -m gpt-6.2-sol"');
+    expect(render(<TargetOptions t={CODEX} cliModels={[]} />)).toContain("codex lists no models");
+  });
+
+  it("gives a command a line, not pickers", () => {
     expect(render(<TargetOptions t={{ id: "cmd:vim", label: "vim", mode: "shell", exec: "vim" }} />)).toContain("<code>vim</code>");
   });
 });

@@ -59,3 +59,11 @@ def open_antigravity_models():
     except (OSError, subprocess.SubprocessError) as e:
         # The cause alone: the launcher's toast already says "agy models failed".
         raise HTTPException(502, str(e)) from e
+
+
+@router.get("/api/open/codex-models")
+def open_codex_models():
+    try:
+        return {"models": agent_models.codex_models()}
+    except (OSError, subprocess.SubprocessError) as e:
+        raise HTTPException(502, str(e)) from e
