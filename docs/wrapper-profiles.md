@@ -118,8 +118,9 @@ Rules:
   (`gemini-4-carbon has no "xhigh" effort`). So the list is grouped by model,
   and the launcher offers each model's own levels. A model without a level
   suffix (the orchestrators) has no effort row.
-- **Never `ANTHROPIC_MODEL`.** `_window_new_plain` sets the model env only on a
-  Claude window; on an agy window it would reach only a hand-typed `claude`.
+- **Never `ANTHROPIC_MODEL`.** The model env and the routed account go only to
+  a window that starts Claude. On an agy or shell window they would reach only
+  a hand-typed `claude`.
 - **"default" sends no flag**, so agy's own settings decide. The header's
   spawn pins stay Claude's; no other spawn path sends agy a model or effort.
 - **A resumed conversation keeps its own model**: `--conversation` takes no

@@ -477,6 +477,25 @@ def test_window_new_default_account_sends_no_env(client, mocker, fresh_activity_
     assert "-e" not in list(created[0])
 
 
+def test_window_new_shell_gets_no_claude_pins(client, mocker, fresh_activity_db):
+    # The launcher sends a shell or custom command as mode=shell&agent=claude.
+    # The header pins would reach only a hand-typed claude there, on an account
+    # the rail cannot show (sendsAccount in LauncherModal.jsx).
+    calls: list[tuple] = []
+    _patch_account_path(mocker, calls)
+    mocker.patch("periscope.store.get_settings", return_value={"spawn_account": "b", "spawn_model": "sonnet"})
+    mocker.patch(
+        "periscope.store.get_accounts",
+        return_value=[{"id": "default"}, {"id": "b", "config_dir": "/Users/x/.claude-b"}],
+    )
+
+    r = client.post("/api/window/new?session=/repo&mode=shell&agent=claude&exec=vim")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["exec"] == "vim"
+    assert "-e" not in list(_created(calls)[0])
+
+
 def test_new_session_env_is_scrubbed(client, mocker, fresh_activity_db):
     """Otherwise every later window inherits the first window's account."""
     calls: list[tuple] = []

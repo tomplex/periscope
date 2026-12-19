@@ -65,6 +65,9 @@ router = APIRouter()
 # track-anchored and every resumed pane is re-tagged into a real track.
 RESUME_SESSION = "resumes"
 
+# The window_new modes that start `agent` itself; the others run a shell or `exec`.
+AGENT_MODES = {"claude", "codex", "agent"}
+
 
 class RenameSessionBody(BaseModel):
     name: str
@@ -429,7 +432,7 @@ def _window_new_plain(
 
     target = f"{MANAGED_SESSION}:{index}"
     cmd = exec_cmd.strip()
-    if mode in {"claude", "codex", "agent"}:
+    if mode in AGENT_MODES:
         cmd = shlex.join(config.build_agent_command(agent, cwd=cwd, effort=effort, model=model))
     _send_and_stamp(target, cmd)
     return {
@@ -588,7 +591,9 @@ def window_new(
             account=usage.choose_launch(account).account,
         )
         return {**result, "agent": "claude"}
-    if agent == "claude":
+    # A shell window gets no routed account or model: they would reach only a
+    # hand-typed claude, on an account the rail cannot show.
+    if agent == "claude" and mode in AGENT_MODES:
         launch = usage.choose_launch(account, model, effort)
         account, model, effort = launch.account, launch.model, launch.effort
     return _window_new_plain(
