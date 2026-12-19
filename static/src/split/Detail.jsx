@@ -402,19 +402,20 @@ function PaneDetail({ w }) {
   // refines idle → done when there's an unacknowledged completion stamp
   // (window_view.py:120-121), so the visible-to-client transition is
   // almost always working → done. Watching both is correct.
-  const prevState = useRef(w.state);
+  const prevPane = useRef({ pid: w.pid, state: w.state });
   useEffect(() => {
-    const wasWorking = prevState.current === "working";
+    const samePane = prevPane.current.pid === w.pid;
+    const wasWorking = prevPane.current.state === "working";
     const isFinished = w.state === "idle" || w.state === "done";
-    if (wasWorking && isFinished && w.agent) {
+    if (samePane && wasWorking && isFinished && w.agent) {
       const el = document.getElementById("detail-xterm");
       if (el) {
         el.classList.add("bell-pulse");
         setTimeout(() => el.classList.remove("bell-pulse"), 400);
       }
     }
-    prevState.current = w.state;
-  }, [w.state, w.agent]);
+    prevPane.current = { pid: w.pid, state: w.state };
+  }, [w.pid, w.state, w.agent]);
 
   const tabs = paneTabs.value[w.pid] || [];
   const activeTab = paneActiveTab.value[w.pid] || "pane";
@@ -475,12 +476,12 @@ function PaneDetail({ w }) {
             </div>
           );
         })}
-        {/* Keyed on target so switching panes wipes paneData rather than
-            showing the previous pane's PR/notes for ~1.5s until the new tick
-            lands. SidePanel takes `target`, NOT `w`. */}
+        {/* Keyed on pid (not target) so switching panes wipes paneData while
+            tmux window renumbering never unmounts the Inspector or drops
+            unsaved Notes text. SidePanel takes `target`, NOT `w`. */}
         {/* Unmounted, not CSS-hidden, while the context column is toggled off:
             that also stops its 1.5s /api/pane poll. */}
-        {!sideHidden.value && <SidePanel key={w.target} target={w.target} />}
+        {!sideHidden.value && <SidePanel key={w.pid} target={w.target} />}
         {!sideHidden.value && <ResizeHandle which="side" />}
       </div>
       {paneTabActive && mode === "terminal" && !atBottom && (
