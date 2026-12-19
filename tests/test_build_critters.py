@@ -604,10 +604,10 @@ def _count(ns, key):
     return sum(bool(n.get(key)) + _count(n.get("g", []), key) for n in ns)
 
 
-def test_only_ember_volt_faradaysie_and_agy_have_one_hold_arms_group():
+def test_only_ember_volt_faradaysie_agy_and_codex_have_one_hold_arms_group():
     for cid in build_critters.CRITTERS:
         s = _sprite(cid)
-        assert _count(s["root"], "arms") == (1 if cid in ("ember", "volt", "faradaysie", "agy") else 0), cid
+        assert _count(s["root"], "arms") == (1 if cid in ("ember", "volt", "faradaysie", "agy", "codex") else 0), cid
 
 
 def test_every_shipped_critter_has_exactly_one_legs_node():

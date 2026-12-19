@@ -432,7 +432,7 @@ describe("<Critter>", () => {
     // would pass the flush-group/teeth checks above untouched, since neither
     // looks at what comes after the flush group — this looks there directly.
     it.each([
-      ["scope", "eye"], ["ember", "eye"], ["volt", "eye"], ["octocat", "eye"], ["agy", "eye"],
+      ["scope", "eye"], ["ember", "eye"], ["volt", "eye"], ["octocat", "eye"], ["agy", "eye"], ["codex", "eye"],
       ["nox", "lid"],
     ])("redraws %s's role-tagged eyes/lids crisp, as data-role=\"%s\", after the wash", (id, role) => {
       const sprite = critterById(id).sprite;

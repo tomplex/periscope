@@ -1207,9 +1207,9 @@ describe("critters at their pastimes", () => {
 
   it.each(holders)("%s's side arms (if any) go at the console, and come back everywhere else", (_id, c) => {
     const game = render(<TamaScene activity="game" critter={c} />);
-    if (["ember", "volt", "faradaysie", "agy"].includes(c.id)) {
+    if (["ember", "volt", "faradaysie", "agy", "codex"].includes(c.id)) {
       const code = render(<TamaScene activity="code" critter={c} />);
-      const armNeedle = { ember: '<rect x="3" y="9"', volt: '<rect x="2" y="9"', faradaysie: '<rect x="3" y="9"', agy: '<rect x="2" y="9.5"' }[c.id];
+      const armNeedle = { ember: '<rect x="3" y="9"', volt: '<rect x="2" y="9"', faradaysie: '<rect x="3" y="9"', agy: '<rect x="2" y="9.5"', codex: '<rect x="2" y="8.5"' }[c.id];
       expect(code, c.id).toContain(armNeedle);
       expect(game, c.id).not.toContain(armNeedle);
     } else {
@@ -1341,6 +1341,7 @@ describe("critters' strides and seats", () => {
     volt: ['x="5" y="15"'],
     octocat: ['x="4" y="14"', 'x="15" y="16"'],
     agy: ['x="4" y="14"', 'x="15" y="16"'],
+    codex: ['x="6" y="15"', 'x="12" y="15"'],
   };
 
   it.each(Object.entries(LEG_NEEDLES))("%s draws its legs standing but none of them seated", (id, needles) => {

@@ -12,16 +12,16 @@ const checked = (html) => [...html.matchAll(/<input[^>]*value="(\w+)"[^>]*checke
 describe("<TamaPicker>", () => {
   afterEach(() => withUI({}));
 
-  it("offers Clawd and the seven as real radios, each with a preview and its name", () => {
+  it("offers Clawd and the eight as real radios, each with a preview and its name", () => {
     const html = render(<TamaPicker />);
-    expect(html.match(/<input type="radio" name="tama-critter"/g)).toHaveLength(8);
-    expect(html.match(/class="critter-preview"/g)).toHaveLength(8);
-    for (const name of ["Clawd", "Scope", "Faradaysie", "Nox", "Ember", "Volt", "Octocat", "Agy"]) expect(html).toContain(`<span>${name}</span>`);
+    expect(html.match(/<input type="radio" name="tama-critter"/g)).toHaveLength(9);
+    expect(html.match(/class="critter-preview"/g)).toHaveLength(9);
+    for (const name of ["Agy", "Clawd", "Codex", "Ember", "Faradaysie", "Nox", "Octocat", "Scope", "Volt"]) expect(html).toContain(`<span>${name}</span>`);
   });
 
   it("lists the radios sorted alphabetically by name", () => {
     const values = [...render(<TamaPicker />).matchAll(/<input type="radio" name="tama-critter"[^>]*value="(\w+)"/g)].map((m) => m[1]);
-    expect(values).toEqual(["agy", "clawd", "ember", "faradaysie", "nox", "octocat", "scope", "volt"]);
+    expect(values).toEqual(["agy", "clawd", "codex", "ember", "faradaysie", "nox", "octocat", "scope", "volt"]);
   });
 
   it("checks Clawd when nothing is picked", () => {
