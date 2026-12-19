@@ -776,6 +776,18 @@ def test_ensure_session_never_auto_picks_for_codex(monkeypatch):
     assert seen.get("account") in (None, "")
 
 
+def test_ensure_session_never_gives_agy_the_effort_pin(monkeypatch):
+    # The header's effort pin is Claude's; agy would get it as `--effort`.
+    from periscope import usage
+
+    seen = _capture_layout(monkeypatch)
+    from periscope.launch_policy import Launch
+
+    monkeypatch.setattr(usage, "choose_launch", lambda account=None, model=None: Launch("b", None, "", effort="max"))
+    open_ops.ensure_session({}, "/repo", agent="antigravity")
+    assert seen.get("effort") is None
+
+
 def test_worktree_for_branch_does_not_answer_from_a_stale_cache(tmp_git_repo, tmp_path):
     """A `git switch` inside a worktree moves a branch with NO invalidation.
 
