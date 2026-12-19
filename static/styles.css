@@ -2620,7 +2620,8 @@ body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-rig
 .launcher-branches { display: flex; flex-wrap: wrap; gap: 6px; }
 .launcher-branch { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border, rgba(255,255,255,.15)); background: transparent; color: inherit; cursor: pointer; font-size: 12px; }
 .launcher-branch:hover { background: rgba(255,255,255,.05); }
-.launcher-branch.is-active { background: var(--accent, #6c8cff); border-color: var(--accent, #6c8cff); color: #fff; }
+/* --bg-0 on the accent is 7.4:1, as on .launcher-launch; white was 2.25:1. */
+.launcher-branch.is-active { background: var(--accent, #6c8cff); border-color: var(--accent, #6c8cff); color: var(--bg-0); }
 /* Not currently running: reachable, but visually secondary to live branches so
    the picker still reads "what's going on" at a glance. is-active wins. */
 .launcher-branch.is-dormant { opacity: .62; }
