@@ -246,7 +246,7 @@ export function filterBranches(all, query) {
 }
 
 // The RUN list: the built-in agents a pane can run (`installed`, see
-// offeredAgents), then the user's configured commands.
+// offeredAgents) sorted alphabetically, then the user's configured commands.
 //
 // Agent and command used to be separate sections — an AGENT pill plus a COMMAND
 // list — which read as two decisions but was really one, and picking Codex
@@ -255,7 +255,9 @@ export function filterBranches(all, query) {
 // with a built-in is dropped so "claude" doesn't appear twice.
 // Pure: exported for unit tests.
 export function launchTargets(commands, installed) {
-  const builtins = offeredAgents(installed).map(([id, meta]) => ({ id, label: meta.label, mode: "agent", agent: id }));
+  const builtins = offeredAgents(installed)
+    .map(([id, meta]) => ({ id, label: meta.label, mode: "agent", agent: id }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
   const reserved = new Set(Object.keys(AGENT_META));
   const custom = (commands || [])
     .filter((c) => !reserved.has((c.label || "").trim().toLowerCase()))

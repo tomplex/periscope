@@ -149,9 +149,9 @@ describe("filterBranches", () => {
 // Agent and command were separate sections; picking Codex REPLACED the command
 // list rather than filtering it, so custom commands disappeared entirely.
 describe("launchTargets", () => {
-  it("offers every agent ahead of custom commands, Claude first", () => {
+  it("offers every agent alphabetically ahead of custom commands", () => {
     const out = launchTargets([{ label: "shell", exec: "" }]);
-    expect(out.map((t) => t.label)).toEqual(["Claude", "Codex", "Antigravity", "shell"]);
+    expect(out.map((t) => t.label)).toEqual(["Antigravity", "Claude", "Codex", "shell"]);
   });
 
   it("keeps custom commands when Codex is available", () => {
@@ -161,22 +161,22 @@ describe("launchTargets", () => {
 
   it("routes every agent through mode=agent so the server builds the argv", () => {
     const out = launchTargets([]);
-    expect(out[0]).toMatchObject({ mode: "agent", agent: "claude" });
-    expect(out[1]).toMatchObject({ mode: "agent", agent: "codex" });
-    expect(out[2]).toMatchObject({ mode: "agent", agent: "antigravity", label: "Antigravity" });
+    expect(out[0]).toMatchObject({ mode: "agent", agent: "antigravity", label: "Antigravity" });
+    expect(out[1]).toMatchObject({ mode: "agent", agent: "claude" });
+    expect(out[2]).toMatchObject({ mode: "agent", agent: "codex" });
   });
 
   it("drops a custom command that collides with a built-in agent", () => {
     const out = launchTargets([{ label: "claude", exec: "claude" }, { label: "Codex", exec: "codex" }]);
-    expect(out.map((t) => t.label)).toEqual(["Claude", "Codex", "Antigravity"]);
+    expect(out.map((t) => t.label)).toEqual(["Antigravity", "Claude", "Codex"]);
   });
 
   it("works with no commands configured", () => {
-    expect(launchTargets(null).map((t) => t.label)).toEqual(["Claude", "Codex", "Antigravity"]);
+    expect(launchTargets(null).map((t) => t.label)).toEqual(["Antigravity", "Claude", "Codex"]);
   });
 
-  it("offers only the agents a pane can run, and all of them before the first poll", () => {
-    expect(launchTargets([], ["claude", "antigravity"]).map((t) => t.label)).toEqual(["Claude", "Antigravity"]);
-    expect(launchTargets([], null).map((t) => t.label)).toEqual(["Claude", "Codex", "Antigravity"]);
+  it("offers only the agents a pane can run, sorted alphabetically, and all of them before the first poll", () => {
+    expect(launchTargets([], ["claude", "antigravity"]).map((t) => t.label)).toEqual(["Antigravity", "Claude"]);
+    expect(launchTargets([], null).map((t) => t.label)).toEqual(["Antigravity", "Claude", "Codex"]);
   });
 });
