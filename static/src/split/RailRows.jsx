@@ -64,67 +64,69 @@ export function ctxChipText(w) {
   if (w.ctx_tokens != null) return fmtCtxTokens(w.ctx_tokens);
   return null;
 }
-// Inline-rename label. `kind` is "pane" or "track" (pane renders plain, track
-// renders bold; both rename when `renameable`).
-// `onCommit(next)` does the network write; `label` is the bold/plain display
-// node. Non-renameable rows just render the label.
-function RailLabel({ label, kind, renameable, onCommit }) {
-  const [editing, setEditing] = useState(false);
+// The inline rename field, for a rail row and a lean tile. Enter or a blur
+// saves a changed name with `onCommit(next)`; Escape cancels. `onDone` ends
+// the edit either way.
+export function RenameInput({ label, onCommit, onDone }) {
   const inputRef = useRef(null);
   const settled = useRef(false);
-
   useEffect(() => {
-    if (editing && inputRef.current) {
-      inputRef.current.focus();
-      inputRef.current.select();
-    }
-  }, [editing]);
-
-  function begin(e) {
-    if (!renameable) return;
-    e.preventDefault();
-    e.stopPropagation();
-    settled.current = false;
-    setEditing(true);
-  }
+    inputRef.current.focus();
+    inputRef.current.select();
+  }, []);
 
   function commit(value) {
     if (settled.current) return;
     settled.current = true;
-    setEditing(false);
+    onDone();
     const next = (value || "").trim();
     if (next && next !== label) onCommit(next);
   }
   const cancel = useCallback(() => {
     if (settled.current) return;
     settled.current = true;
-    setEditing(false);
-  }, []);
+    onDone();
+  }, [onDone]);
   // On the Escape stack, so Escape cancels even while an overlay under the
   // input (the lean layout's slid-out rail) also closes on Escape.
-  useEscape(cancel, editing);
+  useEscape(cancel);
+
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      class="rail-rename-input"
+      // Uncontrolled (defaultValue): the rail re-renders every poll
+      // (~3s) and a `value=` binding would overwrite the user's
+      // in-flight keystrokes each tick.
+      defaultValue={label}
+      spellcheck={false}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") { e.preventDefault(); commit(e.currentTarget.value); }
+      }}
+      onBlur={(e) => commit(e.currentTarget.value)}
+    />
+  );
+}
+
+// Inline-rename label. `kind` is "pane" or "track" (pane renders plain, track
+// renders bold; both rename on a double-click when `renameable`).
+function RailLabel({ label, kind, renameable, onCommit }) {
+  const [editing, setEditing] = useState(false);
+  const done = useCallback(() => setEditing(false), []);
+
+  function begin(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    setEditing(true);
+  }
 
   if (editing) {
     return (
       <span class="rail-label">
-        <input
-          ref={inputRef}
-          type="text"
-          class="rail-rename-input"
-          // Uncontrolled (defaultValue): the rail re-renders every poll
-          // (~3s) and a `value=` binding would overwrite the user's
-          // in-flight keystrokes each tick. Same convention as the
-          // Inspector's NotesEditor — see CLAUDE.md "Inspector inputs are
-          // UNCONTROLLED".
-          defaultValue={label}
-          spellcheck={false}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Enter") { e.preventDefault(); commit(e.currentTarget.value); }
-          }}
-          onBlur={(e) => commit(e.currentTarget.value)}
-        />
+        <RenameInput label={label} onCommit={onCommit} onDone={done} />
       </span>
     );
   }

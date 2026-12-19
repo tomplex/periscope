@@ -224,6 +224,16 @@ async function toggleNamePin(w) {
   });
 }
 
+// For a rail card and a lean tile alike.
+export async function renamePane(w, next) {
+  if (!w.target) return;
+  await apiCall("rename tab", `/api/rename?${targetQuery(w.target)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: next }),
+  });
+}
+
 // The pane menu's actions on `w`, for a rail card and a lean tile alike.
 export function paneMenuActions(w) {
   return {
@@ -305,15 +315,6 @@ export function Rail() {
   function toggleCollapse(key) {
     const cur = prefs.getRailCollapsed()[key] === true;
     prefs.setRailCollapsedKey(key, !cur);
-  }
-
-  async function renamePane(w, next) {
-    if (!w.target) return;
-    await apiCall("rename tab", `/api/rename?${targetQuery(w.target)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: next }),
-    });
   }
 
   // --- Track lifecycle -----------------------------------------------------
