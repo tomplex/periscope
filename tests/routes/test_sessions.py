@@ -107,6 +107,32 @@ def test_window_new_antigravity_runs_plain_agy_in_the_cwd(client, mocker, fresh_
     assert created[created.index("-c") + 1] == str(cwd)
 
 
+def test_window_new_antigravity_carries_the_launchers_model_and_effort(client, mocker, fresh_activity_db, tmp_path):
+    # agy reads both from its own flags; ANTHROPIC_MODEL on its window would only
+    # reach a hand-typed claude there.
+    _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="3", pane_id="%agy"))
+    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
+    _patch(mocker, "_run", return_value=(0, ""))
+    _patch(mocker, "stamp_new_window", return_value="feed0004")
+
+    r = client.post(
+        "/api/window/new",
+        params={
+            "session": "untracked",
+            "mode": "agent",
+            "agent": "antigravity",
+            "cwd": str(tmp_path),
+            "model": "gemini-4-neon",
+            "effort": "high",
+        },
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["exec"] == "agy --model gemini-4-neon --effort high"
+    created = next(c.args for c in mutate.call_args_list if c.args[0] == "new-window")
+    assert not any("ANTHROPIC_MODEL" in str(a) for a in created)
+
+
 def test_window_new_rejects_invalid_agent(client):
     r = client.post("/api/window/new?session=untracked&mode=agent&agent=other")
     assert r.status_code == 422

@@ -77,6 +77,11 @@ _MODEL_OK = re.compile(r"^[A-Za-z0-9._:\[\]-]+$")
 # pane periscope launched. `--effort` only seeds the session's starting level.
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 
+# `agy --effort` levels, from agy's own error for an unknown one. A model offers
+# only some of them (`agy models` lists one line per family and level), and agy
+# refuses a level its model lacks, so the launcher offers only the listed ones.
+AGY_EFFORT_LEVELS = ("none", *EFFORT_LEVELS)
+
 
 def profile_env(profile_id: str | None) -> str:
     """The PROFILE_ENV_VAR value for a profile id; "" for the default profile.
@@ -181,10 +186,12 @@ def build_agent_command(
     resume_id: str | None = None,
     effort: str | None = None,
     session_id: str | None = None,
+    model: str | None = None,
 ) -> list[str]:
     """Build a typed agent argv. Shell serialization belongs at the tmux edge.
-    `effort` is the pin value and `session_id` names a new Claude session: both are Claude's alone, and the
-    other kinds run on their own settings. agy takes no directory flag; it works in the window's cwd."""
+    `session_id` names a new Claude session. `effort` goes to Claude and agy; `model` goes to agy only, because
+    Claude's model rides the env (MODEL_ENV_VAR). Codex runs on its own settings. agy takes no directory flag;
+    it works in the window's cwd."""
     if agent == "claude":
         argv = shlex.split(claude_exec())
         if resume_id:
@@ -201,7 +208,14 @@ def build_agent_command(
         argv.extend(["-C", cwd])
         return argv
     if agent == "antigravity":
-        return ["agy", "--conversation", resume_id] if resume_id else ["agy"]
+        if resume_id:
+            return ["agy", "--conversation", resume_id]
+        argv = ["agy"]
+        if model and model != "default":
+            argv.extend(["--model", model])
+        if effort in AGY_EFFORT_LEVELS:
+            argv.extend(["--effort", effort])
+        return argv
     raise ValueError(f"unsupported agent: {agent}")
 
 
