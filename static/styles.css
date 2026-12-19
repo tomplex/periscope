@@ -1572,9 +1572,7 @@ body.modal-open { overflow: hidden; }
 }
 .commands-modal-add:hover { color: var(--fg-0); border-color: var(--accent); }
 
-/* New-project modal + Review-PR modal (shared visual pattern) */
-.new-project-modal-overlay,
-.review-pr-modal-overlay,
+/* Cleanup and settings modals (shared visual pattern) */
 .cleanup-modal-overlay,
 .settings-modal-overlay {
   position: fixed;
@@ -1585,12 +1583,8 @@ body.modal-open { overflow: hidden; }
   justify-content: center;
   z-index: 200;
 }
-.new-project-modal-overlay.hidden,
-.review-pr-modal-overlay.hidden,
 .cleanup-modal-overlay.hidden,
 .settings-modal-overlay.hidden { display: none; }
-.new-project-modal-card,
-.review-pr-modal-card,
 .cleanup-modal-card,
 .settings-modal-card {
   background: var(--bg-1);
@@ -1602,8 +1596,6 @@ body.modal-open { overflow: hidden; }
   overflow-y: auto;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
 }
-.new-project-modal-head,
-.review-pr-modal-head,
 .cleanup-modal-head,
 .settings-modal-head {
   display: flex;
@@ -1611,12 +1603,8 @@ body.modal-open { overflow: hidden; }
   align-items: center;
   margin-bottom: 0.25em;
 }
-.new-project-modal-head h2,
-.review-pr-modal-head h2,
 .cleanup-modal-head h2,
 .settings-modal-head h2 { margin: 0; font-size: 1.1em; }
-.new-project-modal-head button,
-.review-pr-modal-head button,
 .cleanup-modal-head button,
 .settings-modal-head button {
   background: none;
@@ -1625,48 +1613,17 @@ body.modal-open { overflow: hidden; }
   font-size: 1.5em;
   cursor: pointer;
 }
-.new-project-modal-sub,
-.review-pr-modal-sub,
 .cleanup-modal-sub {
   font-size: 0.85em;
   opacity: 0.75;
   margin: 0 0 1em 0;
 }
-.new-project-modal-sub code,
-.review-pr-modal-sub code,
 .cleanup-modal-sub code {
   font-family: var(--font-mono, ui-monospace, monospace);
   background: color-mix(in oklch, var(--fg-0) 8%, transparent);
   padding: 0.1em 0.3em;
   border-radius: 0.3em;
 }
-#new-project-form label,
-#review-pr-form label {
-  display: block;
-  margin-bottom: 0.75em;
-  font-size: 0.85em;
-  opacity: 0.9;
-}
-#new-project-form input,
-#review-pr-form input {
-  display: block;
-  width: 100%;
-  margin-top: 0.25em;
-  padding: 0.4em 0.6em;
-  border: 1px solid color-mix(in oklch, var(--fg-0) 20%, transparent);
-  border-radius: 0.4em;
-  background: var(--bg-0);
-  color: var(--fg-0);
-  font-family: inherit;
-  font-size: 0.95em;
-}
-.new-project-modal-hint,
-.review-pr-modal-hint {
-  font-size: 0.8em;
-  opacity: 0.6;
-}
-.new-project-modal-error,
-.review-pr-modal-error,
 .cleanup-modal-error,
 .settings-modal-error {
   background: color-mix(in oklch, var(--warn, #d97706) 15%, transparent);
@@ -1676,8 +1633,6 @@ body.modal-open { overflow: hidden; }
   margin-bottom: 0.75em;
   font-size: 0.85em;
 }
-.new-project-modal-actions,
-.review-pr-modal-actions,
 .cleanup-modal-actions,
 .settings-modal-actions {
   display: flex;
@@ -1685,8 +1640,6 @@ body.modal-open { overflow: hidden; }
   gap: 0.5em;
   margin-top: 1em;
 }
-.new-project-modal-actions button,
-.review-pr-modal-actions button,
 .cleanup-modal-actions button,
 .settings-modal-actions button,
 .settings-idle-close button {
@@ -1697,17 +1650,6 @@ body.modal-open { overflow: hidden; }
   color: var(--fg-0);
   cursor: pointer;
   font-size: 0.9em;
-}
-#new-project-submit,
-#review-pr-submit {
-  background: var(--accent, #4a90e2);
-  color: white;
-  border-color: var(--accent, #4a90e2);
-}
-#new-project-submit:disabled,
-#review-pr-submit:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* Cleanup modal — wider card + candidate list + signal badges */
@@ -1924,72 +1866,6 @@ body.modal-open { overflow: hidden; }
   border-radius: 0.3em;
   padding: 0.1em 0.3em;
   min-width: 8em;
-}
-
-/* ── Split-button new-tile ────────────────────────────────────────────── */
-.new-window-pair {
-  display: inline-flex;
-  align-items: stretch;
-  gap: 0;  /* buttons share an edge */
-  border-radius: 0.4em;
-  overflow: hidden;
-}
-.new-window-pair .new-window {
-  border-radius: 0;
-  border-right: 1px solid color-mix(in oklch, var(--fg-0) 15%, transparent);
-}
-.new-window-pair .new-window-worktree {
-  padding: 0 0.5em;
-  background: color-mix(in oklch, var(--accent, #4a90e2) 12%, transparent);
-  color: var(--fg-0);
-  border: none;
-  border-radius: 0;
-  font-size: 0.9em;
-  cursor: pointer;
-}
-.new-window-pair .new-window-worktree:hover {
-  background: color-mix(in oklch, var(--accent, #4a90e2) 25%, transparent);
-}
-.new-window-pair .new-window-worktree.is-primary {
-  font-size: 1em;
-}
-.new-window-worktree-form {
-  padding: 0.5em;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5em;
-}
-.new-window-worktree-label {
-  font-size: 0.85em;
-  opacity: 0.8;
-}
-.new-window-worktree-input {
-  font: inherit;
-  padding: 0.3em 0.5em;
-  border: 1px solid var(--accent, #4a90e2);
-  border-radius: 0.3em;
-  background: var(--bg-0);
-  color: var(--fg-0);
-}
-.new-window-worktree-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.4em;
-}
-.new-window-worktree-actions button {
-  font: inherit;
-  font-size: 0.85em;
-  padding: 0.3em 0.6em;
-  border: 1px solid color-mix(in oklch, var(--fg-0) 20%, transparent);
-  border-radius: 0.3em;
-  background: var(--bg-0);
-  color: var(--fg-0);
-  cursor: pointer;
-}
-.new-window-worktree-submit {
-  background: var(--accent, #4a90e2) !important;
-  color: white !important;
-  border-color: var(--accent, #4a90e2) !important;
 }
 
 /* ── Settings modal ──────────────────────────────────────────────────── */
@@ -2590,20 +2466,6 @@ body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-rig
    "Drop-indicator line") — it has to outrank the expanded-pane shadows. */
 .rail-dim { opacity: .35; }
 .rail-row.rail-dim:hover { opacity: .6; }
-
-.open-picker-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.open-picker-modal-overlay.hidden { display: none; }
-.open-picker-modal-card { background: var(--bg-1); border-radius: 6px; padding: 14px 16px; min-width: 480px; max-width: 720px; max-height: 80vh; overflow: auto; }
-.open-picker-modal-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
-.open-picker-modal-head h2 { margin: 0; font-size: 16px; }
-.open-picker-modal-head button { margin-left: auto; background: transparent; border: 0; font-size: 18px; cursor: pointer; }
-.open-picker-modal-sub { font-size: 12px; opacity: .7; margin: 0 0 12px; }
-.open-picker-repo-head { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; opacity: .55; margin: 10px 0 4px; }
-.open-picker-row { display: flex; gap: 8px; align-items: center; padding: 4px 6px; cursor: pointer; }
-.open-picker-row:hover { background: rgba(255,255,255,.04); }
-.open-picker-branch { opacity: .6; font-size: 12px; }
-.open-picker-empty { padding: 14px; font-size: 13px; opacity: .7; }
-.open-picker-modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
 
 .launcher-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
 .launcher-modal-overlay.hidden { display: none; }
