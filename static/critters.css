@@ -33,16 +33,6 @@
 @keyframes crit-faradaysie-10 { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
 .crit-faradaysie-11 { animation: crit-faradaysie-11 0.3s linear infinite; }
 @keyframes crit-faradaysie-11 { 0% { opacity: 1; } 50% { opacity: 0; } 100% { opacity: 1; } }
-.crit-jelly-1 { animation: crit-jelly-1 1.4s steps(1, end) infinite; }
-@keyframes crit-jelly-1 { 0% { transform: translate(0px, 0px); } 25% { transform: translate(0.6px, 0px); } 50% { transform: translate(0px, 0px); } 75% { transform: translate(-0.6px, 0px); } 100% { transform: translate(-0.6px, 0px); } }
-.crit-jelly-2 { animation: crit-jelly-2 5s linear infinite; }
-@keyframes crit-jelly-2 { 0% { transform: translate(0px, 0px) scaleY(1); } 90% { transform: translate(0px, 0px) scaleY(1); } 95% { transform: translate(0px, 1px) scaleY(0.2); } 100% { transform: translate(0px, 0px) scaleY(1); } }
-.crit-jelly-3 { animation: crit-jelly-3 5s linear infinite; }
-@keyframes crit-jelly-3 { 0% { transform: translate(0px, 0px) scaleY(1); } 90% { transform: translate(0px, 0px) scaleY(1); } 95% { transform: translate(0px, 1px) scaleY(0.2); } 100% { transform: translate(0px, 0px) scaleY(1); } }
-.crit-jelly-4 { animation: crit-jelly-4 0.4s linear infinite; }
-@keyframes crit-jelly-4 { 0% { opacity: 1; } 50% { opacity: 0; } 100% { opacity: 1; } }
-.crit-jelly-5 { animation: crit-jelly-5 0.4s linear infinite; }
-@keyframes crit-jelly-5 { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
 .crit-nox-1 { animation: crit-nox-1 1.8s steps(1, end) infinite; }
 @keyframes crit-nox-1 { 0% { transform: translate(0px, 0px); } 25% { transform: translate(0.5px, 0px); } 50% { transform: translate(0px, 0px); } 75% { transform: translate(-0.3px, 0px); } 100% { transform: translate(-0.3px, 0px); } }
 .crit-nox-2 { animation: crit-nox-2 6s steps(1, end) infinite; }
@@ -79,14 +69,6 @@
 @keyframes crit-volt-5 { 0% { opacity: 1; } 50% { opacity: 0; } 100% { opacity: 1; } }
 .crit-volt-6 { animation: crit-volt-6 0.3s linear infinite; }
 @keyframes crit-volt-6 { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
-.crit-moss-1 { animation: crit-moss-1 1.6s steps(1, end) infinite; }
-@keyframes crit-moss-1 { 0% { transform: translate(0px, 0px); } 33.3333% { transform: translate(0px, -0.5px); } 66.6667% { transform: translate(0px, 0px); } 100% { transform: translate(0px, 0px); } }
-.crit-moss-2 { animation: crit-moss-2 1.2s steps(1, end) infinite; }
-@keyframes crit-moss-2 { 0% { transform: translate(0px, 0px) scaleY(1); } 33.3333% { transform: translate(0px, -2px) scaleY(1); } 66.6667% { transform: translate(0px, 0px) scaleY(1); } 100% { transform: translate(0px, 0px) scaleY(1); } }
-.crit-moss-3 { animation: crit-moss-3 6s linear infinite; }
-@keyframes crit-moss-3 { 0% { transform: translate(0px, 0px) scaleY(1); } 50% { transform: translate(0px, 0px) scaleY(1); } 60% { transform: translate(-0.6px, 0px) scaleY(1); } 80% { transform: translate(0.6px, 0px) scaleY(1); } 100% { transform: translate(0px, 0px) scaleY(1); } }
-.crit-moss-4 { animation: crit-moss-4 5.2s linear infinite; }
-@keyframes crit-moss-4 { 0% { transform: translate(0px, 0px) scaleY(0); } 90% { transform: translate(0px, 0px) scaleY(0); } 95% { transform: translate(0px, 0px) scaleY(1); } 100% { transform: translate(0px, 0px) scaleY(0); } }
 .crit-octocat-1 { animation: crit-octocat-1 1.6s steps(1, end) infinite; }
 @keyframes crit-octocat-1 { 0% { transform: translate(0px, 0px); } 25% { transform: translate(0.4px, 0px); } 50% { transform: translate(0px, 0px); } 75% { transform: translate(-0.4px, 0px); } 100% { transform: translate(-0.4px, 0px); } }
 .crit-octocat-2 { animation: crit-octocat-2 4.6s linear infinite; }
@@ -97,3 +79,17 @@
 @keyframes crit-octocat-4 { 0% { opacity: 1; } 50% { opacity: 0; } 100% { opacity: 1; } }
 .crit-octocat-5 { animation: crit-octocat-5 0.4s linear infinite; }
 @keyframes crit-octocat-5 { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
+.crit-agy-1 { animation: crit-agy-1 1.1s steps(1, end) infinite; }
+@keyframes crit-agy-1 { 0% { transform: translate(0px, 0px); } 33.3333% { transform: translate(0px, -0.8px); } 66.6667% { transform: translate(0px, 0px); } 100% { transform: translate(0px, 0px); } }
+.crit-agy-2 { animation: crit-agy-2 4.2s linear infinite; }
+@keyframes crit-agy-2 { 0% { transform: translate(0px, 0px) scaleY(1); } 91% { transform: translate(0px, 0px) scaleY(1); } 95.5% { transform: translate(0px, 1px) scaleY(0.2); } 100% { transform: translate(0px, 0px) scaleY(1); } }
+.crit-agy-3 { animation: crit-agy-3 4.2s linear infinite; }
+@keyframes crit-agy-3 { 0% { transform: translate(0px, 0px) scaleY(1); } 91% { transform: translate(0px, 0px) scaleY(1); } 95.5% { transform: translate(0px, 1px) scaleY(0.2); } 100% { transform: translate(0px, 0px) scaleY(1); } }
+.crit-agy-4 { animation: crit-agy-4 0.3s linear infinite; }
+@keyframes crit-agy-4 { 0% { opacity: 1; } 50% { opacity: 0; } 100% { opacity: 1; } }
+.crit-agy-5 { animation: crit-agy-5 0.3s linear infinite; }
+@keyframes crit-agy-5 { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
+.crit-agy-6 { animation: crit-agy-6 0.3s linear infinite; }
+@keyframes crit-agy-6 { 0% { opacity: 0; } 50% { opacity: 1; } 100% { opacity: 0; } }
+.crit-agy-7 { animation: crit-agy-7 0.3s linear infinite; }
+@keyframes crit-agy-7 { 0% { opacity: 1; } 50% { opacity: 0; } 100% { opacity: 1; } }

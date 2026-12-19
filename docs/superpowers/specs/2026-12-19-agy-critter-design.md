@@ -16,7 +16,7 @@ Agy appears as the 10th option in Settings → Tamagotchi (at the end of the pic
   - Spans `x = 2..18` (centered cleanly at `x = 10`) and `y = 2..17` (`box.h = 15`, scaling cleanly to `CRITTER_HEIGHT = 12` at `scale = 0.8`).
   - **Peak (`y = 2..4`, `<g class="hat-hides">`)**: Pointed orange/coral apex (`#ef8d34` / `#ec6a65`) widening down through gold (`#d1b06b`), chartreuse (`#b7d670`), and warm salmon (`#ef8d68`). Wrapped in `hat-hides` so hats sit flush on row `y = 5` without the apex poking through.
   - **Chest & Face Zone (`y = 5..11`, `x = 4..16`)**: Continuous Antigravity rainbow gradient flowing left-to-right (bright green `#99d56f` → mint `#80d48e` → aqua `#80d4b1` on the left flank; coral `#ec6a65` → rose `#a46385` → violet `#8161d0` → periwinkle `#6886f7` on the right flank), with softly lightened pastel-blended center cells (`#c5e6a6`, `#f7c4ad`, `#f2a2a8`, `#b8ecc4`, `#dce6ff`, `#c9b6f7`, `#a4e4d6`, `#b6ceff`, `#9f9af5`) behind the eyes and mouth so expressions stay sharp at 28px header size.
-  - **Splayed Arch Legs (`y = 12..16`, `<g class="legs">`)**: Open arch cutout under `y = 11` (no pixel between the legs), with left leg stepping outward in sky blue (`#73add3` → `#73adf9`, `x = 2..7`) and right leg stepping outward in periwinkle (`#6886f7`, `x = 13..18`). Marked `class="legs"` so `strideRoot` steps each leg 2 units inward on walk/run cycles without colliding, and seated poses hide the legs cleanly at `y = 12`.
+  - **Splayed Arch Legs (`y = 12..16`, lower legs `y = 14..16` in `<g class="legs">`)**: Open arch cutout under `y = 11` (no pixel between the legs), with upper arch hips (`y = 12..13`) staying on the seated body so Agy keeps its A-arch silhouette on chairs and clears the game controller cleanly (`y = 14` seat line), while the lower legs and splayed feet (`y = 14..16`) are marked `class="legs"` so `strideRoot` steps them 2 units inward on walk/run cycles and seated poses hide them cleanly.
   - **Zero-G Floating Hands (`<g class="hold-arms">`)**: Two detached pixel hands (`x = 2, y = 9.5, w = 1.2, h = 1.5` in `#73adf9` on the left; `x = 16.8, y = 9.5, w = 1.2, h = 1.5` in `#8161d0` on the right) floating 1 unit clear of the body. Because they are in `hold-arms`, two-handed controller poses hide them cleanly and celebration cheers raise each hand in its own color.
 
 ### Palette
@@ -75,7 +75,7 @@ Declared on the `<svg>` root:
    - `tests/routes/test_prefs.py`: automatically checks `TAMA_CRITTERS` stays in sync with `build_critters.CRITTERS`; verify `PATCH /api/prefs/ui` accepts `tama_critter: "agy"`.
    - `static/src/chrome/__tests__/critters.test.js`: add `"agy"` to `CRITTERS` order expectation, `LEGGED` list, and side-arm cheer list.
    - `static/src/chrome/__tests__/critterRender.test.jsx`: add `["agy", "eye"]` to the eye-role expectation.
-   - `static/src/chrome/__tests__/tamagotchiRender.test.jsx`: add `"agy"` to the `hold-arms` needle map (`<rect x="2" y="9.5"`) and legs-hidden map (`['x="4" y="12"', 'x="15" y="16"']`).
+   - `static/src/chrome/__tests__/tamagotchiRender.test.jsx`: add `"agy"` to the `hold-arms` needle map (`<rect x="2" y="9.5"`) and legs-hidden map (`['x="4" y="14"', 'x="15" y="16"']`).
    - `static/src/overlays/__tests__/tamaPickerRender.test.jsx`: update radio/preview count (`9` → `10`), names list, and order assertion to include `"agy"` / `"Agy"`.
 
 ## Verification

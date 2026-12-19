@@ -1,0 +1,38 @@
+<svg data-limb="arm 16 10 1.2" data-limb-color="#6886f7" data-hat="10 5 10" data-neck="11.2 4 16" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" width="200" height="200" shape-rendering="crispEdges" role="img" aria-label="Agy">
+  <style>.mood-grumpy,.mood-furious{display:none}</style>
+  <!-- Mood layers: show .mood-<current>; hide the others. Default shown: calm. A living rainbow "A" prism based on the Antigravity CLI logo. -->
+      <g>
+        <animateTransform attributeName="transform" type="translate" values="0 0;0 -0.6;0 0" dur="1.2s" data-bob="calm 1.2s · grumpy 0.6s · furious 0.2s" repeatCount="indefinite" calcMode="discrete"></animateTransform>
+        <g class="hat-hides">
+          <rect x="9" y="2" width="1" height="1" fill="#ef8d34"></rect><rect x="10" y="2" width="1" height="1" fill="#ec6a65"></rect>
+          <rect x="8" y="3" width="1" height="1" fill="#d1b06b"></rect><rect x="9" y="3" width="1" height="1" fill="#ef8d34"></rect><rect x="10" y="3" width="1" height="1" fill="#ef8d68"></rect><rect x="11" y="3" width="1" height="1" fill="#ec6a65"></rect>
+          <rect x="7" y="4" width="1" height="1" fill="#b7d670"></rect><rect x="8" y="4" width="1" height="1" fill="#d1b06b"></rect><rect x="9" y="4" width="2" height="1" fill="#ef8d68"></rect><rect x="11" y="4" width="2" height="1" fill="#ec6a65"></rect>
+        </g>
+        <g>
+          <rect x="6" y="5" width="2" height="1" fill="#99d56f"></rect><rect x="8" y="5" width="4" height="1" fill="#ef8d68"></rect><rect x="12" y="5" width="2" height="1" fill="#ec6a65"></rect>
+          <rect x="5" y="6" width="2" height="1" fill="#99d56f"></rect><rect x="7" y="6" width="2" height="1" fill="#c5e6a6"></rect><rect x="9" y="6" width="2" height="1" fill="#f7c4ad"></rect><rect x="11" y="6" width="2" height="1" fill="#f2a2a8"></rect><rect x="13" y="6" width="2" height="1" fill="#d96b82"></rect>
+          <rect x="5" y="7" width="1" height="2" fill="#80d48e"></rect><rect x="6" y="7" width="3" height="2" fill="#b8ecc4"></rect><rect x="9" y="7" width="2" height="2" fill="#dce6ff"></rect><rect x="11" y="7" width="3" height="2" fill="#c9b6f7"></rect><rect x="14" y="7" width="1" height="2" fill="#a46385"></rect>
+          <rect x="4" y="9" width="2" height="2" fill="#80d48e"></rect><rect x="6" y="9" width="3" height="2" fill="#a4e4d6"></rect><rect x="9" y="9" width="2" height="2" fill="#b6ceff"></rect><rect x="11" y="9" width="3" height="2" fill="#9f9af5"></rect><rect x="14" y="9" width="2" height="2" fill="#8161d0"></rect>
+          <rect x="4" y="11" width="2" height="1" fill="#80d4b1"></rect><rect x="6" y="11" width="2" height="1" fill="#73add3"></rect><rect x="8" y="11" width="4" height="1" fill="#7f9df7"></rect><rect x="12" y="11" width="2" height="1" fill="#6886d1"></rect><rect x="14" y="11" width="2" height="1" fill="#6886f7"></rect>
+          <rect x="4" y="12" width="3" height="1" fill="#73add3"></rect><rect x="13" y="12" width="3" height="1" fill="#6886f7"></rect>
+          <rect x="4" y="13" width="2" height="1" fill="#73adf9"></rect><rect x="14" y="13" width="2" height="1" fill="#6886f7"></rect>
+        </g>
+        <g class="hold-arms">
+          <animateTransform attributeName="transform" type="translate" values="0 0;0 -0.8;0 0" dur="1.1s" repeatCount="indefinite" calcMode="discrete"></animateTransform>
+          <rect x="2" y="9.5" width="1.2" height="1.5" fill="#73adf9"></rect>
+          <rect x="16.8" y="9.5" width="1.2" height="1.5" fill="#8161d0"></rect>
+        </g>
+        <g class="legs">
+          <rect x="4" y="14" width="2" height="1" fill="#73adf9"></rect><rect x="14" y="14" width="2" height="1" fill="#6886f7"></rect>
+          <rect x="3" y="15" width="3" height="1" fill="#73adf9"></rect><rect x="14" y="15" width="3" height="1" fill="#6886f7"></rect>
+          <rect x="2" y="16" width="3" height="1" fill="#73adf9"></rect><rect x="15" y="16" width="3" height="1" fill="#6886f7"></rect>
+        </g>
+        <rect x="6.5" y="7.5" width="2" height="2" fill="#141829"><animate attributeName="height" values="2;2;0.4;2" keyTimes="0;0.91;0.955;1" dur="4.2s" repeatCount="indefinite"></animate><animate attributeName="y" values="7.5;7.5;8.5;7.5" keyTimes="0;0.91;0.955;1" dur="4.2s" repeatCount="indefinite"></animate></rect>
+        <rect x="11.5" y="7.5" width="2" height="2" fill="#141829"><animate attributeName="height" values="2;2;0.4;2" keyTimes="0;0.91;0.955;1" dur="4.2s" repeatCount="indefinite"></animate><animate attributeName="y" values="7.5;7.5;8.5;7.5" keyTimes="0;0.91;0.955;1" dur="4.2s" repeatCount="indefinite"></animate></rect>
+        <g fill="#ffffff" class="mood-calm"><rect x="6.5" y="7.5" width="0.7" height="0.7"></rect><rect x="11.5" y="7.5" width="0.7" height="0.7"></rect></g>
+        <g class="mood-calm"><rect x="8.6" y="9.8" width="0.7" height="0.6" fill="#141829"></rect><rect x="9.2" y="10.3" width="1.6" height="0.6" fill="#141829"></rect><rect x="10.7" y="9.8" width="0.7" height="0.6" fill="#141829"></rect><rect x="5.4" y="9.8" width="1.1" height="0.7" fill="#ec6a65" opacity="0.6"></rect><rect x="13.5" y="9.8" width="1.1" height="0.7" fill="#ec6a65" opacity="0.6"></rect></g>
+        <g fill="#141829" class="mood-grumpy"><rect x="6" y="6.4" width="3" height="0.7"></rect><rect x="11" y="6.4" width="3" height="0.7"></rect><rect x="8.5" y="10.2" width="3" height="0.7"></rect></g>
+        <g fill="#141829" class="mood-furious"><rect x="5.9" y="6.1" width="1.6" height="0.7"></rect><rect x="7.5" y="6.7" width="1.6" height="0.7"></rect><rect x="10.9" y="6.7" width="1.6" height="0.7"></rect><rect x="12.5" y="6.1" width="1.6" height="0.7"></rect><rect x="8.5" y="9.6" width="3" height="1.4"></rect></g>
+        <g class="mood-furious"><rect x="3" y="3" width="1" height="1" fill="#ef8d34"><animate attributeName="opacity" values="1;0;1" dur="0.3s" repeatCount="indefinite"></animate></rect><rect x="16" y="4" width="1" height="1" fill="#ec6a65"><animate attributeName="opacity" values="0;1;0" dur="0.3s" repeatCount="indefinite"></animate></rect><rect x="1" y="13" width="1" height="1" fill="#73adf9"><animate attributeName="opacity" values="0;1;0" dur="0.3s" repeatCount="indefinite"></animate></rect><rect x="18" y="12" width="1" height="1" fill="#8161d0"><animate attributeName="opacity" values="1;0;1" dur="0.3s" repeatCount="indefinite"></animate></rect></g>
+      </g>
+    </svg>
