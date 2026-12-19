@@ -133,3 +133,35 @@ def test_current_windows_trusts_a_blob_for_two_hub_gaps_and_at_least_two_ticks(m
     state_hub._last_blob_at = time.monotonic() - age
     state_hub.subscribe()
     assert asyncio.run(state_hub.current_windows()) == [{"pid": pid}]
+
+
+def test_kick_during_build_triggers_immediate_follow_up_rebuild(monkeypatch):
+    monkeypatch.setattr(state_hub, "_TICK_INTERVAL_S", 10.0)
+    monkeypatch.setattr(state_hub, "_IDLE_POLL_S", 0.01)
+    builds = 0
+
+    def slow_build():
+        nonlocal builds
+        builds += 1
+        if builds == 1:
+            # Simulate a mutation kicking the hub while build #1 is in flight.
+            state_hub.kick()
+            time.sleep(0.02)
+        return {"n": builds}
+
+    async def main():
+        loop = asyncio.get_running_loop()
+        monkeypatch.setattr(state_hub, "_wake", asyncio.Event())
+        monkeypatch.setattr(state_hub, "_loop", loop)
+        q = state_hub.subscribe()
+        task = asyncio.create_task(state_hub._run_loop(loop, slow_build))
+        first = json.loads(await asyncio.wait_for(q.get(), timeout=1.0))
+        second = json.loads(await asyncio.wait_for(q.get(), timeout=1.0))
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        return first, second
+
+    first, second = asyncio.run(main())
+    assert first == {"n": 1}
+    assert second == {"n": 2}
