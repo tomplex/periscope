@@ -305,7 +305,7 @@ def _patch_live_pane(mocker, *, parsed=None, sess_state="idle", after="⎿  Set 
     mocker.patch.object(pane_route, "session_state_for", return_value={"state": sess_state} if sess_state else None)
     mocker.patch.object(pane_route, "pane_claude_pids", return_value={"%7": 4242})
     return mocker.patch.object(
-        pane_route, "_send_to_target", side_effect=lambda t, cmd, keys: sent.append(cmd) or {"ok": True}
+        pane_route, "_send_to_target", side_effect=lambda t, cmd, keys, address=None: sent.append(cmd) or {"ok": True}
     )
 
 
@@ -317,7 +317,7 @@ def test_session_setting_types_the_slash_command_into_an_idle_pane(client, mocke
     assert r.status_code == 200, r.text
     assert r.json()["sent"] == "/effort high"
     assert r.json()["result"] == "applied"
-    send.assert_called_once_with("periscope:4", "/effort high", ["Enter"])
+    send.assert_called_once_with("periscope:4", "/effort high", ["Enter"], address="%7")
     # Remembered, because Claude reports effort nowhere periscope can read —
     # tied to the claude process it was typed into, so a fresh session in the
     # same pane doesn't inherit the label.
@@ -332,7 +332,7 @@ def test_session_setting_sets_the_model(client, mocker, clean_state):
     )
     r = client.post("/api/pane/session-setting?pid=abc123&setting=model&value=opus%5B1m%5D")
     assert r.status_code == 200, r.text
-    send.assert_called_once_with("periscope:4", "/model opus[1m]", ["Enter"])
+    send.assert_called_once_with("periscope:4", "/model opus[1m]", ["Enter"], address="%7")
     assert get_window("abc123")["session_model"] == {"value": "opus[1m]", "claude_pid": 4242}
 
 
@@ -341,7 +341,7 @@ def test_session_setting_maps_default_effort_to_auto(client, mocker, clean_state
     send = _patch_live_pane(mocker, after="⎿  Effort level set to auto")
     r = client.post("/api/pane/session-setting?pid=abc123&setting=effort&value=default")
     assert r.status_code == 200, r.text
-    send.assert_called_once_with("periscope:4", "/effort auto", ["Enter"])
+    send.assert_called_once_with("periscope:4", "/effort auto", ["Enter"], address="%7")
 
 
 def test_session_setting_refuses_a_busy_pane(client, mocker, clean_state):
