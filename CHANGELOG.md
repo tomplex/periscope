@@ -3,6 +3,37 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.11.0 — 2026-12-19
+
+New Agy and Codex critters, snappier tab closing, and a round of security and
+reliability fixes.
+
+- **Critters.** Agy and Codex join the header tamagotchi, replacing Moss and
+  Jelly. Settings now lists critters alphabetically by name.
+- **Launcher.** Built-in agents in "+ New tab" are now sorted alphabetically
+  (Antigravity, Claude, Codex). On Macs without Claude installed, the fallback
+  agent now loads its models right away instead of staying on "Loading…".
+- **Closing tabs.** Clicking a tile's × in the lean column or tearing down a
+  track now removes the closed tiles right away instead of holding them on
+  screen until the pointer leaves the column.
+- **Opening and resuming.** ⌘K now focuses an already-open agent tab even
+  after it has been renamed, instead of spawning a duplicate. Resuming a
+  Codex session that is already running is refused instead of launching a
+  second copy, and Claude resumes no longer collide with similarly named
+  tmux sessions.
+- **File preview and notes.** Discarding unsaved edits in the file preview
+  editor (Done and Reload) now prompts and works in the macOS app. Preview
+  tabs stay on the right pane when windows renumber and handle colons in
+  session names. Closing an earlier tab no longer wipes unsaved Inspector
+  notes or flashes a false completion pulse on the selected pane.
+- **Cleanup and reliability.** Cleanup now closes panes in subdirectories of
+  an archived worktree while sparing unrelated panes. State updates,
+  concurrent file saves, overlapping preference changes, and per-pane
+  model/effort switches are all safer under load and window renumbering.
+- **Security.** Cross-origin websites can no longer send mutations or open
+  WebSockets to your local periscope server, and unsafe link schemes such as
+  `javascript:` are stripped from rendered Markdown.
+
 ## v0.10.0 — 2026-12-19
 
 The "+ New tab" launcher now knows each agent's own options.
