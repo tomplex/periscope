@@ -136,13 +136,13 @@ export function CommandsModal() {
       class="commands-modal-overlay"
       onClick={(e) => { if (e.target.id === "commands-modal") close(); }}
     >
-      <div class="commands-modal-card">
+      <div class="commands-modal-card" role="dialog" aria-modal="true" aria-labelledby="commands-modal-title">
         <header class="commands-modal-head">
-          <h2>New-window commands</h2>
-          <button id="commands-modal-close" title="close" onClick={close}>×</button>
+          <h2 id="commands-modal-title">New-window commands</h2>
+          <button type="button" id="commands-modal-close" aria-label="Close commands" title="close" onClick={close}>×</button>
         </header>
         <p class="commands-modal-sub">
-          First row is the primary button. Drag rows to reorder. Empty <code>exec</code> = bare shell.
+          Custom shell or tool commands shown under Run in New tab. Drag rows to reorder. Empty <code>exec</code> = bare shell.
         </p>
         <div id="commands-modal-list">
           {commands.map((c, i) => (

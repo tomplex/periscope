@@ -37,9 +37,13 @@ export function Toaster() {
   // Read the signal so the host re-renders on every change.
   const list = toasts.value;
   return (
-    <div id="toast-container">
+    <div id="toast-container" role="status" aria-live="polite" aria-atomic="false">
       {list.map((t) => (
-        <div key={t.id} class={`toast toast-${t.kind}${t.show ? " toast-show" : ""}`}>
+        <div
+          key={t.id}
+          role={t.kind === "bad" ? "alert" : undefined}
+          class={`toast toast-${t.kind}${t.show ? " toast-show" : ""}`}
+        >
           {t.message}
         </div>
       ))}

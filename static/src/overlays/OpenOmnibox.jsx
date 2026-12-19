@@ -8,10 +8,10 @@
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useEscape } from "../hooks/useEscape.js";
-import { classify, completePath, parsePathRef } from "../open/classify.js";
+import { classify, classifyPanes, completePath, parsePathRef } from "../open/classify.js";
 import { setLastSelected, setUI } from "../prefs.js";
-import { selectReviewsQueue } from "../split/alertFeed.js";
-import { installedAgents, railSelection } from "../store.js";
+import { selectPane, selectReviewsQueue } from "../split/alertFeed.js";
+import { installedAgents, railSelection, windows } from "../store.js";
 import { track } from "../track.js";
 import { apiCall, offeredAgents, relTime } from "../util.js";
 
@@ -21,6 +21,7 @@ function close() { open.value = false; }
 
 // kind → (section header, row glyph). Drives the grouped palette rendering.
 const KIND_META = {
+  pane:     { group: "Open panes",   icon: "↗" },
   open:     { group: "Open",         icon: "▸" },
   worktree: { group: "New worktree", icon: "✦" },
   pr:       { group: "Review PR",    icon: "◆" },
@@ -125,13 +126,20 @@ export function OpenOmnibox() {
     };
   }, []);
 
+  const prevFocusRef = useRef(null);
   useEffect(() => {
-    if (!open.value) return;
-    setQuery(""); setDrill(null); setSelectedJob(null); setError(""); setAgent("claude");
-    (async () => {
-      const data = await apiCall("open catalog", "/api/open/catalog");
-      if (data) setCatalog(data);
-    })();
+    if (open.value) {
+      prevFocusRef.current = document.activeElement;
+      setQuery(""); setDrill(null); setSelectedJob(null); setError(""); setAgent("claude");
+      (async () => {
+        const data = await apiCall("open catalog", "/api/open/catalog");
+        if (data) setCatalog(data);
+      })();
+      return;
+    }
+    const prev = prevFocusRef.current;
+    prevFocusRef.current = null;
+    if (prev && typeof prev.focus === "function" && prev.isConnected) prev.focus();
   }, [open.value]);
 
   useEffect(() => {
@@ -215,6 +223,7 @@ export function OpenOmnibox() {
   }
 
   function pick(card) {
+    if (card.kind === "pane") { selectPane(card.w); close(); return; }
     if (card.kind === "reviews") { selectReviewsQueue(); close(); return; }
     if (card.kind === "open") return post(card.descriptor);
     if (card.kind === "command") return runCommand(card.text);
@@ -222,24 +231,27 @@ export function OpenOmnibox() {
     setDrill({ card });   // worktree → branch entry; track → name entry; pr w/o repo → repo picker
   }
 
-  // Main palette items = ranked cards, decorated with section + glyph. A repo's
-  // cards carry their own section (the repo) and share labels across repos, so
-  // the key is the target, not the label.
-  const items = classify(query, catalog, pathDirs).map((c) => ({
+  // Main palette items = live open panes first, then catalog/open cards.
+  // On empty query, classifyPanes() supplies open panes + quick-open repos so
+  // ⌘K never opens blank.
+  const combined = [...classifyPanes(query, windows.value, catalog), ...classify(query, catalog, pathDirs)];
+  const items = combined.map((c) => ({
     ...c, group: c.group || KIND_META[c.kind].group, icon: KIND_META[c.kind].icon,
-    key: `${c.kind}:${c.repo || c.descriptor?.path || c.label}`,
+    key: `${c.kind}:${c.pid || c.repo || c.descriptor?.path || c.label}`,
   }));
 
   return (
     <div id="open-omnibox" class="open-omnibox-overlay"
          onClick={(e) => { if (e.target.id === "open-omnibox") close(); }}>
-      <div class="open-omnibox-card">
+      <div class="open-omnibox-card" role="dialog" aria-modal="true" aria-label="Jump to pane or open">
         {!jobsView && (
           <div class="launcher-branches">
             {offered.map(([name, meta]) => (
               <button
+                type="button"
                 key={name}
                 class={`launcher-branch${openAgent === name ? " is-active" : ""}`}
+                aria-pressed={openAgent === name}
                 onClick={() => setAgent(name)}
               >
                 {meta.label}
@@ -249,12 +261,12 @@ export function OpenOmnibox() {
         )}
         {!drill && !jobsView && (
           <Palette
-            value={query} onInput={setQuery} placeholder="repo, path, #PR…"
+            value={query} onInput={setQuery} placeholder="Jump to open pane, search repo, path, or #PR…"
             items={items} onPick={pick} onClose={close} onTab={completeTab}
             empty={query ? "no matches"
                    : catalog.roots && !catalog.repos.length
                      ? `no repos found under ${catalog.roots.join(", ")} — add roots in ⚙ settings, or type a path`
-                     : "type a repo, path, or #PR…"} />
+                     : "type a pane name, repo, path, or #PR…"} />
         )}
         {jobsView && (
           <JobList
@@ -279,7 +291,7 @@ export function OpenOmnibox() {
             onPick={(repo) => post({ repo, pr: drill.card.pr.pr })}
             onBack={() => setDrill(null)} />
         )}
-        {error && <div class="open-omnibox-error">{error}</div>}
+        {error && <div class="open-omnibox-error" role="alert">{error}</div>}
         {busy && <div class="open-omnibox-busy">opening…</div>}
       </div>
     </div>

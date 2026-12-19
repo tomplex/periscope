@@ -180,7 +180,19 @@ export function PinnedSection({ blipOf, trackOf }) {
         onToggle={() => toggle("sec:pinned", collapsed)}
       />
       {!collapsed && pinned.map((w) => (
-        <div key={`pin:${w.pid}`} class={`rail-row attn-row attn-pinned${tabColourClass(shownTabColour(w.pid))}`} onClick={() => selectPane(w)}>
+        <div
+          key={`pin:${w.pid}`}
+          class={`rail-row attn-row attn-pinned${tabColourClass(shownTabColour(w.pid))}`}
+          role="treeitem"
+          tabIndex={0}
+          onClick={() => selectPane(w)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              selectPane(w);
+            }
+          }}
+        >
           <span class={`blip blip-${blipOf(w)}`} aria-hidden="true"></span>
           <span class="attn-label">{paneLabel(w)}</span>
           <span class="attn-reason">{trackOf(w)}</span>
@@ -210,8 +222,19 @@ export function ActivitySection() {
         onToggle={() => toggle("sec:activity", activityCollapsed)}
       />
       {!activityCollapsed && activity.map((r) => (
-        <div key={`act:${r.id}`} class={`rail-row attn-row attn-activity attn-${r.kind}`}
-             onClick={() => revealPane(r.target)}>
+        <div
+          key={`act:${r.id}`}
+          class={`rail-row attn-row attn-activity attn-${r.kind}`}
+          role="treeitem"
+          tabIndex={0}
+          onClick={() => revealPane(r.target)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              revealPane(r.target);
+            }
+          }}
+        >
           <span class="attn-ico">{r.kind === "done" ? "✓" : "•"}</span>
           <span class="attn-label">{`${shortestUniqueSuffix(r.session || "", sessions)} · ${r.name || ""}`}</span>
           <span class="attn-reason">{relTime(r.ts)}</span>

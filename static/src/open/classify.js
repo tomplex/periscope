@@ -117,3 +117,77 @@ export function classify(query, catalog, dirs = []) {
   cards.push({ kind: "command", label: `⚡ run: ${q}`, text: q });
   return cards;
 }
+
+const PANE_STATE_RANK = { "needs-input": 0, done: 2, working: 3, idle: 4, shell: 5 };
+
+function panePriority(w) {
+  if (w.state === "needs-input") return 0;
+  if (w.api_error || w.ci === "✗") return 1;
+  return PANE_STATE_RANK[w.state] ?? 4;
+}
+
+function paneTitle(w) {
+  return w.display_name || w.name || w.session || w.pid || "pane";
+}
+
+// Fuzzy-rank open panes for the ⌘K switcher, plus a populated default landing
+// when the query is empty (open panes + top repos + Reviews) so ⌘K never opens
+// blank. Kept separate from classify() so classify()'s empty-query contract
+// stays unchanged.
+export function classifyPanes(query, windows = [], catalog = {}) {
+  const q = (query || "").trim();
+  const live = (windows || []).filter((w) => w?.pid);
+  const scored = live
+    .filter((w) => {
+      if (!q) return true;
+      return [paneTitle(w), w.name, w.track_name, w.branch, w.repo_label, w.status_line]
+        .some((s) => s && match(String(s), q));
+    })
+    .sort((a, b) => {
+      if (q) {
+        const ra = rank(paneTitle(a), q);
+        const rb = rank(paneTitle(b), q);
+        if (ra !== rb) return ra - rb;
+      }
+      const pa = panePriority(a);
+      const pb = panePriority(b);
+      if (pa !== pb) return pa - pb;
+      return paneTitle(a).localeCompare(paneTitle(b));
+    });
+
+  const limit = q ? 8 : 6;
+  const cards = scored.slice(0, limit).map((w) => {
+    const subParts = [w.track_name || w.repo_label, w.branch].filter(Boolean);
+    return {
+      kind: "pane",
+      group: q ? "Open panes" : "Jump to pane",
+      pid: w.pid,
+      label: paneTitle(w),
+      sub: subParts.join(" · ") || w.state || "",
+      w,
+    };
+  });
+
+  if (!q) {
+    cards.push({
+      kind: "reviews",
+      group: "Quick open",
+      label: "Reviews · open branches and walkthroughs",
+      sub: "review queue",
+      descriptor: null,
+    });
+    const worktrees = catalog.worktrees || [];
+    for (const r of (catalog.repos || []).slice(0, 4)) {
+      const main = worktrees.find((w) => w.repo === r.repo && w.is_main);
+      if (!main) continue;
+      cards.push({
+        kind: "open",
+        group: "Quick open",
+        label: `${r.label} · ${main.branch || "detached"}`,
+        sub: main.path,
+        descriptor: { path: main.path },
+      });
+    }
+  }
+  return cards;
+}

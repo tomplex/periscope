@@ -192,8 +192,18 @@ export function UsagePill() {
     return (
       <div
         id="usage"
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        aria-label={expanded ? "Collapse plan usage meters" : "Expand all plan usage meters"}
         class={`usage${expanded ? " is-expanded" : ""}`}
         onClick={() => { usageExpanded.value = !expanded; }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            usageExpanded.value = !expanded;
+          }
+        }}
       >
         {accounts.map((a) => (
           <div
