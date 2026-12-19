@@ -816,3 +816,42 @@ def test_discover_repos_scans_each_root_one_level_deep(clean_state, tmp_path):
     (tmp_path / "unlisted/repo3/.git").mkdir(parents=True)
     clean_state["settings"]["repo_roots"] = [str(root_a), str(root_b), str(tmp_path / "missing")]
     assert open_ops.discover_repos() == {str((root_a / "repo1").resolve()), str((root_b / "repo2").resolve())}
+
+
+def test_agent_pid_for_dir_matches_renamed_agent_panes(mocker):
+    rows = [
+        {"session": "periscope", "name": "fix-login", "pane_id": "%5", "pane_pid": "101", "pid_raw": "cl11", "cwd": "/repo"},
+        {"session": "periscope", "name": "refactor", "pane_id": "%6", "pane_pid": "102", "pid_raw": "cx22", "cwd": "/repo"},
+    ]
+    mocker.patch.object(open_ops, "list_windows", return_value=rows)
+    mocker.patch("periscope.agent_processes.agent_process_for_pane", side_effect=lambda p, _: "codex" if p == "%6" else False)
+    mocker.patch("periscope.session_status.live_session_id_for_pane", side_effect=lambda p: "sid-1" if p == "%5" else None)
+
+    assert open_ops._agent_pid_for_dir("periscope", "/repo", "claude") == "cl11"
+    assert open_ops._agent_pid_for_dir("periscope", "/repo", "codex") == "cx22"
+    assert open_ops._agent_pid_for_dir("periscope", "/repo", "antigravity") == ""
+
+
+def test_place_session_in_rail_does_not_scoop_unrelated_managed_panes(tmp_git_repo, clean_state, mocker):
+    repo = str(tmp_git_repo)
+    proj = open_ops.ensure_project(repo, repo)
+    rows = [
+        {"session": config.MANAGED_SESSION, "pid_raw": "other-repo-1"},
+        {"session": config.MANAGED_SESSION, "pid_raw": "this-repo-1"},
+    ]
+    mocker.patch("periscope.open_ops.list_windows", return_value=rows)
+    track_id = tracks.repo_default_track(proj["repo"])
+
+    ui = open_ops.place_session_in_rail(config.MANAGED_SESSION, proj, "this-repo-1")
+    assert ui["tabs_by_track"][track_id] == ["this-repo-1"]
+
+    ui2 = open_ops.place_session_in_rail(config.MANAGED_SESSION, proj, "this-repo-1", only_pids=["this-repo-1", "this-shell-1"])
+    assert ui2["tabs_by_track"][track_id] == ["this-repo-1", "this-shell-1"]
+
+
+def test_session_live_does_not_kick_state_hub(mocker):
+    kick = mocker.patch("periscope.state_hub.kick")
+    run = mocker.patch.object(open_ops, "_run", return_value=(0, ""))
+    assert open_ops._session_live("periscope") is True
+    kick.assert_not_called()
+    assert run.call_args.args[0][-3:] == ["has-session", "-t", "=periscope"]
