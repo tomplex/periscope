@@ -1,9 +1,12 @@
-"""POST /api/open + GET /api/open/catalog — thin shim over open_ops."""
+"""POST /api/open + GET /api/open/catalog — thin shim over open_ops — and the
+launcher's Antigravity model list."""
+
+import subprocess
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from periscope import open_ops
+from periscope import agent_models, open_ops
 from periscope.config import Agent
 
 router = APIRouter()
@@ -47,3 +50,11 @@ def open_endpoint(body: OpenBody):
 @router.get("/api/open/catalog")
 def open_catalog():
     return open_ops.build_catalog()
+
+
+@router.get("/api/open/antigravity-models")
+def open_antigravity_models():
+    try:
+        return {"models": agent_models.antigravity_models()}
+    except (OSError, subprocess.SubprocessError) as e:
+        raise HTTPException(502, f"agy models failed: {e}") from e

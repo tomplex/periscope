@@ -65,6 +65,9 @@ router = APIRouter()
 # track-anchored and every resumed pane is re-tagged into a real track.
 RESUME_SESSION = "resumes"
 
+# The window_new modes that start `agent` itself; the others run a shell or `exec`.
+AGENT_MODES = {"claude", "codex", "agent"}
+
 
 class RenameSessionBody(BaseModel):
     name: str
@@ -338,15 +341,18 @@ def _window_new_plain(
          the first repo root for a goal/loose track (repo None) or an
          unknown id.
 
-    `account` and `model` arrive RESOLVED (window_new ran them through
-    `usage.choose_launch`); `model` is the ANTHROPIC_MODEL value or None for
-    no override, and `effort` the header's effort pin (Launch.effort).
+    For Claude, `account` and `model` arrive RESOLVED (window_new ran them
+    through `usage.choose_launch`); `model` is the ANTHROPIC_MODEL value or
+    None for no override, and `effort` the header's effort pin (Launch.effort).
+    For agy, `model` and `effort` are the launcher's picks, sent as its flags.
+    The `model` and `effort` fields of the answer are Claude's.
     """
     row = activity.get_track(track_id)
     repo = row["repo"] if row and row.get("repo") else None
     config_dir = store.account_config_dir(account)
     profile_env = config.profile_env(profile)
-    model_env = config.model_env(model)
+    # Claude's model rides the window env; agy's rides its own command line.
+    model_env = config.model_env(model) if agent == "claude" else ""
     effort_level = config.effort_level(effort)
 
     branch = (branch or "").strip()
@@ -426,8 +432,8 @@ def _window_new_plain(
 
     target = f"{MANAGED_SESSION}:{index}"
     cmd = exec_cmd.strip()
-    if mode in {"claude", "codex", "agent"}:
-        cmd = shlex.join(config.build_agent_command(agent, cwd=cwd, effort=effort_level))
+    if mode in AGENT_MODES:
+        cmd = shlex.join(config.build_agent_command(agent, cwd=cwd, effort=effort, model=model))
     _send_and_stamp(target, cmd)
     return {
         "ok": True,
@@ -585,7 +591,9 @@ def window_new(
             account=usage.choose_launch(account).account,
         )
         return {**result, "agent": "claude"}
-    if agent == "claude":
+    # A shell window gets no routed account or model: they would reach only a
+    # hand-typed claude, on an account the rail cannot show.
+    if agent == "claude" and mode in AGENT_MODES:
         launch = usage.choose_launch(account, model, effort)
         account, model, effort = launch.account, launch.model, launch.effort
     return _window_new_plain(

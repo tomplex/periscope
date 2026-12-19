@@ -107,6 +107,32 @@ def test_window_new_antigravity_runs_plain_agy_in_the_cwd(client, mocker, fresh_
     assert created[created.index("-c") + 1] == str(cwd)
 
 
+def test_window_new_antigravity_carries_the_launchers_model_and_effort(client, mocker, fresh_activity_db, tmp_path):
+    # agy reads both from its own flags; ANTHROPIC_MODEL on its window would only
+    # reach a hand-typed claude there.
+    _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="3", pane_id="%agy"))
+    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
+    _patch(mocker, "_run", return_value=(0, ""))
+    _patch(mocker, "stamp_new_window", return_value="feed0004")
+
+    r = client.post(
+        "/api/window/new",
+        params={
+            "session": "untracked",
+            "mode": "agent",
+            "agent": "antigravity",
+            "cwd": str(tmp_path),
+            "model": "gemini-4-neon",
+            "effort": "high",
+        },
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["exec"] == "agy --model gemini-4-neon --effort high"
+    created = next(c.args for c in mutate.call_args_list if c.args[0] == "new-window")
+    assert not any("ANTHROPIC_MODEL" in str(a) for a in created)
+
+
 def test_window_new_rejects_invalid_agent(client):
     r = client.post("/api/window/new?session=untracked&mode=agent&agent=other")
     assert r.status_code == 422
@@ -449,6 +475,25 @@ def test_window_new_default_account_sends_no_env(client, mocker, fresh_activity_
     created = _created(calls)
     assert created
     assert "-e" not in list(created[0])
+
+
+def test_window_new_shell_gets_no_claude_pins(client, mocker, fresh_activity_db):
+    # The launcher sends a shell or custom command as mode=shell&agent=claude.
+    # The header pins would reach only a hand-typed claude there, on an account
+    # the rail cannot show (sendsAccount in LauncherModal.jsx).
+    calls: list[tuple] = []
+    _patch_account_path(mocker, calls)
+    mocker.patch("periscope.store.get_settings", return_value={"spawn_account": "b", "spawn_model": "sonnet"})
+    mocker.patch(
+        "periscope.store.get_accounts",
+        return_value=[{"id": "default"}, {"id": "b", "config_dir": "/Users/x/.claude-b"}],
+    )
+
+    r = client.post("/api/window/new?session=/repo&mode=shell&agent=claude&exec=vim")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["exec"] == "vim"
+    assert "-e" not in list(_created(calls)[0])
 
 
 def test_new_session_env_is_scrubbed(client, mocker, fresh_activity_db):

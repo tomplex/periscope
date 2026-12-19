@@ -1,6 +1,7 @@
 // Per-track "+ New tab" launcher. One launcher per track (see Rail.jsx); the
-// user first picks WHICH branch the new tab lands in, then the command (claude
-// is the default; shell remains selectable).
+// user picks WHICH branch the new tab lands in, then the launch target to run (Claude
+// is preselected), then that target's own options. Enter, the Launch button or
+// a double-click on a target starts it.
 //
 // The branch list spans the track's whole repo, not just what's running:
 // live branches (badged), then the repo's other worktrees, then remaining git
@@ -21,14 +22,14 @@
 // The opener (__periscopeOpenLauncher) takes the track id — the rail's "+ New
 // tab" row calls window.__periscopeOpenLauncher(trackId) (see Rail.jsx).
 //
-// CSS contract preserved: #launcher-modal / .launcher-modal-overlay / -card /
-// -head / -sub / .launcher-list / .launcher-row / .launcher-empty /
-// #launcher-session-name. Branch-picker classes (.launcher-branches /
-// .launcher-branch / .launcher-branch-new / -input / .launcher-section) are
-// added in styles.css.
+// CSS: #launcher-modal / .launcher-modal-overlay / -card / -head / -sub /
+// .launcher-empty / #launcher-session-name; the branch picker's and the chips'
+// .launcher-branches / .launcher-branch / -new / -input / .launcher-section;
+// the launch targets and their options panel, .launcher-run / -target(s) / -options.
 import { computed, signal } from "@preact/signals";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { multiAccount } from "../accounts.js";
+import { BRAND_MARKS } from "../chrome/brandMarks.js";
 import { PIN_EFFORTS } from "../chrome/SpawnEffortPicker.jsx";
 import { useEscape } from "../hooks/useEscape.js";
 import { MODELS } from "../models.js";
@@ -68,6 +69,34 @@ const model = signal("default");
 // only, Claude agent windows only. Unlike the model, a level locks /effort in
 // the pane for its whole session (docs/wrapper-profiles.md).
 const effort = signal("default");
+
+// The picked launchTargets() row id. Claude on every open.
+const picked = signal("claude");
+
+// Antigravity's model and effort for THIS launch, sent as `agy --model
+// --effort`. "default" leaves each to agy's own settings.
+const agyModel = signal("default");
+const agyEffort = signal("default");
+
+// GET /api/open/antigravity-models: null until first loaded, [] when agy is
+// missing or the call failed. Loaded once per page: `agy models` takes ~1.5 s.
+const agyModels = signal(null);
+let agyModelsRequested = false;
+
+function loadAgyModels() {
+  if (agyModelsRequested) return;
+  agyModelsRequested = true;
+  apiCall("agy models", "/api/open/antigravity-models").then((data) => {
+    agyModels.value = data?.models || [];
+  });
+}
+
+// The effort levels agy offers for `modelId`: none for "default" or a model
+// listed without levels. agy refuses a level its model lacks.
+// Pure: exported for unit tests.
+export function agyEfforts(models, modelId) {
+  return (models || []).find((m) => m.id === modelId)?.efforts || [];
+}
 
 // Whether a launch target should carry the account at all.
 //
@@ -219,6 +248,9 @@ export function openLauncher(trackId) {
   model.value = launchDefault.value?.model || "default";
   effort.value = launchDefault.value?.effort || "default";
   profile.value = prefs.getLaunchProfile();
+  picked.value = "claude";
+  agyModel.value = "default";
+  agyEffort.value = "default";
   track("overlay.open", { which: "launcher" });
   // Fetch fresh each open: worktrees and branches change outside periscope.
   catalog.value = null;
@@ -242,8 +274,131 @@ function startNewBranch() {
   newBranchName.value = "";
 }
 
+function pickTarget(t) {
+  picked.value = t.id;
+  if (t.mode === "agent" && t.agent === "antigravity") loadAgyModels();
+}
+
+function pickAgyModel(id) {
+  agyModel.value = id;
+  if (!agyEfforts(agyModels.value, id).includes(agyEffort.value)) agyEffort.value = "default";
+}
+
+// A launch target's logo: its brand mark where brandMarks.js has one, else its glyph.
+function TargetMark({ t }) {
+  const mark = t.mode === "agent" ? BRAND_MARKS[t.agent] : null;
+  if (mark) {
+    return (
+      <svg class="launcher-target-mark" viewBox="0 0 24 24" aria-hidden="true" fill={mark.color}>
+        <path d={mark.path} />
+      </svg>
+    );
+  }
+  return <span class="launcher-target-mark" aria-hidden="true">{t.mode === "agent" ? AGENT_META[t.agent]?.glyph : "$"}</span>;
+}
+
+// One labelled row of option chips. `options` are ids or { id, label }.
+function ChipRow({ label, options, value, onPick, titleFor }) {
+  return (
+    <div class="launcher-section">
+      <div class="launcher-section-label">{label}</div>
+      <div class="launcher-branches">
+        {options.map((o) => {
+          const id = o.id ?? o;
+          return (
+            <button
+              key={id}
+              class={`launcher-branch${value === id ? " is-active" : ""}`}
+              title={titleFor?.(id)}
+              onClick={() => onPick(id)}
+            >
+              {o.label ?? o}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// The options of the picked launch target. Claude's pickers mean nothing to the
+// others: the server sets them only on a Claude agent window.
+function TargetOptions({ t }) {
+  if (sendsProfile(t)) {
+    return (
+      <>
+        {multiAccount() && (
+          <ChipRow label="Account" options={accounts.value} value={account.value} onPick={(id) => { account.value = id; }} />
+        )}
+        <ChipRow
+          label="Profile"
+          options={PROFILES}
+          value={profile.value}
+          onPick={(id) => { profile.value = id; prefs.setLaunchProfile(id); }}
+          titleFor={(id) => (id === "full"
+            ? "the pipeline: superpowers, tom-workflow, codebase-health-check, plus the pipeline direction prompt"
+            : "tom-core alone, on the plugin set settings.json enables")}
+        />
+        <ChipRow
+          label="Model"
+          options={MODELS}
+          value={model.value}
+          onPick={(id) => { model.value = id; }}
+          titleFor={(id) => (id === "default"
+            ? "no override — whatever the account's settings.json picks (this launch only; the header pin is the standing default)"
+            : `spawn this launch on ${id} (ANTHROPIC_MODEL on the pane — a hand re-run claude there keeps it)`)}
+        />
+        <ChipRow
+          label="Effort"
+          options={PIN_EFFORTS}
+          value={effort.value}
+          onPick={(id) => { effort.value = id; }}
+          titleFor={(id) => (id === "default"
+            ? "no override — Claude's own choice for the model; /effort works in the pane (this launch only; the header pin is the standing default)"
+            : `spawn this launch at ${id} (--effort on the pane's claude; /effort can still change it later)`)}
+        />
+      </>
+    );
+  }
+  if (t.mode === "agent" && t.agent === "antigravity") {
+    if (agyModels.value == null) return <div class="launcher-empty">Loading agy models…</div>;
+    const levels = agyEfforts(agyModels.value, agyModel.value);
+    return (
+      <>
+        <ChipRow
+          label="Model"
+          options={[{ id: "default", label: "default" }, ...agyModels.value]}
+          value={agyModel.value}
+          onPick={pickAgyModel}
+          titleFor={(id) => (id === "default" ? "no override — agy's own model setting" : `agy --model ${id}`)}
+        />
+        {levels.length > 0 && (
+          <ChipRow
+            label="Effort"
+            options={["default", ...levels]}
+            value={agyEffort.value}
+            onPick={(id) => { agyEffort.value = id; }}
+            titleFor={(id) => (id === "default" ? "no override — the model's own level" : `agy --effort ${id}`)}
+          />
+        )}
+      </>
+    );
+  }
+  if (t.mode === "agent") return <div class="launcher-empty">{t.label} runs on its own model and effort settings.</div>;
+  return (
+    <div class="launcher-empty">
+      {t.exec ? <>Runs <code>{t.exec}</code> in the branch's worktree.</> : "Opens a shell in the branch's worktree."}
+    </div>
+  );
+}
+
 export function LauncherModal() {
   useEscape(close, target.value != null);
+  const launchRef = useRef(null);
+  // Focus Launch on open, so Enter starts the preselected target at once.
+  useEffect(() => {
+    if (target.value != null) launchRef.current?.focus();
+  }, [target.value]);
 
   // Register the window bridge so a rail track header's + can open it.
   useEffect(() => {
@@ -289,6 +444,10 @@ export function LauncherModal() {
     // opt-out. Omitting it would make the pin un-overridable from here.
     if (sendsProfile(t)) qs.set("model", model.value);
     if (sendsProfile(t)) qs.set("effort", effort.value);
+    if (t.mode === "agent" && t.agent === "antigravity") {
+      qs.set("model", agyModel.value);
+      qs.set("effort", agyEffort.value);
+    }
     const nb = newBranchName.value;
     if (nb?.trim()) {
       qs.set("branch", nb.trim());
@@ -305,9 +464,7 @@ export function LauncherModal() {
   }
 
   const targets = launchTargets(commands);
-  // Enter (in the new-branch field or the branch search) launches the first
-  // target — Claude.
-  const defaultTarget = targets[0];
+  const current = targets.find((t) => t.id === picked.value) || targets[0];
   const query = branchQuery.value.trim();
   const shown = query
     ? filterBranches(bs, query).slice(0, 24)
@@ -380,7 +537,7 @@ export function LauncherModal() {
                   value={newBranchName.value}
                   onInput={(e) => { newBranchName.value = e.target.value; }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && defaultTarget) run(defaultTarget);
+                    if (e.key === "Enter") run(current);
                   }}
                 />
               )}
@@ -391,91 +548,42 @@ export function LauncherModal() {
           </div>
         )}
 
-        {multiAccount() && (
-          <div class="launcher-section">
-            <div class="launcher-section-label">Account</div>
-            <div class="launcher-branches">
-              {accounts.value.map((a) => (
-                <button
-                  key={a.id}
-                  class={`launcher-branch${account.value === a.id ? " is-active" : ""}`}
-                  onClick={() => { account.value = a.id; }}
-                >
-                  {a.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div class="launcher-section">
-          <div class="launcher-section-label">Profile</div>
-          <div class="launcher-branches">
-            {PROFILES.map((p) => (
-              <button
-                key={p.id}
-                class={`launcher-branch${profile.value === p.id ? " is-active" : ""}`}
-                title={p.id === "full"
-                  ? "the pipeline: superpowers, tom-workflow, codebase-health-check, plus the pipeline direction prompt"
-                  : "tom-core alone, on the plugin set settings.json enables"}
-                onClick={() => { profile.value = p.id; prefs.setLaunchProfile(p.id); }}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div class="launcher-section">
-          <div class="launcher-section-label">Model</div>
-          <div class="launcher-branches">
-            {MODELS.map((m) => (
-              <button
-                key={m.id}
-                class={`launcher-branch${model.value === m.id ? " is-active" : ""}`}
-                title={m.id === "default"
-                  ? "no override — whatever the account's settings.json picks (this launch only; the header pin is the standing default)"
-                  : `spawn this launch on ${m.label} (ANTHROPIC_MODEL on the pane — a hand re-run claude there keeps it)`}
-                onClick={() => { model.value = m.id; }}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div class="launcher-section">
-          <div class="launcher-section-label">Effort</div>
-          <div class="launcher-branches">
-            {PIN_EFFORTS.map((id) => (
-              <button
-                key={id}
-                class={`launcher-branch${effort.value === id ? " is-active" : ""}`}
-                title={id === "default"
-                  ? "no override — Claude's own choice for the model; /effort works in the pane (this launch only; the header pin is the standing default)"
-                  : `spawn this launch at ${id} (--effort on the pane's claude; /effort can still change it later)`}
-                onClick={() => { effort.value = id; }}
-              >
-                {id}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div class="launcher-section">
-          <div class="launcher-section-label">Run</div>
-          <div id="launcher-list">
-            {targets.map((t, i) => (
+        <div class="launcher-run">
+          <div class="launcher-targets" role="group" aria-label="Run">
+            <div class="launcher-section-label">Run</div>
+            {targets.map((t) => (
               <button
                 key={t.id}
-                class={`launcher-row${i === 0 ? " is-default" : ""}`}
+                class={`launcher-target${t.id === current.id ? " is-active" : ""}`}
+                aria-pressed={t.id === current.id}
                 data-label={t.label}
-                onClick={() => run(t)}
+                onClick={() => pickTarget(t)}
+                onDblClick={() => run(t)}
+                // Enter launches the focused target, as a double-click does.
+                // A chip keeps its native Enter, which picks it.
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  run(t);
+                }}
               >
-                <span class="launcher-row-label">{t.label}</span>
-                {i === 0 && <span class="launcher-row-hint">⏎</span>}
+                <TargetMark t={t} />
+                <span>{t.label}</span>
               </button>
             ))}
+          </div>
+          <div class="launcher-options">
+            <div class="launcher-options-head">
+              <TargetMark t={current} />
+              <h3>{current.label}</h3>
+            </div>
+            <TargetOptions t={current} />
+            <div class="launcher-options-foot">
+              <span class="launcher-options-hint">⏎ on a service or Launch starts it · or double-click a service</span>
+              <button ref={launchRef} class="launcher-launch" onClick={() => run(current)}>
+                Launch {current.label}
+              </button>
+            </div>
           </div>
         </div>
       </div>
