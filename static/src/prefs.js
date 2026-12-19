@@ -106,6 +106,8 @@ export async function reorderCommands(labels) {
   return true;
 }
 
+let uiPatchSeq = 0;
+
 export async function patchUI(patch, writer) {
   if (!P().loaded) {
     // Try to load first; refuse the write if that still fails so we don't
@@ -113,7 +115,9 @@ export async function patchUI(patch, writer) {
     await loadPrefs();
     if (!P().loaded) return false;
   }
-  const previous = { ...P().ui };
+  const seq = ++uiPatchSeq;
+  const previous = {};
+  for (const k of Object.keys(patch)) previous[k] = P().ui[k];
   prefsSignal.value = { ...P(), ui: { ...P().ui, ...patch } };  // eager local update
   const data = await apiCall("save prefs", "/api/prefs/ui", {
     method: "PATCH",
@@ -121,10 +125,21 @@ export async function patchUI(patch, writer) {
     body: JSON.stringify(writer ? { ...patch, writer } : patch),
   });
   if (!data) {
-    prefsSignal.value = { ...P(), ui: previous };  // revert on failure
+    if (seq === uiPatchSeq) {
+      const reverted = { ...P().ui };
+      for (const [k, v] of Object.entries(previous)) {
+        if (v === undefined) delete reverted[k];
+        else reverted[k] = v;
+      }
+      prefsSignal.value = { ...P(), ui: reverted };
+    }
     return false;
   }
-  prefsSignal.value = { ...P(), ui: data.ui };
+  // Only the latest in-flight write adopts the server's full ui echo; a slower
+  // earlier response must not clobber newer optimistic writes.
+  if (seq === uiPatchSeq) {
+    prefsSignal.value = { ...P(), ui: data.ui };
+  }
   return true;
 }
 

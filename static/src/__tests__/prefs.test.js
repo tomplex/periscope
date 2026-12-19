@@ -131,3 +131,24 @@ describe("tab colours", () => {
     expect(prefs.getTabTint()).toEqual({ id: "quiet", name: "Quiet", wash: 6 });
   });
 });
+
+describe("patchUI concurrency", () => {
+  it("ignores a stale response from an earlier write that resolves out of order", async () => {
+    await prefs.loadPrefs();
+    let resolveFirst;
+    apiCall
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
+      .mockResolvedValueOnce({ ok: true, ui: { rail_hidden: true, side_hidden: true } });
+
+    const p1 = prefs.patchUI({ rail_hidden: true });
+    const p2 = prefs.patchUI({ side_hidden: true });
+    await p2;
+    expect(prefs.getPanelHidden("rail")).toBe(true);
+    expect(prefs.getPanelHidden("side")).toBe(true);
+
+    // First write resolves late with a pre-p2 server snapshot lacking side_hidden.
+    resolveFirst({ ok: true, ui: { rail_hidden: true } });
+    await p1;
+    expect(prefs.getPanelHidden("side")).toBe(true);
+  });
+});
