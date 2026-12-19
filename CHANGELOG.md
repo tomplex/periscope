@@ -3,6 +3,32 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.10.0 — 2026-12-19
+
+The "+ New tab" launcher now knows each agent's own options.
+
+- **Launcher.** You pick what to run first: Claude, Codex, Antigravity, a
+  shell or one of your commands. The panel beside it shows only the
+  options of that pick, and a **Launch** button. Claude is picked when the
+  launcher opens, so Enter starts Claude at once. Enter on a launch target
+  or a double-click on it starts it. Enter on an option picks it.
+- **Antigravity and Codex options.** Antigravity and Codex each get Model
+  and Effort pickers, with the models that each tool lists. For
+  Antigravity, the launcher offers only the effort levels of the picked
+  model. "default" leaves the choice to the tool.
+- **Only agents you have.** The launcher and ⌘K offer only the agents
+  that a pane can run. On a Mac without Codex, Codex is not offered. An
+  agent installed in a folder that only your shell's rc file adds to the
+  PATH now counts too, and so do Antigravity's usage meters.
+- **Shell tabs.** A shell or custom-command tab no longer gets Claude's
+  routed account or model pin. Before, a `claude` you typed in that tab
+  ran on an account the rail did not show.
+- **Rename in lean.** In the wide lean column, double-click a tile's name
+  to rename the pane. Enter saves, Escape cancels.
+- **Contrast.** A picked chip in the launcher and the submit buttons in
+  Settings and Cleanup have dark text on the accent colour, which is
+  easier to read. Dimmed text in the launcher is easier to read too.
+
 ## v0.9.0 — 2026-12-18
 
 More of what a pane prints is now a link.
