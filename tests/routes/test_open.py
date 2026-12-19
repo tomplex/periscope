@@ -1,6 +1,9 @@
 import shutil
+import subprocess
 
 import pytest
+
+from periscope import agent_models
 
 needs_tmux = pytest.mark.skipif(not shutil.which("tmux"), reason="tmux not installed")
 
@@ -39,3 +42,21 @@ def test_post_open_bad_descriptor_400(client, clean_state):
 def test_get_catalog(client, clean_state):
     r = client.get("/api/open/catalog")
     assert r.status_code == 200 and "repos" in r.json() and "worktrees" in r.json()
+
+
+def test_antigravity_models_route(client, monkeypatch):
+    monkeypatch.setattr(agent_models, "antigravity_models", lambda: [{"id": "m", "label": "M", "efforts": ["low"]}])
+    r = client.get("/api/open/antigravity-models")
+    assert r.status_code == 200
+    assert r.json() == {"models": [{"id": "m", "label": "M", "efforts": ["low"]}]}
+
+
+def test_antigravity_models_route_reports_a_failed_call(client, monkeypatch):
+    # A logged-out or broken agy: the launcher then offers only "default".
+    def fail():
+        raise subprocess.CalledProcessError(1, ["agy", "models"])
+
+    monkeypatch.setattr(agent_models, "antigravity_models", fail)
+    r = client.get("/api/open/antigravity-models")
+    assert r.status_code == 502
+    assert "agy models failed" in r.json()["detail"]
