@@ -1765,7 +1765,7 @@ body.modal-open { overflow: hidden; }
 }
 #cleanup-submit {
   background: var(--accent, #4a90e2);
-  color: white;
+  color: var(--bg-0);  /* 7.4:1 on the accent; white was 2.25:1 */
   border-color: var(--accent, #4a90e2);
 }
 #cleanup-submit:disabled {
@@ -2106,7 +2106,7 @@ body.modal-open { overflow: hidden; }
 }
 #settings-submit {
   background: var(--accent, #4a90e2);
-  color: white;
+  color: var(--bg-0);  /* 7.4:1 on the accent; white was 2.25:1 */
   border-color: var(--accent, #4a90e2);
 }
 #settings-submit:disabled {
