@@ -17,6 +17,7 @@
 // hsep, header-pr/-linear/-ci/-git/-api-error, side-section/-label/-pending/
 // -prompt/-mono. No class renamed.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { accountLabel, multiAccount } from "../accounts.js";
 import { fmtCpu, fmtMem } from "../chrome/resources.js";
 import { ChangesTab } from "../diff/ChangesTab.jsx";
 import { Inspector } from "../inspector/Inspector.jsx";
@@ -24,17 +25,19 @@ import { getDetailMode, setDetailMode, setLastSelected } from "../prefs.js";
 import { PreviewTab } from "../preview/PreviewTab.jsx";
 import { ReviewsQueue } from "../review/ReviewsQueue.jsx";
 import { Walkthrough } from "../review/Walkthrough.jsx";
-import {activeTarget, closeFileTab, openFileTab, paneActiveTab, 
-  paneTabs, paneTranscript,railSelection, reviews, setActiveTab,
-  windows, 
+import {
+  accounts, activeTarget, closeFileTab, moveTargets, openFileTab, paneActiveTab,
+  paneTabs, paneTranscript, railSelection, reviews, setActiveTab,
+  windows,
 } from "../store.js";
 import { Terminal } from "../terminal/Terminal.jsx";
 import { TerminalSearch } from "../terminal/TerminalSearch.jsx";
 import { isTerminalAtBottom, scrollTerminalToBottom, setTerminalFileCallback, writeTerminalLine } from "../terminal/terminalCore.js";
 import { track } from "../track.js";
-import { memHint, paneLabel, prStateMeta, prUrl, relTime, targetQuery } from "../util.js";
+import { apiCall, memHint, paneLabel, prStateMeta, prUrl, relTime, targetQuery } from "../util.js";
 import { linearTicket } from "./linearTicket.js";
 import { LEAN, sideHidden } from "./panels.js";
+import { movePaneAccount } from "./Rail.jsx";
 import { ResizeHandle } from "./ResizeHandle.jsx";
 import { SessionPickers } from "./SessionPickers.jsx";
 import { TranscriptView } from "./Transcript.jsx";
@@ -56,10 +59,12 @@ function tabLabel(path) {
 // corner is where the header's Clawd hangs down (styles.css, `.tama`).
 export function ModeToggle({ mode, onMode }) {
   return (
-    <span class="detail-mode-toggle">
-      <button class={mode === "transcript" ? "is-active" : ""}
+    <span class="detail-mode-toggle" role="group" aria-label="Output view">
+      <button type="button" class={mode === "transcript" ? "is-active" : ""}
+              aria-pressed={mode === "transcript"}
               onClick={() => onMode("transcript")}>Transcript</button>
-      <button class={mode === "terminal" ? "is-active" : ""}
+      <button type="button" class={mode === "terminal" ? "is-active" : ""}
+              aria-pressed={mode === "terminal"}
               onClick={() => onMode("terminal")}>Terminal</button>
     </span>
   );
@@ -103,23 +108,27 @@ export function TabStrip({ pid, paneLabel }) {
       {tabs.map((t) => {
         const key = `file:${t.path}`;
         const isActive = active === key;
+        const label = tabLabel(t.path);
         return (
-          <button
-            type="button"
-            role="tab"
-            key={key}
-            class={`detail-tab${isActive ? " is-active" : ""}`}
-            aria-selected={isActive}
-            onClick={() => setActiveTab(pid, key)}
-            title={t.path}
-          >
-            <span class="detail-tab-label">{tabLabel(t.path)}</span>
-            <span
+          <span class={`detail-tab-wrap${isActive ? " is-active" : ""}`} key={key}>
+            <button
+              type="button"
+              role="tab"
+              class={`detail-tab${isActive ? " is-active" : ""}`}
+              aria-selected={isActive}
+              onClick={() => setActiveTab(pid, key)}
+              title={t.path}
+            >
+              <span class="detail-tab-label">{label}</span>
+            </button>
+            <button
+              type="button"
               class="detail-tab-close"
-              title="Close tab"
-              onClick={(e) => { e.stopPropagation(); closeFileTab(pid, t.path); }}
-            >×</span>
-          </button>
+              aria-label={`Close ${label}`}
+              title={`Close ${label}`}
+              onClick={() => closeFileTab(pid, t.path)}
+            >×</button>
+          </span>
         );
       })}
     </div>
@@ -427,9 +436,90 @@ function PaneDetail({ w }) {
   // and a strip of AI-minted titles reads as noise next to the file tabs.
   const label = w.track_name || paneLabel(w);
 
+// Contextual recovery banner when a Claude pane hits an API error or high
+// memory/context pressure, replacing passive badges with direct one-click
+// recovery actions.
+function PaneRecoveryBar({ w }) {
+  const [busy, setBusy] = useState(false);
+  const mh = w.agent === "claude" && memHint(w.mem);
+  const highCtx = w.agent === "claude" && w.state === "idle" && ((w.context_pct ?? 0) >= 85 || mh?.cls === "mem-bad");
+  if (!w.api_error && !highCtx) return null;
+
+  const altIds = multiAccount() && w.agent === "claude" ? (moveTargets.value[w.pid] || []) : [];
+  const altAccounts = altIds.map((id) => ({ id, label: accounts.value.find((a) => a.id === id)?.label || accountLabel(id) }));
+
+  async function sendCommand(text) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const ok = await apiCall("send", `/api/send?${targetQuery(w.target)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paste: text }),
+      });
+      if (ok) {
+        await new Promise((r) => setTimeout(r, 200));
+        await apiCall("send", `/api/send?${targetQuery(w.target)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keys: ["Enter"] }),
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moveTo(id) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await movePaneAccount(w, id);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (w.api_error) {
+    return (
+      <div class="detail-recovery-bar is-error" role="alert">
+        <span class="detail-recovery-msg">
+          <strong>API error</strong> — Claude stopped after an upstream API error.
+        </span>
+        <span class="detail-recovery-actions">
+          {altAccounts.map((a) => (
+            <button key={a.id} type="button" class="detail-recovery-btn is-primary" disabled={busy} onClick={() => moveTo(a.id)}>
+              Move to account {a.label}
+            </button>
+          ))}
+          <button type="button" class="detail-recovery-btn" disabled={busy} onClick={() => sendCommand("continue")}>
+            Send “continue”
+          </button>
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div class="detail-recovery-bar is-warn" role="status">
+      <span class="detail-recovery-msg">
+        {mh?.cls === "mem-bad"
+          ? <><strong>High memory ({mh.label})</strong> — compacting or cycling frees RSS.</>
+          : <><strong>Context at {w.context_pct}%</strong> — compacting keeps turns fast and cheap.</>}
+      </span>
+      <span class="detail-recovery-actions">
+        <button type="button" class="detail-recovery-btn" disabled={busy} onClick={() => sendCommand("/compact")}>
+          Run /compact
+        </button>
+      </span>
+    </div>
+  );
+}
+
   return (
     <div id="detail-pane" class="detail-pane">
       <PaneHeader w={w} />
+      <PaneRecoveryBar w={w} />
       <div id="detail-tab-bar" class="detail-tab-bar">
         <TabStrip pid={w.pid} paneLabel={label} />
         {w.agent === "claude" && (
@@ -486,7 +576,9 @@ function PaneDetail({ w }) {
       </div>
       {paneTabActive && mode === "terminal" && !atBottom && (
         <button
+          type="button"
           class="term-scroll-bottom"
+          aria-label="Scroll to latest"
           title="Scroll to latest"
           onClick={scrollTerminalToBottom}
         >

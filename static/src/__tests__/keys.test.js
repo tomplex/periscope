@@ -93,6 +93,10 @@ describe("isNextKey", () => {
     expect(isNextKey(j({ ctrlKey: true }))).toBe(false);
   });
 
+  it("accepts Ctrl+Shift+J as a non-Mac fallback", () => {
+    expect(isNextKey(j({ ctrlKey: true, shiftKey: true }))).toBe(true);
+  });
+
   it("opens the next pane that wants you, wherever focus is", () => {
     windows.value = [{ pid: "A", target: "s:0", agent: "claude", state: "idle", api_error: true }];
     const target = new EventTarget();

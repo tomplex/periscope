@@ -147,10 +147,10 @@ export function CleanupModal() {
       class="cleanup-modal-overlay"
       onClick={(e) => { if (e.target.id === "cleanup-modal") close(); }}
     >
-      <div class="cleanup-modal-card">
+      <div class="cleanup-modal-card" role="dialog" aria-modal="true" aria-labelledby="cleanup-modal-title">
         <header class="cleanup-modal-head">
-          <h2>🧹 cleanup</h2>
-          <button id="cleanup-modal-close" title="close" onClick={close}>×</button>
+          <h2 id="cleanup-modal-title">🧹 cleanup</h2>
+          <button type="button" id="cleanup-modal-close" aria-label="Close cleanup" title="close" onClick={close}>×</button>
         </header>
         <p class="cleanup-modal-sub">
           Worktrees with merged/closed PRs, deleted remote branches, or idle activity. Dirty worktrees are NOT auto-selected.

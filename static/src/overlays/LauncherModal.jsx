@@ -27,7 +27,7 @@
 // .launcher-branches / .launcher-branch / -new / -input / .launcher-section;
 // the launch targets and their options panel, .launcher-run / -target(s) / -options.
 import { computed, signal } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { multiAccount } from "../accounts.js";
 import { BrandMark } from "../chrome/BrandMark.jsx";
 import { BRAND_MARKS } from "../chrome/brandMarks.js";
@@ -385,8 +385,8 @@ export function TargetOptions({ t, cliModels: models }) {
           value={profile.value}
           onPick={(id) => { profile.value = id; prefs.setLaunchProfile(id); }}
           titleFor={(id) => (id === "full"
-            ? "the pipeline: superpowers, tom-workflow, codebase-health-check, plus the pipeline direction prompt"
-            : "tom-core alone, on the plugin set settings.json enables")}
+            ? "full profile — enables the extended workflow plugin set and system prompt"
+            : "default profile — standard settings.json plugin configuration")}
         />
         <ChipRow
           label="Model"
@@ -450,9 +450,15 @@ export function TargetOptions({ t, cliModels: models }) {
 export function LauncherModal() {
   useEscape(close, target.value != null);
   const launchRef = useRef(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   // Focus Launch on open, so Enter starts the preselected target at once.
   useEffect(() => {
-    if (target.value != null) launchRef.current?.focus();
+    if (target.value != null) {
+      setSubmitting(false);
+      setCustomizeOpen(false);
+      launchRef.current?.focus();
+    }
   }, [target.value]);
 
   // Register the window bridge so a rail track header's + can open it.
@@ -484,6 +490,8 @@ export function LauncherModal() {
   const showBranchPicker = bs.length > 0 || newBranchName.value != null || !!trackRepo;
 
   async function run(t) {
+    if (submitting) return;
+    setSubmitting(true);
     const qs = launchQuery(t, {
       session: trackId,
       account: account.value,
@@ -504,8 +512,12 @@ export function LauncherModal() {
       if (hit?.cwd) qs.set("cwd", hit.cwd);
       else if (hit) qs.set("branch", hit.branch);
     }
-    await apiCall("new window", `/api/window/new?${qs.toString()}`, { method: "POST" });
-    close();
+    try {
+      await apiCall("new window", `/api/window/new?${qs.toString()}`, { method: "POST" });
+      close();
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   const query = branchQuery.value.trim();
@@ -525,10 +537,10 @@ export function LauncherModal() {
       class="launcher-modal-overlay"
       onClick={(e) => { if (e.target.id === "launcher-modal") close(); }}
     >
-      <div class="launcher-modal-card">
+      <div class="launcher-modal-card" role="dialog" aria-modal="true" aria-labelledby="launcher-modal-title">
         <header class="launcher-modal-head">
-          <h2>+ New tab</h2>
-          <button id="launcher-close" title="close" onClick={close}>×</button>
+          <h2 id="launcher-modal-title">+ New tab</h2>
+          <button type="button" id="launcher-close" aria-label="Close launcher" title="close" onClick={close}>×</button>
         </header>
         <p class="launcher-modal-sub" id="launcher-session-name">Add to track: {trackLabel(trackId, windows.value, tracks.value)}</p>
         {showBranchPicker && (
@@ -622,11 +634,50 @@ export function LauncherModal() {
                   <TargetMark t={current} />
                   <h3>{current.label}</h3>
                 </div>
-                <TargetOptions t={current} cliModels={cliAgents[current.agent]?.models.value} />
+                {sendsProfile(current) && !customizeOpen ? (
+                  <div class="launcher-defaults-bar">
+                    <span class="launcher-defaults-summary">
+                      Defaults:{" "}
+                      <strong>
+                        {[
+                          multiAccount() && sendsAccount(current) && `Account ${accounts.value.find((a) => a.id === account.value)?.label || account.value}`,
+                          profile.value,
+                          model.value,
+                          effort.value,
+                        ].filter(Boolean).join(" · ")}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      class="launcher-customize-btn"
+                      aria-expanded="false"
+                      onClick={() => setCustomizeOpen(true)}
+                    >
+                      Customize ▾
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {sendsProfile(current) && (
+                      <div class="launcher-defaults-bar is-open">
+                        <span class="launcher-defaults-summary">Custom launch options</span>
+                        <button
+                          type="button"
+                          class="launcher-customize-btn"
+                          aria-expanded="true"
+                          onClick={() => setCustomizeOpen(false)}
+                        >
+                          Hide ▴
+                        </button>
+                      </div>
+                    )}
+                    <TargetOptions t={current} cliModels={cliAgents[current.agent]?.models.value} />
+                  </>
+                )}
                 <div class="launcher-options-foot">
                   <span class="launcher-options-hint">⏎ on a service or Launch starts it · or double-click a service</span>
-                  <button ref={launchRef} class="launcher-launch" onClick={() => run(current)}>
-                    Launch {current.label}
+                  <button type="button" ref={launchRef} class="launcher-launch" disabled={submitting} onClick={() => run(current)}>
+                    {submitting ? "Launching…" : `Launch ${current.label}`}
                   </button>
                 </div>
               </>

@@ -28,19 +28,22 @@
 // param, never a path segment — a repo-default id is a repo PATH (invariant #6).
 import { batch } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Tamagotchi } from "../chrome/Tamagotchi.jsx";
 import { passesFilter } from "../filter.js";
 import { confirmDialog } from "../overlays/Dialog.jsx";
 import { modalRequest } from "../overlays/modalRequest.js";
 import { showToast } from "../overlays/Toast.jsx";
 import * as prefs from "../prefs.js";
-import { currentFilter, dragState, projects, railSelection, reviews, tracks, windows, workspaces } from "../store.js";
+import {
+  alerts, currentFilter, dragState, projects, railSelection, reviews, tracks, windows, workspaces,
+} from "../store.js";
 import { track } from "../track.js";
 import { apiCall, paneLabel, targetQuery } from "../util.js";
 import { ActivitySection, NextQueue, PinnedSection } from "./AttentionSections.jsx";
 import { selectReview, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
 import { freezeLatch, releaseFreeze } from "./layoutFreeze.js";
-import { closeLeanRail } from "./panels.js";
+import { closeLeanRail, LEAN } from "./panels.js";
 import { BranchRow, PaneRow, ReviewRow, TrackRow } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, sonarRows, trackKind, trackLabel } from "./railTree.js";
 import { SectionHeader } from "./SectionHeader.jsx";
@@ -183,7 +186,7 @@ export async function closePane(w) {
 // 60s mtime guard. That 409 becomes a confirm and one forced retry; the
 // `force` parameter bounds the recursion to a single level. Not
 // `danger: true`: the move is additive (the original pane stays open).
-async function movePaneAccount(w, accountId, force = false) {
+export async function movePaneAccount(w, accountId, force = false) {
   const url =
     `/api/pane/move-account?pid=${encodeURIComponent(w.pid)}&account=${encodeURIComponent(accountId)}` +
     (force ? "&force=1" : "");
@@ -483,14 +486,40 @@ export function Rail() {
       ));
   }
 
+  // Keyboard roving navigation (↑/↓/Home/End) across focusable rail rows.
+  function onRailKeyDown(e) {
+    if (e.target.closest("input, textarea, select")) return;
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const rows = [...e.currentTarget.querySelectorAll(".rail-row[tabindex='0']")];
+    if (!rows.length) return;
+    const idx = rows.indexOf(e.target.closest(".rail-row[tabindex='0']"));
+    let next = idx;
+    if (e.key === "ArrowDown") next = idx < 0 ? 0 : Math.min(idx + 1, rows.length - 1);
+    else if (e.key === "ArrowUp") next = idx <= 0 ? 0 : idx - 1;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = rows.length - 1;
+    if (next !== idx && rows[next]) {
+      e.preventDefault();
+      rows[next].focus();
+    }
+  }
+
   // --- Empty state ---------------------------------------------------------
   if (trackOrder.length === 0) {
+    const loading = alerts.value === null && live.length === 0;
     return (
       <aside id="rail" aria-label="tracks rail">
-        <div class="rail-head"><span>Tracks</span></div>
-        <div class="rail-empty">
-          No tmux windows found. Use <code>+ new</code> to start one.
+        <div class="rail-scroll">
+          <div class="rail-head"><span>Tracks</span></div>
+          <div class="rail-empty">
+            {loading ? "Loading sessions…" : <>No tmux windows found. Press <code>⌘K</code> to start one.</>}
+          </div>
         </div>
+        {!LEAN && (
+          <div class="rail-critter-dock">
+            <Tamagotchi />
+          </div>
+        )}
       </aside>
     );
   }
@@ -505,109 +534,116 @@ export function Rail() {
       // from under the cursor mid-click. See layoutFreeze.js.
       {...freezeLatch}
     >
-      <SonarStrip
-        rows={sonar}
-        blipOf={blipOf}
-        selectedKey={selectedKey}
-        scope={trackScope}
-        onScope={setTrackScope}
-        onSelect={selectKey}
-      />
-      <NextQueue blipOf={blipOf} trackOf={trackOf} />
-      <PinnedSection blipOf={blipOf} trackOf={trackOf} />
-      <SectionHeader
-        label="TRACKS"
-        count={null}
-        collapsed={tracksCollapsed}
-        onToggle={() => toggleCollapse("sec:projects")}
-      />
-      {!tracksCollapsed && treeOrder.map((trackId) => {
-        const trackKeyStr = `track:${trackId}`;
-        const trackCollapsed = collapsed[`repo:${trackId}`] === true;
-        const label = trackLabel(trackId, live, allTracks);
+      <div class="rail-scroll" role="tree" aria-label="Tracks and panes" onKeyDown={onRailKeyDown}>
+        <SonarStrip
+          rows={sonar}
+          blipOf={blipOf}
+          selectedKey={selectedKey}
+          scope={trackScope}
+          onScope={setTrackScope}
+          onSelect={selectKey}
+        />
+        <NextQueue blipOf={blipOf} trackOf={trackOf} />
+        <PinnedSection blipOf={blipOf} trackOf={trackOf} />
+        <SectionHeader
+          label="TRACKS"
+          count={null}
+          collapsed={tracksCollapsed}
+          onToggle={() => toggleCollapse("sec:projects")}
+        />
+        {!tracksCollapsed && treeOrder.map((trackId) => {
+          const trackKeyStr = `track:${trackId}`;
+          const trackCollapsed = collapsed[`repo:${trackId}`] === true;
+          const label = trackLabel(trackId, live, allTracks);
 
-        // Filter-dim over ALL the track's tabs.
-        const trackWindows = (tabsByTrack[trackId] || []).map((pid) => windowsByPid[pid]).filter(Boolean);
-        // `dim` means "matches the filter" (RailRows inverts it). An EMPTY
-        // track has no tab to match, and `[].some()` is false — so a freshly
-        // created track rendered at .35 opacity under EVERY filter, including
-        // `all`, and read as disabled. Emptiness is not a filter miss.
-        const trackDim = trackWindows.length === 0
-          || trackWindows.some((w) => passesFilter(w, filter));
-        // A branch's review rows sit just above its first tab (or inside its
-        // cluster), once.
-        const reviewsShown = new Set();
-        const reviewsFor = (branch) => {
-          if (reviewsShown.has(branch)) return null;
-          reviewsShown.add(branch);
-          return (reviewRows[trackId]?.[branch] || []).map((row) => (
-            <ReviewRow key={`review:${row.repo}/${row.slug}`} row={row} selectedKey={selectedKey} onSelect={selectKey} />
-          ));
-        };
+          // Filter-dim over ALL the track's tabs.
+          const trackWindows = (tabsByTrack[trackId] || []).map((pid) => windowsByPid[pid]).filter(Boolean);
+          // `dim` means "matches the filter" (RailRows inverts it). An EMPTY
+          // track has no tab to match, and `[].some()` is false — so a freshly
+          // created track rendered at .35 opacity under EVERY filter, including
+          // `all`, and read as disabled. Emptiness is not a filter miss.
+          const trackDim = trackWindows.length === 0
+            || trackWindows.some((w) => passesFilter(w, filter));
+          // A branch's review rows sit just above its first tab (or inside its
+          // cluster), once.
+          const reviewsShown = new Set();
+          const reviewsFor = (branch) => {
+            if (reviewsShown.has(branch)) return null;
+            reviewsShown.add(branch);
+            return (reviewRows[trackId]?.[branch] || []).map((row) => (
+              <ReviewRow key={`review:${row.repo}/${row.slug}`} row={row} selectedKey={selectedKey} onSelect={selectKey} />
+            ));
+          };
 
-        return (
-          <RailFragment key={trackKeyStr}>
-            <TrackRow
-              kind={trackKind(trackId, live, allTracks)}
-              label={label}
-              collapsed={trackCollapsed}
-              dim={trackDim}
-              onToggle={() => toggleCollapse(`repo:${trackId}`)}
-              onRename={(next) => renameTrack(trackId, next)}
-              onNewTab={() => openLauncher(trackId)}
-              onDissolve={() => dissolveTrack(trackId)}
-              onTeardown={() => teardownTrack(trackId, label)}
-              dragProps={makeDragProps({ kind: "track", key: trackKeyStr })}
-              dropPos={dropPosFor(trackKeyStr)}
-            />
-            {/* ONE card per track (Model B). The track header (TrackRow) is a
-                seclabel sitting ABOVE the card; its tabs, with any shared
-                branch's cluster in place, live inside this bordered container.
-                The launcher's branch picker chooses which branch a new tab
-                lands in, so the header's + covers every branch. */}
-            {!trackCollapsed && (
-              <div
-                class={`rail-group rail-track-card${dropPosFor(`card:${trackId}`) ? " drop-into" : ""}`}
-                {...makeCardDropProps(trackId)}
-              >
-                <div class="rail-group-body">
-                  {(rowsByTrack[trackId] || []).map((item) => {
-                    if (!item.pids) {
-                      return (
-                        <RailFragment key={`pane:${item.pid}`}>
-                          {reviewsFor(item.branch)}
-                          {paneRowsFor([item.pid], trackId, true)}
-                        </RailFragment>
-                      );
-                    }
-                    const branchKey = `${trackId}::${item.branch}`;   // track+branch collapse key
-                    const branchCollapsed = collapsed[`wt:${branchKey}`] === true;
-                    const members = item.pids.map((pid) => windowsByPid[pid]).filter(Boolean);
-                    return (
-                      <div class="rail-subgroup" key={`wt:${branchKey}`}>
-                        <BranchRow
-                          label={item.branch}
-                          collapsed={branchCollapsed}
-                          childCount={item.pids.length}
-                          dim={members.some((w) => passesFilter(w, filter))}
-                          onToggle={() => toggleCollapse(`wt:${branchKey}`)}
-                        />
-                        {!branchCollapsed && (
-                          <div class="rail-group-body">
+          return (
+            <RailFragment key={trackKeyStr}>
+              <TrackRow
+                kind={trackKind(trackId, live, allTracks)}
+                label={label}
+                collapsed={trackCollapsed}
+                dim={trackDim}
+                onToggle={() => toggleCollapse(`repo:${trackId}`)}
+                onRename={(next) => renameTrack(trackId, next)}
+                onNewTab={() => openLauncher(trackId)}
+                onDissolve={() => dissolveTrack(trackId)}
+                onTeardown={() => teardownTrack(trackId, label)}
+                dragProps={makeDragProps({ kind: "track", key: trackKeyStr })}
+                dropPos={dropPosFor(trackKeyStr)}
+              />
+              {/* ONE card per track (Model B). The track header (TrackRow) is a
+                  seclabel sitting ABOVE the card; its tabs, with any shared
+                  branch's cluster in place, live inside this bordered container.
+                  The launcher's branch picker chooses which branch a new tab
+                  lands in, so the header's + covers every branch. */}
+              {!trackCollapsed && (
+                <div
+                  class={`rail-group rail-track-card${dropPosFor(`card:${trackId}`) ? " drop-into" : ""}`}
+                  {...makeCardDropProps(trackId)}
+                >
+                  <div class="rail-group-body">
+                    {(rowsByTrack[trackId] || []).map((item) => {
+                      if (!item.pids) {
+                        return (
+                          <RailFragment key={`pane:${item.pid}`}>
                             {reviewsFor(item.branch)}
-                            {paneRowsFor(item.pids, trackId, false)}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                            {paneRowsFor([item.pid], trackId, true)}
+                          </RailFragment>
+                        );
+                      }
+                      const branchKey = `${trackId}::${item.branch}`;   // track+branch collapse key
+                      const branchCollapsed = collapsed[`wt:${branchKey}`] === true;
+                      const members = item.pids.map((pid) => windowsByPid[pid]).filter(Boolean);
+                      return (
+                        <div class="rail-subgroup" key={`wt:${branchKey}`}>
+                          <BranchRow
+                            label={item.branch}
+                            collapsed={branchCollapsed}
+                            childCount={item.pids.length}
+                            dim={members.some((w) => passesFilter(w, filter))}
+                            onToggle={() => toggleCollapse(`wt:${branchKey}`)}
+                          />
+                          {!branchCollapsed && (
+                            <div class="rail-group-body">
+                              {reviewsFor(item.branch)}
+                              {paneRowsFor(item.pids, trackId, false)}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
-          </RailFragment>
-        );
-      })}
-      <ActivitySection />
+              )}
+            </RailFragment>
+          );
+        })}
+        <ActivitySection />
+      </div>
+      {!LEAN && (
+        <div class="rail-critter-dock">
+          <Tamagotchi />
+        </div>
+      )}
     </aside>
   );
 }

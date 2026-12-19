@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classify, completePath, parsePathRef, parsePrRef } from "../classify.js";
+import { classify, classifyPanes, completePath, parsePathRef, parsePrRef } from "../classify.js";
 
 describe("parsePrRef", () => {
   it("parses a github PR url", () => {
@@ -169,5 +169,31 @@ describe("classify directories", () => {
     const labels = classify("/d/", cat, ["/d/r", "/d/rx"]).map((c) => c.label);
     expect(labels.filter((l) => l === "/d/r")).toEqual([]);
     expect(labels).toContain("/d/rx");
+  });
+});
+
+describe("classifyPanes", () => {
+  const catalog = {
+    repos: [{ repo: "/d/periscope", label: "periscope", default_branch: "main", branches: ["main"] }],
+    worktrees: [{ path: "/d/periscope", repo: "/d/periscope", branch: "main", is_main: true }],
+  };
+  const wins = [
+    { pid: "p1", name: "idle-doc", state: "idle", track_name: "periscope", branch: "main" },
+    { pid: "p2", name: "needs-me", state: "needs-input", track_name: "faraday", branch: "fix/x" },
+    { pid: "p3", name: "working-ci", state: "working", track_name: "periscope", branch: "feat/ci" },
+  ];
+
+  it("populates empty query with priority-sorted open panes, Reviews, and quick-open repos", () => {
+    const cards = classifyPanes("", wins, catalog);
+    const panes = cards.filter((c) => c.kind === "pane");
+    expect(panes.map((c) => c.pid)).toEqual(["p2", "p3", "p1"]);
+    expect(cards.some((c) => c.kind === "reviews")).toBe(true);
+    expect(cards.some((c) => c.kind === "open" && c.descriptor.path === "/d/periscope")).toBe(true);
+  });
+
+  it("fuzzy-filters open panes by name, track, or branch when typing", () => {
+    const cards = classifyPanes("faraday", wins, catalog);
+    expect(cards.map((c) => c.pid)).toEqual(["p2"]);
+    expect(cards[0].group).toBe("Open panes");
   });
 });

@@ -25,12 +25,12 @@
   --line-soft:   color-mix(in oklch, oklch(0.50 0.008 250) 16%, transparent);
   --line-strong: color-mix(in oklch, oklch(0.60 0.008 250) 45%, transparent);
 
-  /* Foreground */
+  /* Foreground — lifted --fg-3 to meet WCAG AA (>=4.6:1 on --bg-1, >=5.3:1 on --bg-0) */
   --fg-0: oklch(0.970 0.004 250);
-  --fg-1: oklch(0.850 0.006 250);
-  --fg-2: oklch(0.660 0.008 250);
-  --fg-3: oklch(0.520 0.008 250);
-  --fg-4: oklch(0.420 0.008 250);
+  --fg-1: oklch(0.860 0.006 250);
+  --fg-2: oklch(0.710 0.008 250);
+  --fg-3: oklch(0.665 0.008 250);
+  --fg-4: oklch(0.580 0.008 250);
 
   /* Status palette */
   --s-needs:    oklch(0.74 0.14 38);   /* orange — needs input */
@@ -98,6 +98,9 @@ html, body {
 /* Form controls default to the UA's system font, not the page's. */
 button, input, textarea, select { font-family: inherit; }
 
+/* App-wide keyboard focus indicator (WCAG 2.4.7). */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 ::selection { background: color-mix(in oklch, var(--accent) 40%, transparent); color: var(--fg-0); }
 
 /* ─── Sticky header (topbar + filters) ─────────────────────────────── */
@@ -121,6 +124,54 @@ button, input, textarea, select { font-family: inherit; }
 }
 .periscope-header > .topbar,
 .periscope-header > .filters { grid-column: 1; }
+
+.periscope-header.is-unified {
+  display: block;
+}
+.unified-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 5px 12px;
+  flex-wrap: wrap;
+}
+.unified-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.unified-right { margin-left: auto; }
+.unified-omni-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 9px;
+}
+.header-critter-fallback .tama {
+  width: 51px; height: 36px; border-width: 2px; border-radius: 7px; margin: 0;
+}
+
+.spawn-defaults-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-family: var(--mono); font-size: 11px;
+}
+.spawn-defaults-pill.is-pinned {
+  color: var(--accent);
+  border-color: color-mix(in oklch, var(--accent) 45%, transparent);
+  background: color-mix(in oklch, var(--accent) 12%, transparent);
+}
+.tb-dd-menu.spawn-defaults-menu {
+  left: auto; right: 0; min-width: 260px; padding: 8px 10px; gap: 6px;
+}
+.spawn-defaults-head {
+  font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--fg-3);
+}
+/* In the popover, rows breathe slightly more than the cramped old topbar. */
+.spawn-defaults-menu .spawn-pins { gap: 6px; }
+.spawn-defaults-menu .spawn-acct-btn { padding: 3px 7px; font-size: 11px; }
 
 .topbar {
   display: flex;
@@ -1465,7 +1516,9 @@ body.modal-open { overflow: hidden; }
   .attn-row, .rail-row, .next-card, .pane-menu { animation: none !important; }
   /* The asking pulse: the stripe, its blip in the sonar strip, and the
      transcript's needs-input dot. */
-  .pane-stripe, .blip::after, .transcript-status-dot { animation: none !important; }
+  .pane-stripe, .blip::after, .transcript-status-dot,
+  .open-omnibox-jobdot.is-running, .detail-xterm.bell-pulse,
+  .wt-ev-file.is-flash, .modal-rename-input { animation: none !important; }
   .tama *, .critter-preview * { animation: none !important; }
 }
 
@@ -1502,7 +1555,7 @@ body.modal-open { overflow: hidden; }
   position: fixed;
   inset: 0;
   background: oklch(0 0 0 / 0.55);
-  z-index: 20;
+  z-index: 200;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1619,15 +1672,15 @@ body.modal-open { overflow: hidden; }
   margin: 0 0 1em 0;
 }
 .cleanup-modal-sub code {
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--mono);
   background: color-mix(in oklch, var(--fg-0) 8%, transparent);
   padding: 0.1em 0.3em;
   border-radius: 0.3em;
 }
 .cleanup-modal-error,
 .settings-modal-error {
-  background: color-mix(in oklch, var(--warn, #d97706) 15%, transparent);
-  color: var(--warn, #d97706);
+  background: color-mix(in oklch, var(--s-working) 15%, transparent);
+  color: var(--s-working);
   border-radius: 0.4em;
   padding: 0.5em 0.75em;
   margin-bottom: 0.75em;
@@ -1679,13 +1732,13 @@ body.modal-open { overflow: hidden; }
 }
 .cleanup-row:hover { background: color-mix(in oklch, var(--fg-0) 4%, transparent); }
 .cleanup-row-dirty {
-  background: color-mix(in oklch, var(--warn, #d97706) 8%, transparent);
+  background: color-mix(in oklch, var(--s-working) 8%, transparent);
 }
 .cleanup-row-title { font-weight: 600; }
 .cleanup-row-meta {
   font-size: 0.85em;
   opacity: 0.7;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--mono);
 }
 .cleanup-row-signals { margin-top: 0.25em; }
 .cleanup-badge {
@@ -1698,11 +1751,11 @@ body.modal-open { overflow: hidden; }
 }
 .cleanup-badge-pr_merged,
 .cleanup-badge-pr_closed { color: var(--accent, #4a90e2); }
-.cleanup-badge-remote_gone { color: var(--warn, #d97706); }
+.cleanup-badge-remote_gone { color: var(--s-working); }
 .cleanup-badge-idle { opacity: 0.7; }
 .cleanup-dirty {
   font-size: 0.8em;
-  color: var(--warn, #d97706);
+  color: var(--s-working);
   margin-left: 0.5em;
 }
 #cleanup-submit {
@@ -1796,7 +1849,7 @@ body.modal-open { overflow: hidden; }
   display: flex;
   flex-direction: column-reverse;
   gap: 8px;
-  z-index: 100;
+  z-index: 1200;
   pointer-events: none;
 }
 
@@ -1853,8 +1906,8 @@ body.modal-open { overflow: hidden; }
   background: color-mix(in oklch, var(--fg-0) 8%, transparent);
 }
 .project-menu-item-confirming {
-  background: color-mix(in oklch, var(--warn, #d97706) 18%, transparent);
-  color: var(--warn, #d97706);
+  background: color-mix(in oklch, var(--s-working) 18%, transparent);
+  color: var(--s-working);
 }
 .session-name-input {
   font: inherit;
@@ -1904,6 +1957,18 @@ body.modal-open { overflow: hidden; }
 .settings-version-sep { color: var(--fg-3); }
 .settings-version-flag { color: var(--fg-1); transition: color 0.12s; }
 .settings-version:hover .settings-version-flag { color: var(--fg-0); }
+.settings-modal-head .settings-version-restart {
+  flex: 0 0 auto; margin: 0 6px 0 0; padding: 2px 8px; border-radius: 999px;
+  font: 500 11px/1.3 var(--sans); cursor: pointer;
+  color: var(--accent);
+  background: color-mix(in oklch, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in oklch, var(--accent) 45%, transparent);
+}
+.settings-modal-head .settings-version-restart:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--accent) 26%, transparent);
+}
+.settings-modal-head .settings-version-restart:disabled { opacity: 0.7; cursor: default; }
+.settings-modal-head .settings-version-restart:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .settings-idle-close { margin-bottom: 0.75em; }
 .settings-idle-close-row { display: flex; align-items: baseline; gap: 0.5em; font-size: 0.9em; }
 /* ID-qualified to outrank #settings-form label / input, which are full-width blocks. */
@@ -1956,7 +2021,7 @@ body.modal-open { overflow: hidden; }
   margin-bottom: 0.4em;
 }
 .settings-overrides-repo {
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: 0.85em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2111,9 +2176,43 @@ body.col-resizing iframe { pointer-events: none; }
 
 #rail {
   grid-column: 1;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border-right: 1px solid var(--line);
   background: var(--bg-1);
+}
+.rail-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scroll-padding-top: var(--sonar-h, 0px);
+}
+/* Full 5× (170×120) integer-scaled critter bezel pinned at the bottom of the
+   Classic rail: always visible, crisp pixel edges, zero overhang into the
+   detail pane header. */
+.rail-critter-dock {
+  flex: 0 0 auto;
+  padding: 10px 8px;
+  border-top: 1px solid var(--line-soft);
+  background: color-mix(in oklch, var(--bg-0) 65%, var(--bg-1));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rail-critter-dock .tama {
+  width: 170px;
+  height: 120px;
+  margin: 0;
+  border-radius: 16px;
+  grid-column: auto;
+  grid-row: auto;
+  flex: 0 0 auto;
+}
+/* Keep the docked critter visible even at narrower widths (only the old
+   header corner hid at ≤1100px). */
+@media (max-width: 1100px) {
+  .rail-critter-dock .tama { display: block; width: 136px; height: 96px; }
 }
 
 /* Panel toggles (split/panels.js). Explicit columns so a hidden #rail can be
@@ -2382,9 +2481,6 @@ body.col-resizing iframe { pointer-events: none; }
    pane's header before it moved to the tab bar, kept so the move shifted
    nothing below the header. */
 .detail-pane-header[data-agent="claude"] { min-height: 32.6px; }
-/* The 6x tamagotchi hangs over this header's right end (.tama): wrap before
-   it — its 210px box, plus --tama-gap (18px) on each side. */
-body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-right: calc(210px + 2 * 18px); }
 .detail-pane-header .hsep { opacity: .5; }
 /* The folder and the lineage are buttons for the keyboard but read as text.
    :where() keeps this under their own font and colour rules. */
@@ -2480,7 +2576,7 @@ body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-rig
 .launcher-section:last-child { margin-bottom: 0; }
 .launcher-section-label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; opacity: .5; margin-bottom: 6px; }
 .launcher-branches { display: flex; flex-wrap: wrap; gap: 6px; }
-.launcher-branch { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border, rgba(255,255,255,.15)); background: transparent; color: inherit; cursor: pointer; font-size: 12px; }
+.launcher-branch { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: inherit; cursor: pointer; font-size: 12px; }
 .launcher-branch:hover { background: rgba(255,255,255,.05); }
 /* --bg-0 on the accent is 7.4:1, as on .launcher-launch; white was 2.25:1. */
 .launcher-branch.is-active { background: var(--accent, #6c8cff); border-color: var(--accent, #6c8cff); color: var(--bg-0); }
@@ -2516,7 +2612,7 @@ body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-rig
   flex: 1 1 auto; min-width: 0;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid var(--border, rgba(255,255,255,.15));
+  border: 1px solid var(--line-strong);
   background: rgba(255,255,255,.04);
   color: inherit;
   font-size: 12px;
@@ -3729,14 +3825,128 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.detail-tab-wrap {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+}
+.detail-tab-wrap.is-active {
+  background: var(--bg-0);
+  border-color: var(--line-soft);
+}
+.detail-tab-wrap .detail-tab { border: 0; border-radius: 6px 0 0 0; padding-right: 4px; background: transparent; }
 .detail-tab-close {
+  border: 0;
+  background: transparent;
   color: var(--fg-3);
   font-size: 14px;
   line-height: 1;
-  padding: 0 2px;
+  padding: 2px 5px;
+  margin-right: 3px;
   border-radius: 3px;
+  cursor: pointer;
 }
 .detail-tab-close:hover { background: rgba(255,255,255,0.08); color: var(--fg-0); }
+
+/* Contextual recovery bar below #detail-pane-header (Detail.jsx). */
+.detail-recovery-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 14px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.detail-recovery-bar.is-error {
+  background: color-mix(in oklch, var(--s-danger) 14%, var(--bg-0));
+  border-bottom-color: color-mix(in oklch, var(--s-danger) 40%, transparent);
+}
+.detail-recovery-bar.is-warn {
+  background: color-mix(in oklch, var(--s-working) 12%, var(--bg-0));
+  border-bottom-color: color-mix(in oklch, var(--s-working) 38%, transparent);
+}
+.detail-recovery-msg { color: var(--fg-1); }
+.detail-recovery-msg strong { color: var(--fg-0); font-weight: 600; }
+.detail-recovery-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.detail-recovery-btn {
+  padding: 3px 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-1);
+  color: var(--fg-0);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.detail-recovery-btn:hover:not(:disabled) { background: var(--bg-2); }
+.detail-recovery-btn:disabled { opacity: 0.6; cursor: default; }
+.detail-recovery-btn.is-primary {
+  background: var(--accent);
+  color: var(--bg-0);
+  border-color: transparent;
+  font-weight: 600;
+}
+.detail-recovery-btn.is-primary:hover:not(:disabled) { opacity: 0.9; }
+
+/* Progressive disclosure defaults bar inside LauncherModal.jsx */
+.launcher-defaults-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--fg-2);
+}
+.launcher-defaults-bar.is-open { margin-bottom: 8px; }
+.launcher-defaults-summary strong { color: var(--fg-0); font-weight: 500; }
+.launcher-customize-btn {
+  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-1);
+  color: var(--fg-1);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.launcher-customize-btn:hover { background: var(--bg-1-hi); color: var(--fg-0); }
+
+/* Tabbed navigation inside SettingsModal.jsx */
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--fg-2);
+  padding: 6px 10px 7px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.settings-tab:hover { color: var(--fg-0); }
+.settings-tab.is-active {
+  color: var(--fg-0);
+  border-bottom-color: var(--accent);
+}
+.settings-autosave-note {
+  margin-right: auto;
+  font-size: 11.5px;
+  color: var(--fg-2);
+}
 .preview-header {
   display: flex;
   align-items: center;
@@ -4363,7 +4573,55 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 /* --room: the width right of the column; the topbar's menus inside take it too. */
 .blip-col-pop { --room: calc(100vw - var(--blip-col-w) - 12px); bottom: 8px; width: max-content; max-width: min(620px, var(--room)); padding: 8px 10px; }
 .blip-col-pop[hidden] { display: none; }
-.blip-col-pop .topbar { background: none; padding: 0 0 8px; gap: 8px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); }
+.blip-col-pop .periscope-header.is-unified {
+  display: block;
+}
+.unified-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 5px 12px;
+  flex-wrap: wrap;
+}
+.unified-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.unified-right { margin-left: auto; }
+.unified-omni-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 9px;
+}
+.header-critter-fallback .tama {
+  width: 51px; height: 36px; border-width: 2px; border-radius: 7px; margin: 0;
+}
+
+.spawn-defaults-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-family: var(--mono); font-size: 11px;
+}
+.spawn-defaults-pill.is-pinned {
+  color: var(--accent);
+  border-color: color-mix(in oklch, var(--accent) 45%, transparent);
+  background: color-mix(in oklch, var(--accent) 12%, transparent);
+}
+.tb-dd-menu.spawn-defaults-menu {
+  left: auto; right: 0; min-width: 260px; padding: 8px 10px; gap: 6px;
+}
+.spawn-defaults-head {
+  font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--fg-3);
+}
+/* In the popover, rows breathe slightly more than the cramped old topbar. */
+.spawn-defaults-menu .spawn-pins { gap: 6px; }
+.spawn-defaults-menu .spawn-acct-btn { padding: 3px 7px; font-size: 11px; }
+
+.topbar { background: none; padding: 0 0 8px; gap: 8px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); }
 /* The header's .usage takes the bar's slack; a popover sized to its content has none. */
 .blip-col-pop .usage { flex: none; }
 /* The popover sits at the window's foot, so the topbar's menus open upward,

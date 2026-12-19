@@ -248,9 +248,20 @@ export function PaneRow({
   return (
     <div
       class={`rail-row child-row pane-row pane-blip-${blip}${expanded ? " pane-expanded" : ""}${sel ? " selected" : ""}${tabColourClass(colour)}${menuOpen ? " is-menu-open" : ""}${dimCls}${drop}`}
+      role="treeitem"
+      aria-selected={sel}
+      tabIndex={0}
+      aria-current={sel ? "true" : undefined}
       data-drop-pos={dropPos || undefined}
       draggable
       onClick={(e) => paneRowClick(e, () => onSelect(k), nameWait)}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(k);
+        }
+      }}
       onDblClickCapture={nameWait.cancel}
       onContextMenu={(e) => {
         // A link and a text field keep the browser's own menu: Copy Link, Paste.
@@ -284,11 +295,16 @@ export function PaneRow({
           <div class="pane-actions">
             <button
               class={`rail-pin${pinned ? " pinned" : ""}`}
+              type="button"
+              aria-label={pinned ? `Unpin ${label}` : `Pin ${label}`}
+              aria-pressed={pinned}
               title={pinned ? "unpin" : "pin"}
               onClick={(e) => { e.stopPropagation(); onTogglePin?.(); }}
             >{pinned ? "★" : "☆"}</button>
             <button
               class="rail-more"
+              type="button"
+              aria-label={`More actions for ${label}`}
               title="more: color, move account, freeze name, editor"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
@@ -296,6 +312,8 @@ export function PaneRow({
             >⋯</button>
             <button
               class="rail-close"
+              type="button"
+              aria-label={`Close ${label}`}
               title="kill this tab"
               onClick={(e) => { e.stopPropagation(); onClose(); }}
             >×</button>
@@ -353,7 +371,19 @@ export function BranchRow({ label, collapsed, childCount, dim, onToggle }) {
   const chev = collapsed ? "▸" : "▾";
   const dimCls = dim ? "" : " rail-dim";
   return (
-    <div class={`rail-row wt-row${dimCls}`} onClick={onToggle}>
+    <div
+      class={`rail-row wt-row${dimCls}`}
+      role="treeitem"
+      tabIndex={0}
+      aria-expanded={!collapsed}
+      onClick={onToggle}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onToggle();
+        }
+      }}
+    >
       <span class="rail-chev">{chev}</span>
       <span class="rail-icon icon-worktree">⎇</span>
       <span class="rail-label">{label}</span>
@@ -367,7 +397,20 @@ export function ReviewRow({ row, selectedKey, onSelect }) {
   const sel = k === selectedKey ? " selected" : "";
   const stale = row.walkthrough?.stale_by > 0;
   return (
-    <div class={`rail-row child-row rail-review${sel}`} onClick={() => onSelect(k)}>
+    <div
+      class={`rail-row child-row rail-review${sel}`}
+      role="treeitem"
+      aria-selected={Boolean(sel)}
+      tabIndex={0}
+      aria-current={sel ? "true" : undefined}
+      onClick={() => onSelect(k)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(k);
+        }
+      }}
+    >
       <span class="rail-icon icon-review">◉</span>
       <span class="rail-label">review · {row.walkthrough.stops} stop{row.walkthrough.stops === 1 ? "" : "s"}{stale ? " · stale" : ""}</span>
       {row.unresolved ? <span class="rail-review-badge">{row.unresolved}</span> : null}
@@ -412,9 +455,19 @@ export function TrackRow({
   return (
     <div
       class={`rail-row repo-row${dimCls}${drop}`}
+      role="treeitem"
+      tabIndex={0}
+      aria-expanded={!collapsed}
       data-drop-pos={dropPos || undefined}
       draggable
       onClick={(e) => { if (e.target.closest("button") || e.target.closest("input")) return; onToggle(); }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onToggle();
+        }
+      }}
       {...dragProps}
     >
       <span class="rail-chev">{chev}</span>
@@ -422,6 +475,7 @@ export function TrackRow({
       <RailLabel label={label} kind="track" renameable={kind !== "loose"} onCommit={onRename} />
       <span class="repo-rule" aria-hidden="true"></span>
       <button
+        type="button"
         class="rail-track-add"
         title={`new tab in ${label}`}
         aria-label={`new tab in ${label}`}
@@ -430,7 +484,11 @@ export function TrackRow({
       {!isCatchall && (
         <span class="track-menu">
           <button
+            type="button"
             class="rail-track-menu-btn"
+            aria-label={`Actions for track ${label}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
             title="track actions"
             onClick={(e) => { e.stopPropagation(); setMenuOpen((o) => !o); }}
           >⋯</button>

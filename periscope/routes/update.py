@@ -27,3 +27,12 @@ def start_update():
         # for something this instance must not do, not a server fault.
         raise HTTPException(409, str(e)) from e
     return {"ok": True}
+
+
+@router.post("/api/update/restart")
+def restart_server():
+    try:
+        updater.restart()
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from e
+    return {"ok": True}

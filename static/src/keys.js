@@ -38,12 +38,15 @@ export function panelToggleFor(e) {
   return e.altKey ? "side" : "rail";
 }
 
-// ⌘J → open the next pane that wants you, in the rail's Next order. e.code, as
-// for ⌘B; a held chord would race through the whole queue, so repeats don't
-// count. ⌘ only: xterm sends Ctrl+J to the pane as a line feed before this
-// listener sees it, which would submit whatever the composer holds.
+// ⌘J (or Ctrl+Shift+J on non-Mac keyboards) → open the next pane that wants
+// you, in the rail's Next order. e.code, as for ⌘B; a held chord would race
+// through the whole queue, so repeats don't count. Bare Ctrl+J stays ignored:
+// xterm sends Ctrl+J to the pane as a line feed before this listener sees it.
 export function isNextKey(e) {
-  return !e.repeat && e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.code === "KeyJ";
+  if (e.repeat || e.code !== "KeyJ" || e.altKey) return false;
+  if (e.metaKey && !e.ctrlKey && !e.shiftKey) return true;
+  if (e.ctrlKey && e.shiftKey && !e.metaKey) return true;
+  return false;
 }
 
 export function installKeys(target = window) {

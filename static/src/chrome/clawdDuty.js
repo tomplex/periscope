@@ -135,6 +135,14 @@ export function dutyItems({
       phrase: `periscope ${update.target} is out`,
       target: { action: "update", says: "see the update" },
     });
+  } else if (update?.restart_pending && !update.running) {
+    const rp = update.restart_pending;
+    const ver = rp.release ? (rp.ahead ? `${rp.release} + ${plural(rp.ahead, "commit")}` : rp.release) : rp.sha;
+    items.push({
+      kind: "update", count: 1, label: "new",
+      phrase: `periscope ${ver} is ready — restart to load it`,
+      target: { action: "update", says: "restart periscope" },
+    });
   }
 
   return items.sort((a, b) => DUTY_ORDER.indexOf(a.kind) - DUTY_ORDER.indexOf(b.kind));

@@ -44,6 +44,7 @@ _behind = 0
 _ahead = 0
 _target = ""
 _releases: list[dict] = []
+_checkout: dict | None = None
 _proc: subprocess.Popen | None = None
 _started_at = 0.0
 
@@ -89,11 +90,48 @@ def head_version() -> dict:
 RUNNING = head_version()
 
 
+def _checkout_if_moved() -> dict | None:
+    """HEAD's version when it differs from what this process booted on, else
+    None. Unknown SHAs on either side stay None — a failed git probe must not
+    claim a restart is waiting."""
+    checkout = head_version()
+    if checkout["sha"] and RUNNING["sha"] and checkout["sha"] != RUNNING["sha"]:
+        return checkout
+    return None
+
+
+def refresh_checkout() -> dict | None:
+    """Re-read HEAD and cache whether a restart is pending, so /api/state's
+    summary() stays allocation-cheap without forking git. Call from the prod
+    worker tick."""
+    global _checkout
+    pending = _checkout_if_moved()
+    with _LOCK:
+        _checkout = pending
+    return pending
+
+
 def version() -> dict:
     """The running version, and the checkout's when HEAD has moved since boot:
     the code on disk then waits for a restart."""
-    checkout = head_version()
-    return {"running": RUNNING, "checkout": checkout if checkout["sha"] != RUNNING["sha"] else None}
+    global _checkout
+    pending = _checkout_if_moved()
+    if config.is_prod():
+        with _LOCK:
+            _checkout = pending
+    return {"running": RUNNING, "checkout": pending}
+
+
+def _checkout_notes(checkout: dict) -> list[dict]:
+    """CHANGELOG.md sections on disk newer than the running server's release,
+    so the restart popover can still show what's waiting to load."""
+    if not checkout.get("release") and not RUNNING["release"]:
+        return []
+    try:
+        changelog = (config.REPO_ROOT / "CHANGELOG.md").read_text(errors="replace")
+    except OSError:
+        return []
+    return release_notes(changelog, RUNNING["release"])
 
 
 def release_notes(changelog: str, current: str | None) -> list[dict]:
@@ -189,6 +227,7 @@ def summary() -> dict:
             "target": _target,
             "checked_at": _checked_at,
             "running": _running_locked(),
+            "restart_pending": _checkout,
         }
 
 
@@ -199,15 +238,25 @@ def status() -> dict:
     either."""
     log_tail = tail()  # disk read stays outside the lock
     with _LOCK:
-        return {
-            "behind": _behind,
-            "ahead": _ahead,
-            "target": _target,
-            "checked_at": _checked_at,
-            "running": _running_locked(),
-            "releases": list(_releases),
-            "log": log_tail,
-        }
+        behind = _behind
+        ahead = _ahead
+        target = _target
+        checked_at = _checked_at
+        is_running = _running_locked()
+        releases = list(_releases)
+        checkout = _checkout
+    if not behind and checkout:
+        releases = _checkout_notes(checkout)
+    return {
+        "behind": behind,
+        "ahead": ahead,
+        "target": target,
+        "checked_at": checked_at,
+        "running": is_running,
+        "restart_pending": checkout,
+        "releases": releases,
+        "log": log_tail,
+    }
 
 
 def tail(limit: int = 40) -> list[str]:
@@ -218,17 +267,17 @@ def tail(limit: int = 40) -> list[str]:
     return lines[-limit:]
 
 
-def start() -> None:
-    """Spawn the detached updater. Raises RuntimeError if this instance must
-    not self-update or one is already in flight."""
+def _spawn(verb: str, label: str) -> None:
+    """Spawn `bin/periscope <verb>` detached, serialized with _LOCK. Prod-only."""
     global _proc, _started_at
     # Prod-only. A dev instance runs from a worktree on a feature branch, where
     # a fast-forward would either fail or pull the WRONG branch over the
-    # work in progress. (`bin/periscope update` refuses from a worktree too —
+    # work in progress, and a restart would kick prod's launchd job instead of
+    # the dev process. (`bin/periscope update` refuses from a worktree too —
     # this gate and that one are independent, since the script is also a
     # user-facing verb.)
     if not config.is_prod():
-        raise RuntimeError("self-update is prod-only (this is a dev instance)")
+        raise RuntimeError(f"{label} is prod-only (this is a dev instance)")
     with _LOCK:
         if _running_locked():
             raise RuntimeError("an update is already running")
@@ -245,14 +294,26 @@ def start() -> None:
         handle = log_path().open("w")
         try:
             _proc = subprocess.Popen(
-                [str(script), "update"],
+                [str(script), verb],
                 cwd=str(config.REPO_ROOT),
                 stdout=handle,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,
-                start_new_session=True,  # survive the bootout it will trigger
+                start_new_session=True,  # survive the teardown it will trigger
             )
         finally:
             handle.close()  # the child holds its own dup
         _started_at = time.time()
-        log.info("self-update started (pid %d)", _proc.pid)
+        log.info("%s started (pid %d)", label, _proc.pid)
+
+
+def start() -> None:
+    """Spawn the detached updater. Raises RuntimeError if this instance must
+    not self-update or one is already in flight."""
+    _spawn("update", "self-update")
+
+
+def restart() -> None:
+    """Spawn a detached `bin/periscope restart` to load what is already on disk.
+    Prod-only, serialized with start()."""
+    _spawn("restart", "restart")
