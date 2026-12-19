@@ -675,3 +675,37 @@ def test_tmux_pane_pids_use_the_configured_socket(monkeypatch, mocker):
     run = mocker.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""))
     ss._tmux_pane_pids()
     assert run.call_args.args[0][:3] == ["tmux", "-L", "periscope-x"]
+
+
+def _program(directory, name):
+    directory.mkdir(exist_ok=True)
+    path = directory / name
+    path.write_text("#!/bin/sh\n")
+    path.chmod(0o755)
+    return str(path)
+
+
+def test_pane_which_searches_each_live_claudes_path_then_tmuxs(mocker, monkeypatch, tmp_path):
+    # launchd gives the server a short PATH; a pane's shell adds the dir `npm i -g` uses.
+    npm, tmux_dir = tmp_path / "npm-packages", tmp_path / "tmux-global"
+    codex, agy = _program(npm, "codex"), _program(tmux_dir, "agy")
+    monkeypatch.setattr(ss, "_panes_path_cache", None)
+    monkeypatch.setenv("PATH", str(tmp_path / "launchd"))
+    mocker.patch.object(ss, "_pane_claude_envs", return_value={"%1": f" MANPATH=/nope PATH={npm} TERM=xterm"})
+    mocker.patch.object(tmux_mod, "tmux", return_value=f"PATH={tmux_dir}\n")
+
+    assert ss.pane_which("codex") == codex
+    assert ss.pane_which("agy") == agy
+    assert ss.pane_which("claude") is None
+
+
+def test_pane_which_asks_tmux_once_a_minute(mocker, monkeypatch):
+    monkeypatch.setattr(ss, "_panes_path_cache", None)
+    mocker.patch.object(ss, "_pane_claude_envs", return_value={})
+    # "-PATH": the variable is unset in tmux's global environment.
+    show = mocker.patch.object(tmux_mod, "tmux", return_value="-PATH\n")
+
+    for _ in range(3):
+        ss.pane_which("claude")
+
+    assert show.call_count == 1

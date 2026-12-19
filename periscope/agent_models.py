@@ -7,10 +7,9 @@ So the lines are grouped into one entry per model, carrying its levels.
 
 import json
 import re
-import shutil
 import subprocess
 
-from periscope import config, usage
+from periscope import config, session_status, usage
 
 _LEVEL_SUFFIX = re.compile(rf"^(?P<model>.+)-(?P<level>{'|'.join(config.AGY_EFFORT_LEVELS)})$")
 
@@ -64,7 +63,7 @@ _CODEX_ARGV0 = "periscope-codex"
 def codex_models() -> list[dict]:
     """The models of `codex debug models`; [] when Codex is not installed.
     Raises OSError / SubprocessError when the call fails."""
-    codex = shutil.which(config.codex_exec())
+    codex = session_status.pane_which(config.codex_exec())
     if not codex:
         return []
     proc = subprocess.run(

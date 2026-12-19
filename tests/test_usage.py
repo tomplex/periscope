@@ -1046,7 +1046,7 @@ def test_fetch_antigravity_usage_leaves_no_log_file_and_no_agent_process(monkeyp
         calls.append((argv, kw))
         return usage.subprocess.CompletedProcess(argv, 0, stdout=_json.dumps(_AGY_USAGE), stderr="")
 
-    monkeypatch.setattr(usage.shutil, "which", lambda name: "/opt/bin/agy")
+    monkeypatch.setattr(usage.session_status, "pane_which", lambda name: "/opt/bin/agy")
     monkeypatch.setattr(usage.subprocess, "run", run)
     assert usage.fetch_antigravity_usage()["meters"]["gemini-5h"]["percent"] == 9
     ((argv, kw),) = calls
@@ -1059,7 +1059,7 @@ def test_fetch_antigravity_usage_leaves_no_log_file_and_no_agent_process(monkeyp
 
 def test_fetch_antigravity_usage_without_agy_has_nothing_to_show_and_says_nothing(monkeypatch, caplog):
     usage = _fresh_antigravity(monkeypatch)
-    monkeypatch.setattr(usage.shutil, "which", lambda name: None)
+    monkeypatch.setattr(usage.session_status, "pane_which", lambda name: None)
     monkeypatch.setattr(usage.subprocess, "run", lambda *a, **kw: pytest.fail("no agy to run"))
     assert usage.fetch_antigravity_usage() == {"available": False}
     assert caplog.records == []
@@ -1083,7 +1083,7 @@ def test_fetch_antigravity_usage_warns_once_per_kind_of_failure_until_it_works_a
         code, out, err = next(results)
         return usage.subprocess.CompletedProcess(argv, code, stdout=out, stderr=err)
 
-    monkeypatch.setattr(usage.shutil, "which", lambda name: "/opt/bin/agy")
+    monkeypatch.setattr(usage.session_status, "pane_which", lambda name: "/opt/bin/agy")
     monkeypatch.setattr(usage.subprocess, "run", run)
     assert usage.fetch_antigravity_usage() is None
     assert usage.fetch_antigravity_usage() is None
@@ -1124,7 +1124,7 @@ def test_refresh_antigravity_usage_drops_the_numbers_once_agy_is_gone(monkeypatc
     # Uninstalled is not a failed fetch: nothing will refresh the row, so it goes.
     data = {"available": True, "meters": {}, "fetched_at": 1}
     usage = _fresh_antigravity(monkeypatch, data=data, in_flight=True)
-    monkeypatch.setattr(usage.shutil, "which", lambda name: None)
+    monkeypatch.setattr(usage.session_status, "pane_which", lambda name: None)
     usage._refresh_antigravity_usage_into_cache()
     assert usage._antigravity["data"] == {"available": False}
     assert usage._antigravity["next_at"] > time.time() + usage.PLAN_USAGE_RETRY_S

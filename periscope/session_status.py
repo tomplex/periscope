@@ -29,7 +29,9 @@ can depend on it freely."""
 
 import contextlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -68,6 +70,11 @@ _CONFIG_DIRS_TTL_S = 15.0
 # binding periscope reads — account, wrapper profile — comes out of ONE
 # `ps eww` fork instead of one fork per variable.
 _config_dirs_cache: tuple[float, dict[str, str]] | None = None
+# `PATH=` itself, not MANPATH= or INFOPATH=: the tail is " VAR=value VAR=value…".
+_PATH_RE = re.compile(r"(?:^|\s)PATH=(\S+)")
+_PANES_PATH_TTL_S = 60.0
+# (built_at, the PATH pane_which searches).
+_panes_path_cache: tuple[float, str] | None = None
 
 
 def _session_dirs() -> list[Path]:
@@ -311,6 +318,27 @@ def pane_config_dirs() -> dict[str, str]:
         if m:
             out[pane_id] = m.group(1)
     return out
+
+
+def pane_which(name: str) -> str | None:
+    """Where a pane's shell finds the program `name`, or None when no pane can run it.
+
+    launchd gives the server a short PATH, and a pane's shell adds its rc files'
+    dirs (`npm i -g` lands in one), so this searches each live Claude's PATH,
+    tmux's global one, then the server's.
+    shortcut: an rc-only dir is missed while no Claude runs and tmux started
+    without it (periscope starts it at boot); put the installing shell's PATH
+    in the launchd plist if that bites."""
+    global _panes_path_cache
+    now = time.time()
+    if not _panes_path_cache or now - _panes_path_cache[0] >= _PANES_PATH_TTL_S:
+        dirs = [m.group(1) for tail in _pane_claude_envs().values() if (m := _PATH_RE.search(tail))]
+        out = tmux.tmux("show-environment", "-g", "PATH").strip()
+        if out.startswith("PATH="):
+            dirs.append(out.removeprefix("PATH="))
+        dirs.append(os.environ.get("PATH", ""))
+        _panes_path_cache = (now, os.pathsep.join(d for d in dirs if d))
+    return shutil.which(name, path=_panes_path_cache[1])
 
 
 def pane_profiles() -> dict[str, str]:
