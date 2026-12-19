@@ -3,6 +3,37 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.12.0 — 2026-12-19
+
+One-click restarts for pending updates, a single-bar header with the critter
+docked in the rail, faster ⌘K pane switching, inline error recovery, and an
+accessibility and contrast overhaul.
+
+- **Pending restarts.** When a newer version is already checked out on disk,
+  the header update pill (`↻ <version>`), the critter's parcel indicator, and
+  an inline **Restart** button in Settings now let you restart periscope with
+  a click instead of running `bin/periscope restart` by hand.
+- **Unified header and critter dock.** The classic header collapses into a
+  single 44px bar with a compact defaults pill (account, model, effort) that
+  opens on click. The full 5× critter bezel moves to the bottom of the left
+  rail, removing the overhang that used to crowd every pane header.
+- **⌘K switcher.** Opening ⌘K now starts populated with priority-sorted open
+  panes, Reviews, and quick-open repositories instead of a blank box. Typing
+  fuzzy-filters open panes first so you can jump straight to any tab; non-Mac
+  keyboards also gain `Ctrl+Shift+J` alongside `⌘J`.
+- **Inline error and memory recovery.** Claude panes that hit an upstream API
+  error now show a contextual bar below the pane header with one-click **Move
+  to account** and **Send “continue”** actions; idle panes under high memory
+  or context pressure offer **Run /compact**.
+- **Launcher and Settings.** The "+ New tab" launcher folds Claude's four
+  option rows behind a **Defaults … Customize** bar so launching stays a
+  two-step flow. Settings is organized into four tabs (Appearance,
+  Notifications, Workspaces, Automation) with clearer auto-save feedback.
+- **Contrast and keyboard accessibility.** Secondary text contrast now meets
+  WCAG AA across surfaces, focus rings are visible app-wide, the rail supports
+  `↑`/`↓` keyboard navigation, file preview close buttons are keyboard
+  reachable, and toasts and modal dialogs announce properly to screen readers.
+
 ## v0.11.0 — 2026-12-19
 
 New Agy and Codex critters, snappier tab closing, and a round of security and
