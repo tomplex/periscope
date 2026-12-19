@@ -57,4 +57,5 @@ def open_antigravity_models():
     try:
         return {"models": agent_models.antigravity_models()}
     except (OSError, subprocess.SubprocessError) as e:
-        raise HTTPException(502, f"agy models failed: {e}") from e
+        # The cause alone: the launcher's toast already says "agy models failed".
+        raise HTTPException(502, str(e)) from e
