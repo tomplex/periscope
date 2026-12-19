@@ -103,12 +103,23 @@ describe("images", () => {
 
 describe("links + resolveUrl", () => {
   it("resolves relative hrefs; absolute and fragment pass through", () => {
-    const out = html("[a](docs/X.md) [b](https://x.test/) [c](#frag)", {
+    const out = html("[a](docs/X.md) [b](https://x.test/) [c](#frag) [d](mailto:a@b.test)", {
       resolveUrl: (u) => `/r/${u}`,
     });
     expect(out).toContain('href="/r/docs/X.md"');
     expect(out).toContain('href="https://x.test/"');
     expect(out).toContain('href="#frag"');
+    expect(out).toContain('href="mailto:a@b.test"');
+  });
+  it("strips dangerous URI schemes from links and images", () => {
+    const out = html("[click](javascript:alert(1)) [data](data:text/html,hi) [vb](vbscript:x) ![bad](javascript:alert(1))");
+    expect(out).not.toContain("javascript:");
+    expect(out).not.toContain("data:text/html");
+    expect(out).not.toContain("vbscript:");
+    expect(out).not.toContain("<a ");
+    expect(out).not.toContain("<img");
+    expect(out).toContain("click");
+    expect(out).toContain("bad");
   });
 });
 
