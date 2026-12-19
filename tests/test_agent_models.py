@@ -1,5 +1,7 @@
 import subprocess
 
+import pytest
+
 from periscope import agent_models
 
 # `agy models` stdout, trimmed (agy 2026-12-18). "Fetching available models..." goes to stderr.
@@ -31,22 +33,27 @@ def test_parse_skips_lines_that_are_not_models():
 
 
 def test_no_agy_means_no_models(monkeypatch):
-    monkeypatch.setattr(agent_models.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(agent_models.usage.shutil, "which", lambda _name: None)
     assert agent_models.antigravity_models() == []
 
 
-def test_the_call_is_not_named_agy(monkeypatch):
-    # A process named `agy` under a pane makes that pane's card an Antigravity agent.
+def test_the_models_come_from_agy_models(monkeypatch):
     calls = []
 
-    def fake_run(argv, **kwargs):
-        calls.append((argv, kwargs))
-        return subprocess.CompletedProcess(argv, 0, stdout=AGY_MODELS, stderr="")
+    def run_agy(*args):
+        calls.append(args)
+        return subprocess.CompletedProcess(["periscope-agy", *args], 0, stdout=AGY_MODELS, stderr="")
 
-    monkeypatch.setattr(agent_models.shutil, "which", lambda _name: "/usr/local/bin/agy")
-    monkeypatch.setattr(agent_models.subprocess, "run", fake_run)
-
+    monkeypatch.setattr(agent_models.usage, "run_agy", run_agy)
     assert agent_models.antigravity_models()[0]["id"] == "gemini-4-neon"
-    argv, kwargs = calls[0]
-    assert argv[0] != "agy" and kwargs["executable"] == "/usr/local/bin/agy"
-    assert argv[1:] == ["--log-file", "/dev/null", "models"]
+    assert calls == [("models",)]
+
+
+def test_a_failed_call_raises_agys_last_stderr_line(monkeypatch):
+    # The toast then says why, not only that the call failed.
+    stderr = "Fetching available models...\nError: not signed in\n"
+    monkeypatch.setattr(
+        agent_models.usage, "run_agy", lambda *a: subprocess.CompletedProcess(a, 1, stdout="", stderr=stderr)
+    )
+    with pytest.raises(subprocess.SubprocessError, match="^Error: not signed in$"):
+        agent_models.antigravity_models()

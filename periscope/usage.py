@@ -467,10 +467,10 @@ def cached_plan_usage() -> dict[str, AccountUsage]:
 # usage_plan, and there is one Google account with nothing to route between.
 
 _AGY_WINDOWS = {"5h": "session", "weekly": "week"}
-# argv[0] of the fetch's child. Not `agy`: agent_processes takes a process of
+# argv[0] of every agy child. Not `agy`: agent_processes takes a process of
 # that name under a pane for an Antigravity agent, and a server started in a
-# pane (the dev loop) would turn its own pane's card into one on every fetch.
-_AGY_USAGE_ARGV0 = "periscope-agy-usage"
+# pane (the dev loop) would turn its own pane's card into one on every call.
+_AGY_ARGV0 = "periscope-agy"
 # One entry, same shape as a _plan_cache value plus the in-flight flag.
 _antigravity: dict = {"next_at": 0.0, "data": None, "in_flight": False}
 _antigravity_warned: set[str] = set()
@@ -517,24 +517,27 @@ def parse_antigravity_usage(data: dict) -> AccountUsage:
     return {"available": True, "meters": meters}
 
 
+def run_agy(*args: str) -> subprocess.CompletedProcess | None:
+    """One `agy <args>` call, or None when agy is not installed. `--log-file`
+    goes before the subcommand (agy rejects it after) and keeps each call from
+    leaving a ~13 KB log under ~/.gemini/antigravity-cli/log."""
+    agy = shutil.which("agy")
+    if not agy:
+        return None
+    return subprocess.run(
+        [_AGY_ARGV0, "--log-file", os.devnull, *args], executable=agy, capture_output=True, text=True, timeout=20
+    )
+
+
 def fetch_antigravity_usage() -> AccountUsage | None:
     """One `agy usage` call: the meters, {"available": False} when agy is not
     installed (nothing to show, and nothing to say), or None when the call
-    fails or answers in a shape parse_antigravity_usage does not know.
-    `--log-file` goes before the subcommand (agy rejects it after) and keeps
-    each call from leaving a ~13 KB log under ~/.gemini/antigravity-cli/log."""
-    agy = shutil.which("agy")
-    if not agy:
-        return {"available": False}
+    fails or answers in a shape parse_antigravity_usage does not know."""
     result, kind, detail = None, "", ""
     try:
-        proc = subprocess.run(
-            [_AGY_USAGE_ARGV0, "--log-file", os.devnull, "usage", "--json"],
-            executable=agy,
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
+        proc = run_agy("usage", "--json")
+        if proc is None:
+            return {"available": False}
         if proc.returncode != 0:
             kind, detail = f"exit {proc.returncode}", proc.stderr.strip()[:200]
         else:

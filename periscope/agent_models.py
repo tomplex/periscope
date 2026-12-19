@@ -5,16 +5,11 @@ Neon (High)`), but takes the pair as `agy --model gemini-4-neon --effort high`.
 So the lines are grouped into one entry per model, carrying its levels.
 """
 
-import os
 import re
-import shutil
 import subprocess
 
-from periscope import config
+from periscope import config, usage
 
-# argv[0] of the call's child. Not `agy`: agent_processes reads a process of that
-# name under a pane as an Antigravity agent (see usage._AGY_USAGE_ARGV0).
-_AGY_MODELS_ARGV0 = "periscope-agy-models"
 _LEVEL_SUFFIX = re.compile(rf"^(?P<model>.+)-(?P<level>{'|'.join(config.AGY_EFFORT_LEVELS)})$")
 
 
@@ -39,17 +34,12 @@ def parse_antigravity_models(text: str) -> list[dict]:
 
 def antigravity_models() -> list[dict]:
     """The models of `agy models`; [] when agy is not installed. Raises
-    OSError / SubprocessError when the call fails. `--log-file` keeps each call
-    from leaving a log under ~/.gemini/antigravity-cli/log."""
-    agy = shutil.which("agy")
-    if not agy:
+    OSError / SubprocessError when the call fails, with agy's last stderr line
+    (its "Fetching…" line comes first) as the message."""
+    proc = usage.run_agy("models")
+    if proc is None:
         return []
-    proc = subprocess.run(
-        [_AGY_MODELS_ARGV0, "--log-file", os.devnull, "models"],
-        executable=agy,
-        capture_output=True,
-        text=True,
-        timeout=20,
-        check=True,
-    )
+    if proc.returncode:
+        lines = proc.stderr.strip().splitlines()
+        raise subprocess.SubprocessError(lines[-1][:200] if lines else f"agy exited {proc.returncode}")
     return parse_antigravity_models(proc.stdout)
