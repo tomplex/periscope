@@ -15,7 +15,6 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from periscope import config as cfg
-
 from periscope.channels import _mcp_listener
 from periscope.config import MCP_SOCKET_PATH, STATIC
 from periscope.git_pr import prewarm_pr_cache
@@ -229,6 +228,7 @@ async def _check_origin(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS") and not cfg.is_allowed_origin(request.headers.get("origin")):
         return JSONResponse({"detail": "forbidden origin"}, status_code=403)
     return await call_next(request)
+
 
 # Route mounts. Order doesn't matter functionally — FastAPI dispatches
 # by path — but we mount them before the static catch-all below so

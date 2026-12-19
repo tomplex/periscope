@@ -481,7 +481,9 @@ def test_cross_origin_http_mutations_are_rejected(client, monkeypatch):
         assert r.status_code == 403, f"expected 403 for Origin={bad!r}, got {r.status_code}"
 
     # Same-origin and CLI (no Origin) are not blocked by the Origin guard (may 400/404/etc. from route).
-    r_ok = client.post("/api/fs/open?session=x&index=0&path=.&action=bad", headers={"Origin": f"http://127.0.0.1:{cfg.PROD_PORT}"})
+    r_ok = client.post(
+        "/api/fs/open?session=x&index=0&path=.&action=bad", headers={"Origin": f"http://127.0.0.1:{cfg.PROD_PORT}"}
+    )
     assert r_ok.status_code == 400
     r_tauri = client.post("/api/fs/open?session=x&index=0&path=.&action=bad", headers={"Origin": "tauri://localhost"})
     assert r_tauri.status_code == 400
@@ -496,9 +498,13 @@ def test_cross_origin_websockets_are_rejected(client, monkeypatch):
     monkeypatch.setattr(cfg, "DEV", False)
 
     for path in ("/ws/state", "/ws/pane?pane_id=%7"):
-        with pytest.raises((WebSocketDisconnect, Exception)):
-            with client.websocket_connect(path, headers={"Origin": "https://evil.example"}) as ws:
-                ws.receive_text()
-        with pytest.raises((WebSocketDisconnect, Exception)):
-            with client.websocket_connect(path, headers={"Origin": "null"}) as ws:
-                ws.receive_text()
+        with (
+            pytest.raises((WebSocketDisconnect, Exception)),
+            client.websocket_connect(path, headers={"Origin": "https://evil.example"}) as ws,
+        ):
+            ws.receive_text()
+        with (
+            pytest.raises((WebSocketDisconnect, Exception)),
+            client.websocket_connect(path, headers={"Origin": "null"}) as ws,
+        ):
+            ws.receive_text()

@@ -820,12 +820,30 @@ def test_discover_repos_scans_each_root_one_level_deep(clean_state, tmp_path):
 
 def test_agent_pid_for_dir_matches_renamed_agent_panes(mocker):
     rows = [
-        {"session": "periscope", "name": "fix-login", "pane_id": "%5", "pane_pid": "101", "pid_raw": "cl11", "cwd": "/repo"},
-        {"session": "periscope", "name": "refactor", "pane_id": "%6", "pane_pid": "102", "pid_raw": "cx22", "cwd": "/repo"},
+        {
+            "session": "periscope",
+            "name": "fix-login",
+            "pane_id": "%5",
+            "pane_pid": "101",
+            "pid_raw": "cl11",
+            "cwd": "/repo",
+        },
+        {
+            "session": "periscope",
+            "name": "refactor",
+            "pane_id": "%6",
+            "pane_pid": "102",
+            "pid_raw": "cx22",
+            "cwd": "/repo",
+        },
     ]
     mocker.patch.object(open_ops, "list_windows", return_value=rows)
-    mocker.patch("periscope.agent_processes.agent_process_for_pane", side_effect=lambda p, _: "codex" if p == "%6" else False)
-    mocker.patch("periscope.session_status.live_session_id_for_pane", side_effect=lambda p: "sid-1" if p == "%5" else None)
+    mocker.patch(
+        "periscope.agent_processes.agent_process_for_pane", side_effect=lambda p, _: "codex" if p == "%6" else False
+    )
+    mocker.patch(
+        "periscope.session_status.live_session_id_for_pane", side_effect=lambda p: "sid-1" if p == "%5" else None
+    )
 
     assert open_ops._agent_pid_for_dir("periscope", "/repo", "claude") == "cl11"
     assert open_ops._agent_pid_for_dir("periscope", "/repo", "codex") == "cx22"
@@ -845,7 +863,9 @@ def test_place_session_in_rail_does_not_scoop_unrelated_managed_panes(tmp_git_re
     ui = open_ops.place_session_in_rail(config.MANAGED_SESSION, proj, "this-repo-1")
     assert ui["tabs_by_track"][track_id] == ["this-repo-1"]
 
-    ui2 = open_ops.place_session_in_rail(config.MANAGED_SESSION, proj, "this-repo-1", only_pids=["this-repo-1", "this-shell-1"])
+    ui2 = open_ops.place_session_in_rail(
+        config.MANAGED_SESSION, proj, "this-repo-1", only_pids=["this-repo-1", "this-shell-1"]
+    )
     assert ui2["tabs_by_track"][track_id] == ["this-repo-1", "this-shell-1"]
 
 
