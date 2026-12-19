@@ -52,11 +52,12 @@ def test_antigravity_models_route(client, monkeypatch):
 
 
 def test_antigravity_models_route_reports_a_failed_call(client, monkeypatch):
-    # A logged-out or broken agy: the launcher then offers only "default".
+    # A logged-out or broken agy. The detail is the cause alone: the launcher's
+    # toast already starts with "agy models failed".
     def fail():
-        raise subprocess.CalledProcessError(1, ["agy", "models"])
+        raise subprocess.SubprocessError("Error: not signed in")
 
     monkeypatch.setattr(agent_models, "antigravity_models", fail)
     r = client.get("/api/open/antigravity-models")
     assert r.status_code == 502
-    assert "agy models failed" in r.json()["detail"]
+    assert r.json()["detail"] == "Error: not signed in"

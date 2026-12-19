@@ -2638,7 +2638,9 @@ body:has(.periscope-header[data-pin-rows="3"]) .detail-pane-header { padding-rig
 .launcher-options-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .launcher-options-head h3 { margin: 0; font-size: 14px; }
 .launcher-options-foot { display: flex; align-items: center; gap: 12px; margin-top: auto; padding-top: 12px; }
-.launcher-options-hint { flex: 1 1 auto; font-size: 11px; opacity: .55; }
+.launcher-options-hint { flex: 1 1 auto; font-size: 11px; opacity: .75; }
+/* The lighter --bg-2 panel needs .75 for 4.5:1 small text; .5–.6 gave 3.1–3.8:1. */
+.launcher-options .launcher-empty, .launcher-options .launcher-section-label { opacity: .75; }
 .launcher-launch { padding: 6px 14px; border-radius: 6px; border: 0; background: var(--accent); color: var(--bg-0); font-weight: 600; cursor: pointer; }
 .launcher-branch-input { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--accent, #6c8cff); background: rgba(255,255,255,.04); color: inherit; font-size: 12px; min-width: 160px; }
 

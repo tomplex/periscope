@@ -77,10 +77,11 @@ _MODEL_OK = re.compile(r"^[A-Za-z0-9._:\[\]-]+$")
 # pane periscope launched. `--effort` only seeds the session's starting level.
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 
-# `agy --effort` levels, from agy's own error for an unknown one. A model offers
-# only some of them (`agy models` lists one line per family and level), and agy
-# refuses a level its model lacks, so the launcher offers only the listed ones.
-AGY_EFFORT_LEVELS = ("none", *EFFORT_LEVELS)
+# `agy --effort` levels, from agy's own error for an unknown one; agy's list, not
+# Claude's. A model offers only some of them (`agy models` lists one line per
+# model and level), and agy refuses a level its model lacks, so the launcher
+# offers only the listed ones.
+AGY_EFFORT_LEVELS = ("none", "low", "medium", "high", "xhigh", "max")
 
 
 def profile_env(profile_id: str | None) -> str:

@@ -26,18 +26,9 @@ import { signal } from "@preact/signals";
 import { multiAccount } from "../accounts.js";
 import { usage } from "../store.js";
 import { relTime } from "../util.js";
-import { BRAND_MARKS } from "./brandMarks.js";
+import { BrandMark } from "./BrandMark.jsx";
 import { projectsPastLimit } from "./usageRules.js";
 import { hiddenAlerts, isFableKey, summarizeAccounts, summarizeGoogle, wasteMark } from "./usageSummary.js";
-
-function BrandMark({ brand }) {
-  const mark = BRAND_MARKS[brand];
-  return (
-    <svg class="usage-brand" viewBox="0 0 24 24" role="img" aria-label={mark.title} fill={mark.color}>
-      <path d={mark.path} />
-    </svg>
-  );
-}
 
 function fmtTokens(n) {
   if (!n) return "0";
@@ -210,7 +201,7 @@ export function UsagePill() {
             class={`usage-acct${a.stale ? " is-stale" : ""}`}
             title={acctTitle(a, expanded, u.poke?.[a.id], waste.has(a.id))}
           >
-            <BrandMark brand="claude" />
+            <BrandMark brand="claude" class="usage-brand" />
             {multi && <span class="usage-acct-label">{a.label}</span>}
             {a.available ? (
               (expanded ? a.meters : [a.headline]).map(({ key, label, m }) => (
@@ -240,7 +231,7 @@ export function UsagePill() {
             class={`usage-acct usage-acct-google${google.stale ? " is-stale" : ""}`}
             title={googleTitle(google, expanded)}
           >
-            <BrandMark brand="antigravity" />
+            <BrandMark brand="antigravity" class="usage-brand" />
             {(expanded ? google.meters : [google.headline]).map(({ key, label, m }) => (
               <MeterBar key={key} label={label} m={m} resets={fmtReset(m.resets_at)} pace={[]} />
             ))}
