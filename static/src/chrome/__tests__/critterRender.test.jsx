@@ -62,7 +62,7 @@ describe("<Critter>", () => {
   });
 
   it("keeps each animation's class on its group", () => {
-    expect(draw({ sprite: critterById("jelly").sprite })).toMatch(/<g class="crit-jelly-\d+"/);
+    expect(draw({ sprite: critterById("octocat").sprite })).toMatch(/<g class="crit-octocat-\d+"/);
   });
 
   const shutters = (html) => count(html, 'data-role="eye"') + count(html, 'data-role="lid"');
@@ -186,12 +186,16 @@ describe("<Critter>", () => {
   });
 
   it("tints a lid drawn shut, and strokes, the same way", () => {
-    // The shut rect itself: Moss's lid carries its own fill (#47cf79), drawn
+    // The shut rect itself: a lid carrying its own fill (#47cf79), drawn
     // from `n.g[0].a` once the happy face shuts it over the eye — Nox's lid
     // paints no colour of its own (its `g[0].a` is empty), so asserting on it
     // would stay green even if `painted(n.g[0].a, tint)` were reverted.
-    const moss = critterById("moss").sprite;
-    const shutHtml = draw({ sprite: moss, tint: 150, face: "happy" });
+    const lidSprite = {
+      root: [{ g: [{ r: [8, 7, 4, 3], a: { fill: "#47cf79" } }], anim: "crit-x-1", role: "lid", shut: [8, 7, 4, 3] }],
+      anchors: { eyes: [{ x: 8, y: 7, w: 4, h: 3, role: "lid" }], head: { top: 2, right: 16 }, hat: { cx: 10, top: 4, w: 7 } },
+      ink: "#0f2e1b",
+    };
+    const shutHtml = draw({ sprite: lidSprite, tint: 150, face: "happy" });
     expect(shutHtml).toMatch(new RegExp(`data-role="shut"[^>]*fill="${hueRotate("#47cf79", 150)}"`));
     // A stroke tints the same way: Nox's body outline (#4a4f57) is gone, and
     // its tinted form shows up instead.
@@ -428,8 +432,8 @@ describe("<Critter>", () => {
     // would pass the flush-group/teeth checks above untouched, since neither
     // looks at what comes after the flush group — this looks there directly.
     it.each([
-      ["scope", "eye"], ["jelly", "eye"], ["ember", "eye"], ["volt", "eye"], ["octocat", "eye"],
-      ["nox", "lid"], ["moss", "lid"],
+      ["scope", "eye"], ["ember", "eye"], ["volt", "eye"], ["octocat", "eye"], ["agy", "eye"], ["codex", "eye"],
+      ["nox", "lid"],
     ])("redraws %s's role-tagged eyes/lids crisp, as data-role=\"%s\", after the wash", (id, role) => {
       const sprite = critterById(id).sprite;
       const html = draw({ sprite, mood: "furious" });
@@ -458,7 +462,7 @@ describe("<Critter>", () => {
     });
 
     it("remounts the whole critter on entering or leaving furious, so every animated copy starts in phase", () => {
-      const sprite = critterById("jelly").sprite;
+      const sprite = critterById("octocat").sprite;
       const calm = Critter({ sprite, mood: "calm" });
       const grumpy = Critter({ sprite, mood: "grumpy" });
       const furious = Critter({ sprite, mood: "furious" });

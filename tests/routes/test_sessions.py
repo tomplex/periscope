@@ -1147,3 +1147,35 @@ def test_the_resumed_window_wears_the_records_pid_in_tmux(
 
     _, listed = on_test_server(["tmux", "list-windows", "-a", "-F", "#{window_name} #{@periscope_id}"])
     assert "notify-buttons dddd4444" in listed.splitlines()
+
+
+def test_codex_binding_detects_live_codex_via_process_tree(mocker, fresh_activity_db):
+    from periscope.routes import sessions
+
+    sessions._write_resume_binding("%12", "cx-1", "/tmp/cx.jsonl")
+    # Real list_windows() rows carry pane_pid, never an "agent" key.
+    _patch(mocker, "list_windows", return_value=[{"pane_id": "%12", "pane_pid": "9001", "name": "renamed"}])
+    mocker.patch("periscope.agent_processes.agent_process_for_pane", return_value="codex")
+    assert sessions._codex_binding("cx-1") == "%12"
+
+    mocker.patch("periscope.agent_processes.agent_process_for_pane", return_value=False)
+    assert sessions._codex_binding("cx-1") is None
+
+
+def test_window_new_resume_uses_exact_session_match(mocker, tmp_path, clean_state):
+    from periscope.routes import sessions
+
+    run_calls: list[list[str]] = []
+    mutate_calls: list[tuple] = []
+    _patch(mocker, "jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
+    _patch(mocker, "_run", side_effect=lambda cmd, **_: (run_calls.append(cmd), (0, ""))[1])
+    _patch(mocker, "_tmux_mutate", side_effect=lambda *a: (mutate_calls.append(a), (True, "2"))[1])
+    _patch(mocker, "_send_and_stamp")
+    _patch(mocker, "list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    mocker.patch.dict(sessions._resuming, clear=True)
+
+    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume")
+
+    assert ["tmux", "has-session", "-t", "=resumes"] in run_calls
+    assert any(c[0] == "new-window" and "=resumes:" in c for c in mutate_calls)

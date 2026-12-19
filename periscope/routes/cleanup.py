@@ -41,6 +41,15 @@ class ArchiveBody(BaseModel):
     candidates: list[ArchiveItem]
 
 
+def _in_worktree(cwd: str | None, target_dir: str) -> bool:
+    if not cwd:
+        return False
+    try:
+        return os.path.commonpath([os.path.realpath(cwd), target_dir]) == target_dir
+    except ValueError:
+        return False
+
+
 @router.post("/api/cleanup/archive")
 def cleanup_archive(body: ArchiveBody):
     """Bulk-archive selected candidates. For each:
@@ -69,15 +78,12 @@ def cleanup_archive(body: ArchiveBody):
             if row:
                 archive_project(pinned_dir)
 
-            # 2. Kill every pane sitting IN the worktree being removed. A pane
-            # "belongs to" this worktree iff its realpath'd cwd IS this
-            # worktree's dir — that is the unit cleanup removes. No
-            # workspace-sparing: cleanup deletes the worktree dir, so every pane
-            # rooted there must die regardless of its track. Kill by stable
-            # pane_id, not session:index — `renumber-windows on` shifts indices
-            # mid-loop.
+            # 2. Kill every pane sitting IN (or under) the worktree being removed.
+            # Skip empty cwds: realpath("") resolves to the server's own working
+            # directory and would match unrelated fresh panes. Use commonpath so
+            # subdirectories match while sibling prefixes (/repo/a-2) never do.
             target_dir = os.path.realpath(pinned_dir)
-            windows = [w for w in list_windows() if os.path.realpath(w.get("cwd") or "") == target_dir]
+            windows = [w for w in list_windows() if _in_worktree(w.get("cwd"), target_dir)]
             for w in windows:
                 pid = w.get("pane_id")
                 if pid:

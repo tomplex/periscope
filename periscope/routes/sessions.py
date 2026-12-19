@@ -30,6 +30,7 @@ from pydantic import BaseModel
 
 from periscope import (
     activity,
+    agent_processes,
     codex_sessions,
     config,
     idle_close,
@@ -214,7 +215,7 @@ def _window_new_resume(
     # Resume convention: the frontend always sends `session=resumes` (or
     # any sentinel). If that session doesn't exist yet, create it on first
     # use so the resume button doesn't bounce.
-    code, _ = _run(["tmux", "has-session", "-t", session])
+    code, _ = _run(["tmux", "has-session", "-t", f"={session}"])
     if code != 0:
         # `-P -F #{window_index}` is essential: with `base-index 1` in
         # tmux.conf the first window isn't 0, and a hardcoded `:0` target
@@ -277,7 +278,7 @@ def _window_new_resume(
     ok, msg = _tmux_mutate(
         "new-window",
         "-t",
-        f"{session}:",
+        f"={session}:",
         "-c",
         cwd,
         *tmux_mod.env_args(config_dir, profile),
@@ -468,7 +469,12 @@ def _codex_binding(session_id: str):
         (w for w in list_windows() if w.get("pane_id") == pane_id),
         None,
     )
-    return pane_id if live and live.get("agent") == "codex" else None
+    if not live:
+        return None
+    is_codex = live.get("agent") == "codex" or (
+        agent_processes.agent_process_for_pane(pane_id, live.get("pane_pid")) == "codex"
+    )
+    return pane_id if is_codex else None
 
 
 def _write_resume_binding(pane_id: str, session_id: str, path: str) -> None:

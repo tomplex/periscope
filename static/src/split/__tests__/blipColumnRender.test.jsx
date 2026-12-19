@@ -1,10 +1,15 @@
 // Render smoke test for the lean layout's <BlipColumn>. A pane that wants you
 // shows twice, in Next and in its track; both tiles must say the same words.
 import render from "preact-render-to-string";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prefsSignal } from "../../prefs.js";
 import { alerts, dismissedAlertIds, projects, railSelection, tracks, windows } from "../../store.js";
 import { BlipColumn } from "../BlipColumn.jsx";
+import { freezeReleases } from "../layoutFreeze.js";
+import { closePane } from "../Rail.jsx";
+
+vi.mock("../../overlays/Dialog.jsx", () => ({ confirmDialog: vi.fn() }));
+const { confirmDialog } = await import("../../overlays/Dialog.jsx");
 
 const paneWin = (over = {}) => ({
   pid: "p1", session: "managed", index: 0, target: "managed:0", name: "weighting", agent: "claude",
@@ -17,6 +22,8 @@ const attr = (tag, name) => tag.match(new RegExp(` ${name}="([^"]*)"`))?.[1];
 const labels = (html) => tileTags(html).map((t) => attr(t, "aria-label"));
 
 afterEach(() => {
+  vi.unstubAllGlobals();
+  confirmDialog.mockReset();
   alerts.value = [];
   windows.value = [];
   dismissedAlertIds.value = new Set();
@@ -152,5 +159,55 @@ describe("<BlipColumn> tiles", () => {
     expect(html).toContain('<span class="blip-col-dir"><bdi>/dev/myproj/api</bdi></span>');
     expect(html).toContain("<span>+3 -1</span>");
     expect(html).toContain('class="pane-ci pane-ci-bad"');
+  });
+});
+
+describe("closing a tile with × (closePane)", () => {
+  it("drops the closed window and releases the layout freeze so the tile disappears at once", async () => {
+    projects.value = [];
+    tracks.value = [];
+    const a = paneWin({ pid: "p1", index: 0, target: "managed:0", name: "alpha" });
+    const b = paneWin({ pid: "p2", index: 1, target: "managed:1", pane_id: "%2", name: "beta" });
+    windows.value = [a, b];
+    confirmDialog.mockResolvedValueOnce(true);
+    const fetchSpy = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true, target: "managed:0" }) }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const releasesBefore = freezeReleases.value;
+
+    await closePane(a);
+
+    expect(fetchSpy).toHaveBeenCalledWith("/api/window?session=managed&index=0", { method: "DELETE" });
+    expect(windows.value.map((w) => w.pid)).toEqual(["p2"]);
+    expect(freezeReleases.value).toBe(releasesBefore + 1);
+    expect(labels(render(<BlipColumn />))).toEqual(["beta: idle, /dev/myproj, master"]);
+  });
+
+  it("does nothing when the confirmation dialog is cancelled", async () => {
+    const a = paneWin({ pid: "p1", target: "managed:0", name: "alpha" });
+    windows.value = [a];
+    confirmDialog.mockResolvedValueOnce(false);
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const releasesBefore = freezeReleases.value;
+
+    await closePane(a);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(windows.value.map((w) => w.pid)).toEqual(["p1"]);
+    expect(freezeReleases.value).toBe(releasesBefore);
+  });
+
+  it("keeps the tile when the delete request fails", async () => {
+    const a = paneWin({ pid: "p1", target: "managed:0", name: "alpha" });
+    windows.value = [a];
+    confirmDialog.mockResolvedValueOnce(true);
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 500, json: async () => ({ detail: "tmux failed" }) }));
+    const releasesBefore = freezeReleases.value;
+
+    await closePane(a);
+
+    expect(windows.value.map((w) => w.pid)).toEqual(["p1"]);
+    expect(freezeReleases.value).toBe(releasesBefore);
   });
 });

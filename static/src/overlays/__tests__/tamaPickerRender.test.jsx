@@ -16,13 +16,12 @@ describe("<TamaPicker>", () => {
     const html = render(<TamaPicker />);
     expect(html.match(/<input type="radio" name="tama-critter"/g)).toHaveLength(9);
     expect(html.match(/class="critter-preview"/g)).toHaveLength(9);
-    for (const name of ["Clawd", "Scope", "Faradaysie", "Jelly", "Nox", "Ember", "Volt", "Moss", "Octocat"]) expect(html).toContain(`<span>${name}</span>`);
+    for (const name of ["Agy", "Clawd", "Codex", "Ember", "Faradaysie", "Nox", "Octocat", "Scope", "Volt"]) expect(html).toContain(`<span>${name}</span>`);
   });
 
-  // Faradaysie was placed right after Scope on request (THI-445), not at the end.
-  it("lists the radios in CRITTERS' order, Faradaysie second after Clawd", () => {
+  it("lists the radios sorted alphabetically by name", () => {
     const values = [...render(<TamaPicker />).matchAll(/<input type="radio" name="tama-critter"[^>]*value="(\w+)"/g)].map((m) => m[1]);
-    expect(values).toEqual(["clawd", "scope", "faradaysie", "jelly", "nox", "ember", "volt", "moss", "octocat"]);
+    expect(values).toEqual(["agy", "clawd", "codex", "ember", "faradaysie", "nox", "octocat", "scope", "volt"]);
   });
 
   it("checks Clawd when nothing is picked", () => {

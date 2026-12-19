@@ -312,8 +312,9 @@ def pane_session_setting(pid: str, setting: Literal["model", "effort"], value: s
     if not window:
         raise HTTPException(404, f"no live pane for pid {pid!r}")
     target = f"{window['session']}:{window['index']}"
+    addr = pane_id or target
     try:
-        raw = capture(target)
+        raw = capture(addr)
         parsed = parse_pane(raw)
     except Exception as e:
         raise HTTPException(500, f"could not read the pane: {e}") from e
@@ -333,8 +334,8 @@ def pane_session_setting(pid: str, setting: Literal["model", "effort"], value: s
         raise HTTPException(409, "the pane has unsent text in its input box")
     command = f"/{setting} {arg}"
     baseline = _plain_rows(raw).count(f"❯ {command}")
-    _send_to_target(target, command, ["Enter"])
-    outcome, message = _command_outcome(target, setting, command, baseline)
+    _send_to_target(target, command, ["Enter"], address=pane_id)
+    outcome, message = _command_outcome(addr, setting, command, baseline)
     if outcome == "refused":
         raise HTTPException(409, f"Claude refused {command}: {message}")
     if outcome == "applied":

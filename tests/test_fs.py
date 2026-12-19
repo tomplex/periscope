@@ -285,3 +285,16 @@ def test_safe_resolve_relative_requires_cwd(tmp_path):
         fs.safe_resolve(str(gone), "doc.html")
     assert exc.value.status_code == 400
     assert "cwd does not exist" in exc.value.detail
+
+
+def test_safe_write_uses_unique_temp_files_for_concurrent_saves(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    f = tmp_path / "a.py"
+    f.write_text("seed\n")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futs = [pool.submit(fs.safe_write, str(tmp_path), "a.py", f"v{i}\n", None) for i in range(16)]
+        for fut in futs:
+            fut.result()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.py"]
+    assert f.read_text().startswith("v")

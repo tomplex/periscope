@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from periscope import config, projects, store, tracks, usage, worktrees
+from periscope import agent_processes, config, projects, session_status, store, tracks, usage, worktrees
 from periscope.gitutil import (
     detect_default_branch,
     github_slug,
@@ -18,7 +18,7 @@ from periscope.gitutil import (
 )
 from periscope.panes import list_windows
 from periscope.repo_locks import open_lock
-from periscope.tmux import _run, _tmux_mutate
+from periscope.tmux import _run, _tmux_argv
 from periscope.worktree_spawn import _layout_two_window, spawn_worktree
 
 
@@ -98,7 +98,7 @@ def ensure_project(toplevel: str, repo: str) -> projects.Project:
 
 
 def _session_live(name: str) -> bool:
-    return _tmux_mutate("has-session", "-t", f"={name}")[0]  # `=`: a bare name prefix-matches periscope-input
+    return _run(_tmux_argv("has-session", "-t", f"={name}"))[0] == 0  # `=`: a bare name prefix-matches periscope-input
 
 
 # How long the dir an open recorded on a window (`@periscope_opened`) stands in
@@ -134,6 +134,24 @@ def _session_owns_dir(name: str, pinned_dir: str) -> bool:
     return any(w["session"] == name and _sits_at(w, pinned_dir) for w in list_windows())
 
 
+def _window_agent(w: dict) -> str | None:
+    """Live agent kind for a raw `list_windows()` row. Falls back to the pane's
+    process tree (Codex / Antigravity) and live Claude session file so a pane
+    renamed by the user or narrator still matches create-or-focus."""
+    if w.get("agent"):
+        return w["agent"]
+    pane_id = w.get("pane_id")
+    pane_pid = w.get("pane_pid")
+    if pane_id and pane_pid:
+        kind = agent_processes.agent_process_for_pane(pane_id, pane_pid)
+        if kind:
+            return kind
+    if pane_id and session_status.live_session_id_for_pane(pane_id):
+        return "claude"
+    name = w.get("name")
+    return name if name in ("claude", "codex", "antigravity") else None
+
+
 def _agent_pid_for_dir(session: str, pinned_dir: str, agent: str) -> str:
     """The @periscope_id (pid_raw) of the `agent` window in `session` that sits
     at `pinned_dir` (`_sits_at`). Under one shared session many claude windows
@@ -142,10 +160,7 @@ def _agent_pid_for_dir(session: str, pinned_dir: str, agent: str) -> str:
     wins = [w for w in list_windows() if w["session"] == session and _sits_at(w, pinned_dir)]
     if not wins:
         return ""
-    match = next(
-        (w for w in wins if w.get("agent") == agent or w.get("name") == agent),
-        None,
-    )
+    match = next((w for w in wins if _window_agent(w) == agent), None)
     return (match or {}).get("pid_raw") or ""
 
 
@@ -186,10 +201,19 @@ def place_in_rail(tmux_session: str, project: projects.Project, pane_pids: list[
     return store.get_ui()
 
 
-def place_session_in_rail(session: str, project: projects.Project, pid: str) -> dict:
-    """`place_in_rail` with every stamped pane of `session`, or `pid` alone when none is.
-    list_windows() is a live listing, so a window stamped a moment ago is in it."""
-    pane_pids = [w["pid_raw"] for w in list_windows() if w["session"] == session and w["pid_raw"]]
+def place_session_in_rail(
+    session: str, project: projects.Project, pid: str, *, only_pids: list[str] | tuple[str, ...] | None = None
+) -> dict:
+    """`place_in_rail` for the opened panes of `session`. In the shared
+    MANAGED_SESSION every repo's panes share one session name, so scooping all
+    panes of `session` would copy unrelated repos into this track — use
+    `only_pids` (or `[pid]`) there."""
+    if only_pids is not None:
+        pane_pids = [p for p in only_pids if p]
+    elif session == config.MANAGED_SESSION:
+        pane_pids = [pid] if pid else []
+    else:
+        pane_pids = [w["pid_raw"] for w in list_windows() if w["session"] == session and w["pid_raw"]]
     return place_in_rail(session, project, pane_pids or [pid])
 
 
@@ -328,7 +352,7 @@ def _open_path(
         (w["pane_id"] for w in list_windows() if w.get("pid_raw") == agent_pid and w.get("pane_id")),
         "",
     )
-    ui = place_session_in_rail(session, project, agent_pid)
+    ui = place_session_in_rail(session, project, agent_pid, only_pids=list(created) or [agent_pid])
     # Tag THIS open's panes into the repo's default track so grouping works off
     # track metadata (the rail groups purely by track_id). Scope is panes at
     # `toplevel` with no existing tag: the shared MANAGED_SESSION holds every

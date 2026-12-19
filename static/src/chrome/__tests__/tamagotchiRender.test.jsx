@@ -621,16 +621,16 @@ describe("critters", () => {
     // Node can't measure layout (styles.css's `.tama g { transform-box: fill-box }`
     // would pivot scale() around this group's own, mood-dependent bounding box
     // instead of 0,0) — this pins the inline override instead.
-    const html = scene(critterById("jelly"), "code");
+    const html = scene(critterById("octocat"), "code");
     expect(html).toContain('<g class="tama-critter" style="transform-box: view-box"');
   });
 
   it("keeps the scene's props", () => {
-    const jelly = critterById("jelly");
-    expect(scene(jelly, "code")).toContain("tama-desk");
-    expect(scene(jelly, "read")).toContain("tama-fire");
-    expect(scene(jelly, "run", { season: "winter" })).toContain("tama-scenery");
-    expect(scene(jelly, "eat", { duty: { kind: "ci", label: "1", more: 0 } })).toContain("tama-bubble");
+    const octocat = critterById("octocat");
+    expect(scene(octocat, "code")).toContain("tama-desk");
+    expect(scene(octocat, "read")).toContain("tama-fire");
+    expect(scene(octocat, "run", { season: "winter" })).toContain("tama-scenery");
+    expect(scene(octocat, "eat", { duty: { kind: "ci", label: "1", more: 0 } })).toContain("tama-bubble");
   });
 
   it("shows the coding mood in the critter's own layers, not Clawd's face", () => {
@@ -671,13 +671,13 @@ describe("critters", () => {
   });
 
   it("drops Clawd's own overlays, drawing its own hands in their place", () => {
-    const moss = critterById("moss");
-    const done = scene(moss, "code", { duty: { kind: "done", label: "1", more: 0 } });
+    const agy = critterById("agy");
+    const done = scene(agy, "code", { duty: { kind: "done", label: "1", more: 0 } });
     expect(done).toContain("tama-sparkle"); // the scene's own overlay, not sprite-gated
     // Its own arms up (critters.js cheerGlyphs), not Clawd's ArmsUp (SKIN).
     expect(done).toContain("tama-cheer");
     expect(done).not.toContain(`fill="${SKIN}"`);
-    const bell = scene(moss, "code", { duty: { kind: "bell", label: "1", more: 0 } });
+    const bell = scene(agy, "code", { duty: { kind: "bell", label: "1", more: 0 } });
     // Its own slap (TamaDuty SlapPaw), not Clawd's SlapHand (SKIN).
     expect(bell).toContain("tama-slap");
     expect(bell).not.toContain(`fill="${SKIN}"`);
@@ -1179,8 +1179,8 @@ describe("critters at their pastimes", () => {
   });
 
   it("rounds a tentacle's paw, not a square corner", () => {
-    const jelly = critterById("jelly");
-    const music = render(<TamaScene activity="music" critter={jelly} />);
+    const octocat = critterById("octocat");
+    const music = render(<TamaScene activity="music" critter={octocat} />);
     const { x0 } = PASTIME_SCENES.music.pose;
     expect(music).toContain(`class="tama-strum" x="${x0 + 7.3}" y="14.5" width="1.3" height="1" rx="0.5"`); // h/2 of its 1-unit strum paw
   });
@@ -1207,13 +1207,13 @@ describe("critters at their pastimes", () => {
 
   it.each(holders)("%s's side arms (if any) go at the console, and come back everywhere else", (_id, c) => {
     const game = render(<TamaScene activity="game" critter={c} />);
-    if (["ember", "volt", "moss", "faradaysie"].includes(c.id)) {
+    if (["ember", "volt", "faradaysie", "agy", "codex"].includes(c.id)) {
       const code = render(<TamaScene activity="code" critter={c} />);
-      const armNeedle = { ember: '<rect x="3" y="9"', volt: '<rect x="2" y="9"', moss: '<rect x="4" y="10"', faradaysie: '<rect x="3" y="9"' }[c.id];
+      const armNeedle = { ember: '<rect x="3" y="9"', volt: '<rect x="2" y="9"', faradaysie: '<rect x="3" y="9"', agy: '<rect x="2" y="9.5"', codex: '<rect x="2" y="8.5"' }[c.id];
       expect(code, c.id).toContain(armNeedle);
       expect(game, c.id).not.toContain(armNeedle);
     } else {
-      // No hold-arms at all (scope, jelly, nox, octocat): `paws` has nothing
+      // No hold-arms at all (scope, nox, octocat): `paws` has nothing
       // to hide, so its own <g class="critter">…</g> group is unheld's,
       // byte for byte, plus the `data-holding` the controller adds — the
       // same equivalence the Nox "!" test uses (critterRender.test.jsx).
@@ -1339,8 +1339,9 @@ describe("critters' strides and seats", () => {
     scope: ['x="5" y="16"', 'x="13" y="16"'],
     ember: ['x="6" y="16"'],
     volt: ['x="5" y="15"'],
-    moss: ['x="6" y="16"'],
     octocat: ['x="4" y="14"', 'x="15" y="16"'],
+    agy: ['x="4" y="14"', 'x="15" y="16"'],
+    codex: ['x="6" y="15"', 'x="12" y="15"'],
   };
 
   it.each(Object.entries(LEG_NEEDLES))("%s draws its legs standing but none of them seated", (id, needles) => {
@@ -1355,12 +1356,10 @@ describe("critters' strides and seats", () => {
     }
   });
 
-  it("keeps Nox's toes and Jelly's tentacles drawn seated — their own keepSeated legs", () => {
+  it("keeps Nox's toes drawn seated — its own keepSeated legs", () => {
     const nox = critterById("nox");
-    const jelly = critterById("jelly");
     for (const [activity, extra] of SEATED) {
       expect(mascotOf(scene(nox, activity, extra)), activity).toContain('x="6" y="17"');
-      expect(mascotOf(scene(jelly, activity, extra)), activity).toContain('x="6" y="13"');
     }
   });
 

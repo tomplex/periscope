@@ -10,13 +10,18 @@ import { openLightbox } from "../overlays/Lightbox.jsx";
 import { Mermaid } from "./Mermaid.jsx";
 import { metaPairs, parseCite, refTokens, splitCites } from "./mdMeta.js";
 
-// Scheme-qualified, root-absolute, and fragment URLs pass through untouched;
-// everything else is doc-relative and goes through ctx.resolveUrl.
+// Scheme-qualified, root-absolute, and fragment URLs pass through only when
+// the scheme is safe (blocks javascript:, data:, vbscript: XSS in untrusted
+// transcripts or markdown files); everything else is doc-relative and goes
+// through ctx.resolveUrl.
 const ABSOLUTE_RE = /^([a-z][a-z0-9+.-]*:|\/|#)/i;
+const SAFE_SCHEME_RE = /^(?:https?:|mailto:|\/|#)/i;
 
-function url(raw, ctx) {
-  if (!ctx.resolveUrl || ABSOLUTE_RE.test(raw)) return raw;
-  return ctx.resolveUrl(raw);
+function safeUrl(raw, ctx) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return null;
+  if (ABSOLUTE_RE.test(trimmed)) return SAFE_SCHEME_RE.test(trimmed) ? trimmed : null;
+  return ctx.resolveUrl ? ctx.resolveUrl(trimmed) : trimmed;
 }
 
 function inlineAll(children, ctx) {
@@ -52,34 +57,39 @@ function inline(node, ctx, key) {
       return <em key={key}>{inlineAll(node.children, ctx)}</em>;
     case "delete":
       return <del key={key}>{inlineAll(node.children, ctx)}</del>;
-    case "link":
+    case "link": {
+      const href = safeUrl(node.url, ctx);
+      // zoom off inside a link: a zoom button in an <a> would both open the
+      // lightbox and follow the link on one click.
+      const children = inlineAll(node.children, { ...ctx, cite: null, zoom: false });
+      if (!href) return <span key={key}>{children}</span>;
       return (
-        <a class="md-link" href={url(node.url, ctx)} target="_blank" rel="noopener" key={key}>
-          {/* zoom off inside a link: a zoom button in an <a> would both open the
-              lightbox and follow the link on one click. */}
-          {inlineAll(node.children, { ...ctx, cite: null, zoom: false })}
+        <a class="md-link" href={href} target="_blank" rel="noopener" key={key}>
+          {children}
         </a>
       );
-    case "image":
-      if (!ABSOLUTE_RE.test(node.url) && !ctx.resolveUrl) {
+    }
+    case "image": {
+      const trimmed = String(node.url || "").trim();
+      if (!ABSOLUTE_RE.test(trimmed) && !ctx.resolveUrl) {
         // Transcript: repo-relative paths would 404 against the dashboard
         // origin — show the alt text, not a broken image icon.
         return node.alt || node.url;
       }
-      {
-        const src = url(node.url, ctx);
-        const alt = node.alt || "";
-        if (!ctx.zoom) return <img class="md-img" src={src} alt={alt} key={key} />;
-        // A real button around the image: <img role="button"> fails biome's
-        // noNoninteractiveElementToInteractiveRole, and a button gets Enter and Space free.
-        return (
-          <button type="button" class="md-img-zoom" key={key}
-            aria-label={alt ? `open image full size: ${alt}` : "open image full size"}
-            onClick={() => openLightbox({ kind: "img", src, alt })}>
-            <img class="md-img is-zoomable" src={src} alt={alt} />
-          </button>
-        );
-      }
+      const src = safeUrl(trimmed, ctx);
+      const alt = node.alt || "";
+      if (!src) return alt;
+      if (!ctx.zoom) return <img class="md-img" src={src} alt={alt} key={key} />;
+      // A real button around the image: <img role="button"> fails biome's
+      // noNoninteractiveElementToInteractiveRole, and a button gets Enter and Space free.
+      return (
+        <button type="button" class="md-img-zoom" key={key}
+          aria-label={alt ? `open image full size: ${alt}` : "open image full size"}
+          onClick={() => openLightbox({ kind: "img", src, alt })}>
+          <img class="md-img is-zoomable" src={src} alt={alt} />
+        </button>
+      );
+    }
     case "break":
       return <br key={key} />;
     case "html":

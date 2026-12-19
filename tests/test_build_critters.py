@@ -27,7 +27,7 @@ def test_every_sprite_shuts_its_eyes():
 def test_drops_the_idle_bob_and_converts_the_rest():
     _, css = build_critters.render()
     assert "data-bob" not in css
-    assert "@keyframes crit-jelly-1 " in css
+    assert "@keyframes crit-octocat-1 " in css
     assert "steps(1, end)" in css  # calcMode="discrete"
 
 
@@ -37,9 +37,9 @@ def test_scope_eye_blink_keyframe_is_exact():
     assert "96% { transform: translate(0px, 1px) scaleY(0.2); }" in css
 
 
-def test_jelly_discrete_tentacle_sway_holds_its_last_frame():
+def test_octocat_discrete_leg_sway_holds_its_last_frame():
     _, css = build_critters.render()
-    start = css.index("@keyframes crit-jelly-1 ")
+    start = css.index("@keyframes crit-octocat-1 ")
     rule = css[start : css.index("\n", start)]
     frames = dict(re.findall(r"(\d+)% \{ ([^}]*)\}", rule))
     assert list(frames) == ["0", "25", "50", "75", "100"]
@@ -94,14 +94,17 @@ def test_anchors_list_each_critters_eyes():
         {"x": 6, "y": 9, "w": 2, "h": 2, "role": "eye"},
         {"x": 12, "y": 9, "w": 2, "h": 2, "role": "eye"},
     ]
-    assert _sprite("moss")["anchors"]["eyes"] == [{"x": 8, "y": 7, "w": 4, "h": 3, "role": "lid"}]
+    assert _sprite("nox")["anchors"]["eyes"] == [
+        {"x": 6, "y": 6, "w": 3, "h": 3, "role": "lid"},
+        {"x": 11, "y": 6, "w": 3, "h": 3, "role": "lid"},
+    ]
     for cid in build_critters.CRITTERS:
         assert _sprite(cid)["anchors"]["eyes"], cid
 
 
 def test_anchors_head_is_the_top_right_of_the_sprite_box():
-    # Jelly's always-drawn box is x 4, y 3, w 12, h 15 (critters.test.js pins the same box).
-    assert _sprite("jelly")["anchors"]["head"] == {"top": 3, "right": 16}
+    # Octocat's always-drawn box is x 3, y 2, w 14, h 16 (critters.test.js pins the same box).
+    assert _sprite("octocat")["anchors"]["head"] == {"top": 2, "right": 17}
 
 
 def test_anchors_head_is_fractional_for_nox():
@@ -121,7 +124,7 @@ def test_mixed_lid_then_eye_keeps_document_order_and_inks_from_the_eye(tmp_path)
 def test_ink_is_the_eye_fill_or_the_declared_colour():
     assert _sprite("scope")["ink"] == "#0f1215"
     assert _sprite("nox")["ink"] == "#c6e05a"
-    assert _sprite("moss")["ink"] == "#0f2e1b"
+    assert _sprite("agy")["ink"] == "#141829"
 
 
 def test_faradaysie_paints_only_faradays_brand_colours():
@@ -526,7 +529,7 @@ def _hat_hides(ns):
 
 def test_a_hat_hides_the_antennas_ears_and_horns_of_the_shipped_critters():
     hatted = {cid for cid in build_critters.CRITTERS if _hat_hides(_sprite(cid)["root"])}
-    assert hatted == {"scope", "faradaysie", "nox", "ember", "volt", "octocat"}
+    assert hatted == {"scope", "faradaysie", "nox", "ember", "volt", "octocat", "agy"}
 
 
 def test_a_hold_arms_group_is_marked_arms(tmp_path):
@@ -601,10 +604,10 @@ def _count(ns, key):
     return sum(bool(n.get(key)) + _count(n.get("g", []), key) for n in ns)
 
 
-def test_only_ember_volt_moss_and_faradaysie_have_one_hold_arms_group():
+def test_only_ember_volt_faradaysie_agy_and_codex_have_one_hold_arms_group():
     for cid in build_critters.CRITTERS:
         s = _sprite(cid)
-        assert _count(s["root"], "arms") == (1 if cid in ("ember", "volt", "moss", "faradaysie") else 0), cid
+        assert _count(s["root"], "arms") == (1 if cid in ("ember", "volt", "faradaysie", "agy", "codex") else 0), cid
 
 
 def test_every_shipped_critter_has_exactly_one_legs_node():
@@ -613,13 +616,13 @@ def test_every_shipped_critter_has_exactly_one_legs_node():
         assert _count(s["root"], "legs") == 1, cid
 
 
-def test_legs_kept_is_set_for_jelly_and_nox_only_and_legs_are_root_nodes():
+def test_legs_kept_is_set_for_nox_only_and_legs_are_root_nodes():
     for cid in build_critters.CRITTERS:
         s = _sprite(cid)
         # next() over root (not a recursive search) also proves the legs node sits at the top level.
         legs_node = next((n for n in s["root"] if n.get("legs")), None)
         assert legs_node is not None, cid
-        assert legs_node.get("keepSeated", False) == (cid in ("jelly", "nox")), cid
+        assert legs_node.get("keepSeated", False) == (cid == "nox"), cid
 
 
 def _rects(ns):

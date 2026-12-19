@@ -37,7 +37,7 @@ function groups(nodes, out = []) {
 
 describe("CRITTERS", () => {
   it("is Clawd first, then the eight, each id once", () => {
-    expect(CRITTERS.map((c) => c.id)).toEqual(["clawd", "scope", "faradaysie", "jelly", "nox", "ember", "volt", "moss", "octocat"]);
+    expect(CRITTERS.map((c) => c.id)).toEqual(["clawd", "scope", "faradaysie", "nox", "ember", "volt", "octocat", "agy", "codex"]);
   });
 
   it("leaves Clawd without a sprite: Tamagotchi.jsx draws it", () => {
@@ -55,18 +55,20 @@ describe("CRITTERS", () => {
 
 describe("critterById", () => {
   it("finds a critter by id", () => {
-    expect(critterById("jelly").name).toBe("Jelly");
+    expect(critterById("octocat").name).toBe("Octocat");
   });
 
-  it("falls back to Clawd for an unset or unknown id", () => {
+  it("falls back to Clawd for an unset, unknown, or deprecated id", () => {
     expect(critterById(undefined).id).toBe("clawd");
     expect(critterById("dragon").id).toBe("clawd");
+    expect(critterById("moss").id).toBe("clawd");
+    expect(critterById("jelly").id).toBe("clawd");
   });
 });
 
 describe("spriteBox", () => {
   it("measures the always-drawn layers", () => {
-    expect(spriteBox(critterById("jelly").sprite)).toEqual({ x: 4, y: 3, w: 12, h: 15 });
+    expect(spriteBox(critterById("octocat").sprite)).toEqual({ x: 3, y: 2, w: 14, h: 16 });
   });
 
   it("ignores mood layers, so a mood never moves the critter", () => {
@@ -146,7 +148,7 @@ describe("placement", () => {
   // Legged critters: seated, it's the *hidden* legs' bottom that lands on the
   // seat, not the full (standing) box's — the body ends where Clawd's does,
   // at standing's scale.
-  const LEGGED = ["scope", "ember", "volt", "moss", "octocat", "faradaysie"];
+  const LEGGED = ["scope", "ember", "volt", "octocat", "faradaysie", "agy", "codex"];
   it.each(LEGGED)("seats %s on the seat by its legs-hidden box, at standing's scale", (id) => {
     const sprite = critterById(id).sprite;
     const box = spriteBox(sprite);
@@ -158,9 +160,9 @@ describe("placement", () => {
     expect(p.top).toBeCloseTo(p.ty + p.scale * box.y);
   });
 
-  // Nox's toes and Jelly's tentacles are `keepSeated`: their seated box is the
+  // Nox's toes are `keepSeated`: its seated box is the
   // same as the standing one, so the feet-on-seat rule is unchanged.
-  it.each(["nox", "jelly"])("keeps %s's feet on the seat, unchanged by the legs-hidden rule", (id) => {
+  it.each(["nox"])("keeps %s's feet on the seat, unchanged by the legs-hidden rule", (id) => {
     const sprite = critterById(id).sprite;
     const box = spriteBox(sprite);
     const p = placement(sprite, { x0: 3, sitting: true });
@@ -225,12 +227,16 @@ describe("getTamaCritter", () => {
   });
 
   it("returns the picked critter", () => {
-    withUI({ tama_critter: "moss" });
-    expect(getTamaCritter()).toBe("moss");
+    withUI({ tama_critter: "agy" });
+    expect(getTamaCritter()).toBe("agy");
   });
 
-  it("falls back to Clawd for an id it doesn't know", () => {
+  it("falls back to Clawd for an id it doesn't know or a deprecated critter", () => {
     withUI({ tama_critter: "dragon" });
+    expect(getTamaCritter()).toBe("clawd");
+    withUI({ tama_critter: "moss" });
+    expect(getTamaCritter()).toBe("clawd");
+    withUI({ tama_critter: "jelly" });
     expect(getTamaCritter()).toBe("clawd");
   });
 });
@@ -247,7 +253,7 @@ describe("anchors", () => {
 
 describe("faceGlyphs", () => {
   const scope = critterById("scope").sprite;
-  const moss = critterById("moss").sprite;
+  const oneEyed = { anchors: { eyes: [{ x: 8, y: 7, w: 4, h: 3, role: "lid" }], hat: { cx: 10, top: 4, w: 7 } }, ink: "#0f2e1b" };
   const nox = critterById("nox").sprite;
   const nums = (p) => p.match(/-?[\d.]+/g).map(Number);
 
@@ -257,7 +263,7 @@ describe("faceGlyphs", () => {
       expect(group.g, face).toHaveLength(2);
       expect(Object.values(group.a), face).toContain(scope.ink);
     }
-    expect(faceGlyphs(moss, "happy")[0].g).toHaveLength(1);
+    expect(faceGlyphs(oneEyed, "happy")[0].g).toHaveLength(1);
   });
 
   it("keeps each glyph on its eye", () => {
@@ -305,7 +311,7 @@ describe("faceGlyphs", () => {
     const worried = faceGlyphs(scope, "worried");
     expect(worried[0].g).toHaveLength(2);
     expect(worried.at(-1).cls).toBe("tama-sweat");
-    expect(faceGlyphs(moss, "worried")[0].g).toHaveLength(1);
+    expect(faceGlyphs(oneEyed, "worried")[0].g).toHaveLength(1);
   });
 
   it("raises each brow's inner end", () => {
@@ -315,9 +321,9 @@ describe("faceGlyphs", () => {
     // Mirrored: the inner ends meet at one height.
     expect(left[1] + left[3]).toBeCloseTo(right[1]);
 
-    const [tent] = faceGlyphs(moss, "worried")[0].g;
+    const [tent] = faceGlyphs(oneEyed, "worried")[0].g;
     const [x0, , dx0, dy0] = nums(tent.p);
-    expect(x0 + dx0).toBeCloseTo(moss.anchors.eyes[0].x + moss.anchors.eyes[0].w / 2);
+    expect(x0 + dx0).toBeCloseTo(oneEyed.anchors.eyes[0].x + oneEyed.anchors.eyes[0].w / 2);
     expect(dy0).toBeLessThan(0); // a tent, not a V
   });
 
@@ -424,7 +430,7 @@ describe("hueRotate", () => {
 
 describe("placement with a height", () => {
   it("stands a critter that tall, feet on the floor", () => {
-    const sprite = critterById("jelly").sprite;
+    const sprite = critterById("octocat").sprite;
     const box = spriteBox(sprite);
     const p = placement(sprite, { x0: 8, sitting: false, height: 5 });
     expect(p.scale * box.h).toBeCloseTo(5);
@@ -476,7 +482,7 @@ describe("hatTransform", () => {
 
 describe("wornGlyphs", () => {
   const scope = critterById("scope").sprite;
-  const moss = critterById("moss").sprite;
+  const oneEyed = { anchors: { eyes: [{ x: 8, y: 7, w: 4, h: 3, role: "lid" }] } };
 
   it("puts a goggle lens around each eye, and a strap across them", () => {
     const [goggles] = wornGlyphs(scope, "goggles");
@@ -500,7 +506,7 @@ describe("wornGlyphs", () => {
       expect(sy).toBeLessThan(e.y + e.h);
       expect(sy + sh).toBeGreaterThan(e.y);
     });
-    expect(wornGlyphs(moss, "goggles")[0].g).toHaveLength(2); // one-eyed: a strap and one lens
+    expect(wornGlyphs(oneEyed, "goggles")[0].g).toHaveLength(2); // one-eyed: a strap and one lens
   });
 
   it("wraps the scarf along the neck row, its tail animated", () => {
@@ -620,7 +626,7 @@ describe("cheering", () => {
     return n.r ? (inArms ? [[n.r, f]] : []) : armRects(n.g, inArms || !!n.arms, f);
   });
 
-  it.each(["ember", "volt", "moss", "faradaysie"])("%s raises its own side arms: a bar up from each, in its colour", (id) => {
+  it.each(["ember", "volt", "faradaysie", "agy", "codex"])("%s raises its own side arms: a bar up from each, in its colour", (id) => {
     const sprite = critterById(id).sprite;
     const arms = armRects(sprite.root);
     expect(arms.length).toBeGreaterThan(0);
@@ -635,15 +641,15 @@ describe("cheering", () => {
     });
   });
 
-  // Pinned against Moss's own sprite data, not just the test's own recursive
+  // Pinned against Faradaysie's own sprite data, not just the test's own recursive
   // walk above (armRects): both could share the same bug (e.g. dropping into
   // its second arm, nested one level deeper than the first — critterSprites.js
-  // moss's `arms` group), and the test above would never notice.
-  it("pins Moss's two raised bars explicitly", () => {
-    const moss = critterById("moss").sprite;
-    expect(cheerGlyphs(moss)).toEqual([
-      { r: [4, 6, 1, 4], a: { fill: "#2e9a56" }, cls: "tama-cheer" },
-      { r: [15, 6, 1, 4], a: { fill: "#2e9a56" }, cls: "tama-cheer tama-cheer2" },
+  // faradaysie's `arms` group), and the test above would never notice.
+  it("pins Faradaysie's two raised bars explicitly", () => {
+    const faradaysie = critterById("faradaysie").sprite;
+    expect(cheerGlyphs(faradaysie)).toEqual([
+      { r: [3, 5, 1, 4], a: { fill: "#6d1ba0" }, cls: "tama-cheer" },
+      { r: [16, 5, 1, 4], a: { fill: "#6d1ba0" }, cls: "tama-cheer tama-cheer2" },
     ]);
   });
 
@@ -659,7 +665,7 @@ describe("cheering", () => {
     expect(bar.a.fill).toBe("#111111");
   });
 
-  it.each(["scope", "jelly", "nox", "octocat"])("%s, with no side arms, waves its limb up beside its head", (id) => {
+  it.each(["scope", "nox", "octocat"])("%s, with no side arms, waves its limb up beside its head", (id) => {
     const sprite = critterById(id).sprite;
     expect(cheersWithLimb(sprite)).toBe(true);
     const [wave] = cheerGlyphs(sprite);

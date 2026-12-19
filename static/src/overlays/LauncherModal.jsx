@@ -246,7 +246,7 @@ export function filterBranches(all, query) {
 }
 
 // The RUN list: the built-in agents a pane can run (`installed`, see
-// offeredAgents), then the user's configured commands.
+// offeredAgents) sorted alphabetically, then the user's configured commands.
 //
 // Agent and command used to be separate sections — an AGENT pill plus a COMMAND
 // list — which read as two decisions but was really one, and picking Codex
@@ -255,7 +255,9 @@ export function filterBranches(all, query) {
 // with a built-in is dropped so "claude" doesn't appear twice.
 // Pure: exported for unit tests.
 export function launchTargets(commands, installed) {
-  const builtins = offeredAgents(installed).map(([id, meta]) => ({ id, label: meta.label, mode: "agent", agent: id }));
+  const builtins = offeredAgents(installed)
+    .map(([id, meta]) => ({ id, label: meta.label, mode: "agent", agent: id }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
   const reserved = new Set(Object.keys(AGENT_META));
   const custom = (commands || [])
     .filter((c) => !reserved.has((c.label || "").trim().toLowerCase()))
@@ -295,11 +297,14 @@ export function openLauncher(trackId) {
   model.value = launchDefault.value?.model || "default";
   effort.value = launchDefault.value?.effort || "default";
   profile.value = prefs.getLaunchProfile();
-  picked.value = "claude";
+  const initial = launchTargets(prefs.getCommands(), installedAgents.value);
+  const initialPick = initial.find((t) => t.id === "claude") || initial[0] || null;
+  picked.value = initialPick?.id || "claude";
   for (const s of Object.values(cliAgents)) {
     s.model.value = "default";
     s.effort.value = "default";
   }
+  if (initialPick && CLI_AGENTS[initialPick.agent]) loadCliModels(initialPick.agent);
   track("overlay.open", { which: "launcher" });
   // Fetch fresh each open: worktrees and branches change outside periscope.
   catalog.value = null;
@@ -459,9 +464,17 @@ export function LauncherModal() {
   }, []);
 
   const trackId = target.value;
+  const commands = prefs.getCommands();
+  const targets = trackId == null ? [] : launchTargets(commands, installedAgents.value);
+  const current = targets.find((t) => t.id === picked.value) || targets[0] || null;
+  // If installedAgents arrives after openLauncher() and drops Claude, `current`
+  // falls back to a CLI agent without pickTarget() running — fetch its models.
+  useEffect(() => {
+    if (trackId != null && current && CLI_AGENTS[current.agent]) loadCliModels(current.agent);
+  }, [trackId, current?.agent]);
+
   if (trackId == null) return null;
 
-  const commands = prefs.getCommands();
   const bs = branches.value;
   // Branch picker shows when the track has live branches OR a repo on its
   // registry row (an EMPTY repo-backed goal track can still "+ new branch…" —
@@ -495,8 +508,6 @@ export function LauncherModal() {
     close();
   }
 
-  const targets = launchTargets(commands, installedAgents.value);
-  const current = targets.find((t) => t.id === picked.value) || targets[0];
   const query = branchQuery.value.trim();
   const shown = query
     ? filterBranches(bs, query).slice(0, 24)
@@ -569,7 +580,7 @@ export function LauncherModal() {
                   value={newBranchName.value}
                   onInput={(e) => { newBranchName.value = e.target.value; }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") run(current);
+                    if (e.key === "Enter" && current) run(current);
                   }}
                 />
               )}
@@ -586,8 +597,8 @@ export function LauncherModal() {
             {targets.map((t) => (
               <button
                 key={t.id}
-                class={`launcher-target${t.id === current.id ? " is-active" : ""}`}
-                aria-pressed={t.id === current.id}
+                class={`launcher-target${t.id === current?.id ? " is-active" : ""}`}
+                aria-pressed={t.id === current?.id}
                 data-label={t.label}
                 onClick={() => pickTarget(t)}
                 onDblClick={() => run(t)}
@@ -605,17 +616,23 @@ export function LauncherModal() {
             ))}
           </div>
           <div class="launcher-options">
-            <div class="launcher-options-head">
-              <TargetMark t={current} />
-              <h3>{current.label}</h3>
-            </div>
-            <TargetOptions t={current} cliModels={cliAgents[current.agent]?.models.value} />
-            <div class="launcher-options-foot">
-              <span class="launcher-options-hint">⏎ on a service or Launch starts it · or double-click a service</span>
-              <button ref={launchRef} class="launcher-launch" onClick={() => run(current)}>
-                Launch {current.label}
-              </button>
-            </div>
+            {current ? (
+              <>
+                <div class="launcher-options-head">
+                  <TargetMark t={current} />
+                  <h3>{current.label}</h3>
+                </div>
+                <TargetOptions t={current} cliModels={cliAgents[current.agent]?.models.value} />
+                <div class="launcher-options-foot">
+                  <span class="launcher-options-hint">⏎ on a service or Launch starts it · or double-click a service</span>
+                  <button ref={launchRef} class="launcher-launch" onClick={() => run(current)}>
+                    Launch {current.label}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div class="launcher-empty">No agents or commands available.</div>
+            )}
           </div>
         </div>
       </div>

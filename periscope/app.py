@@ -10,9 +10,11 @@ import asyncio
 import os
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from periscope import config as cfg
 from periscope.channels import _mcp_listener
 from periscope.config import MCP_SOCKET_PATH, STATIC
 from periscope.git_pr import prewarm_pr_cache
@@ -217,6 +219,16 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.middleware("http")
+async def _check_origin(request: Request, call_next):
+    """Block cross-origin state-changing requests (including CORS-simple POSTs
+    without a JSON body such as /api/window/new) from arbitrary websites."""
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not cfg.is_allowed_origin(request.headers.get("origin")):
+        return JSONResponse({"detail": "forbidden origin"}, status_code=403)
+    return await call_next(request)
+
 
 # Route mounts. Order doesn't matter functionally — FastAPI dispatches
 # by path — but we mount them before the static catch-all below so

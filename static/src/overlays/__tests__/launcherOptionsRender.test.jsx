@@ -2,8 +2,9 @@
 // only: Claude's pickers on an agy or codex tab would do nothing.
 
 import render from "preact-render-to-string";
-import { describe, expect, it } from "vitest";
-import { TargetOptions } from "../LauncherModal.jsx";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { installedAgents } from "../../store.js";
+import { LauncherModal, openLauncher, TargetOptions } from "../LauncherModal.jsx";
 
 const CLAUDE = { id: "claude", label: "Claude", mode: "agent", agent: "claude" };
 const AGY = { id: "antigravity", label: "Antigravity", mode: "agent", agent: "antigravity" };
@@ -48,5 +49,30 @@ describe("<TargetOptions>", () => {
 
   it("gives a command a line, not pickers", () => {
     expect(render(<TargetOptions t={{ id: "cmd:vim", label: "vim", mode: "shell", exec: "vim" }} />)).toContain("<code>vim</code>");
+  });
+});
+
+describe("<LauncherModal> fallback targets", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    installedAgents.value = null;
+  });
+
+  it("loads CLI models when Claude is absent and the fallback target is a CLI agent", async () => {
+    const urls = [];
+    vi.stubGlobal("fetch", async (url) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => ({ models: [{ id: "gpt-6", label: "GPT-6", efforts: [] }] }) };
+    });
+    installedAgents.value = ["codex"];
+    openLauncher("/repo");
+    expect(urls).toContain("/api/open/codex-models");
+  });
+
+  it("renders cleanly without crashing when no agents or commands are available", () => {
+    vi.stubGlobal("fetch", async () => ({ ok: true, status: 200, json: async () => ({ repos: [], worktrees: [] }) }));
+    installedAgents.value = [];
+    openLauncher("/repo");
+    expect(render(<LauncherModal />)).toContain("No agents or commands available.");
   });
 });
