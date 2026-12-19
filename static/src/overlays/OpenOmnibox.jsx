@@ -11,9 +11,9 @@ import { useEscape } from "../hooks/useEscape.js";
 import { classify, completePath, parsePathRef } from "../open/classify.js";
 import { setLastSelected, setUI } from "../prefs.js";
 import { selectReviewsQueue } from "../split/alertFeed.js";
-import { railSelection } from "../store.js";
+import { installedAgents, railSelection } from "../store.js";
 import { track } from "../track.js";
-import { AGENT_META, apiCall, relTime } from "../util.js";
+import { apiCall, offeredAgents, relTime } from "../util.js";
 
 const open = signal(false);
 function openOmnibox() { open.value = true; track("overlay.open", { which: "open" }); }
@@ -103,6 +103,10 @@ export function OpenOmnibox() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [agent, setAgent] = useState("claude");
+  // The agents a pane can run; a pick no longer offered (Claude, if no pane
+  // finds it) falls to the first one that is.
+  const offered = offeredAgents(installedAgents.value);
+  const openAgent = offered.some(([name]) => name === agent) ? agent : (offered[0]?.[0] ?? agent);
   const [dirs, setDirs] = useState([]);   // GET /api/fs/dirs for a typed path
 
   // Window bridge + global ⌘K/⌘P summon. Registered once; persists while mounted.
@@ -162,7 +166,7 @@ export function OpenOmnibox() {
     setBusy(true); setError("");
     const data = await apiCall("open", "/api/open", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...descriptor, agent }),
+      body: JSON.stringify({ ...descriptor, agent: openAgent }),
     });
     setBusy(false);
     if (!data) { setError("open failed"); return; }
@@ -232,10 +236,10 @@ export function OpenOmnibox() {
       <div class="open-omnibox-card">
         {!jobsView && (
           <div class="launcher-branches">
-            {Object.entries(AGENT_META).map(([name, meta]) => (
+            {offered.map(([name, meta]) => (
               <button
                 key={name}
-                class={`launcher-branch${agent === name ? " is-active" : ""}`}
+                class={`launcher-branch${openAgent === name ? " is-active" : ""}`}
                 onClick={() => setAgent(name)}
               >
                 {meta.label}

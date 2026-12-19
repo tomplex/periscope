@@ -15,6 +15,12 @@ export const AGENT_META = {
   antigravity: { label: "Antigravity", glyph: "△", className: "icon-antigravity" },
 };
 
+// The AGENT_META entries a launch surface offers: those in `installed`
+// (/api/state installed_agents), or all of them before the first poll.
+export function offeredAgents(installed) {
+  return Object.entries(AGENT_META).filter(([id]) => !installed || installed.includes(id));
+}
+
 // "1 commit", "3 commits".
 export function plural(n, one, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;

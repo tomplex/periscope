@@ -37,9 +37,9 @@ import { MODELS } from "../models.js";
 import * as prefs from "../prefs.js";
 import { PROFILES, profileQuery, sendsProfile } from "../profiles.js";
 import { trackLabel } from "../split/railTree.js";
-import { accounts, launchDefault, tracks, windows } from "../store.js";
+import { accounts, installedAgents, launchDefault, tracks, windows } from "../store.js";
 import { track } from "../track.js";
-import { AGENT_META, apiCall } from "../util.js";
+import { AGENT_META, apiCall, offeredAgents } from "../util.js";
 
 // The open track id (or null). A signal so the singleton modal reacts.
 const target = signal(null);
@@ -245,7 +245,8 @@ export function filterBranches(all, query) {
   });
 }
 
-// The RUN list: the built-in agents, then the user's configured commands.
+// The RUN list: the built-in agents a pane can run (`installed`, see
+// offeredAgents), then the user's configured commands.
 //
 // Agent and command used to be separate sections — an AGENT pill plus a COMMAND
 // list — which read as two decisions but was really one, and picking Codex
@@ -253,8 +254,8 @@ export function filterBranches(all, query) {
 // vanished. They're all just launch targets; a command whose label collides
 // with a built-in is dropped so "claude" doesn't appear twice.
 // Pure: exported for unit tests.
-export function launchTargets(commands) {
-  const builtins = Object.entries(AGENT_META).map(([id, meta]) => ({ id, label: meta.label, mode: "agent", agent: id }));
+export function launchTargets(commands, installed) {
+  const builtins = offeredAgents(installed).map(([id, meta]) => ({ id, label: meta.label, mode: "agent", agent: id }));
   const reserved = new Set(Object.keys(AGENT_META));
   const custom = (commands || [])
     .filter((c) => !reserved.has((c.label || "").trim().toLowerCase()))
@@ -494,7 +495,7 @@ export function LauncherModal() {
     close();
   }
 
-  const targets = launchTargets(commands);
+  const targets = launchTargets(commands, installedAgents.value);
   const current = targets.find((t) => t.id === picked.value) || targets[0];
   const query = branchQuery.value.trim();
   const shown = query
