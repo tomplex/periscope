@@ -17,7 +17,7 @@
 //                      when it doesn't)
 //   - cwd=<path>     → land the tab in a worktree path we already know
 // With neither, the backend uses the track's repo (or ~/dev for a loose track).
-// The `account` param picks the Claude subscription (see run()).
+// The `account` param picks the Claude subscription (see launchQuery()).
 //
 // The opener (__periscopeOpenLauncher) takes the track id — the rail's "+ New
 // tab" row calls window.__periscopeOpenLauncher(trackId) (see Rail.jsx).
@@ -29,6 +29,7 @@
 import { computed, signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { multiAccount } from "../accounts.js";
+import { BrandMark } from "../chrome/BrandMark.jsx";
 import { BRAND_MARKS } from "../chrome/brandMarks.js";
 import { PIN_EFFORTS } from "../chrome/SpawnEffortPicker.jsx";
 import { useEscape } from "../hooks/useEscape.js";
@@ -42,6 +43,8 @@ import { AGENT_META, apiCall } from "../util.js";
 
 // The open track id (or null). A signal so the singleton modal reacts.
 const target = signal(null);
+// The element focused when the launcher opened, refocused on close.
+let opener = null;
 // The picked existing branch (its worktree path is the cwd we POST), or null.
 const pickedBranch = signal(null);
 // Non-null once the user opts to create a new branch: the typed name (may be "").
@@ -78,24 +81,36 @@ const picked = signal("claude");
 const agyModel = signal("default");
 const agyEffort = signal("default");
 
-// GET /api/open/antigravity-models: null until first loaded, [] when agy is
-// missing or the call failed. Loaded once per page: `agy models` takes ~1.5 s.
+// GET /api/open/antigravity-models: null while loading, [] when agy is missing
+// or the call failed. Loaded once per page (`agy models` takes ~1.5 s); a failed
+// call is tried again on the next pick of Antigravity.
 const agyModels = signal(null);
 let agyModelsRequested = false;
 
 function loadAgyModels() {
   if (agyModelsRequested) return;
   agyModelsRequested = true;
+  agyModels.value = null;
   apiCall("agy models", "/api/open/antigravity-models").then((data) => {
+    if (data == null) agyModelsRequested = false;
     agyModels.value = data?.models || [];
   });
 }
+
+const isAntigravity = (t) => t.agent === "antigravity";
 
 // The effort levels agy offers for `modelId`: none for "default" or a model
 // listed without levels. agy refuses a level its model lacks.
 // Pure: exported for unit tests.
 export function agyEfforts(models, modelId) {
   return (models || []).find((m) => m.id === modelId)?.efforts || [];
+}
+
+// The agy effort to keep when the model changes to `modelId`: a level the new
+// model lacks goes back to "default".
+// Pure: exported for unit tests.
+export function nextAgyEffort(models, modelId, effort) {
+  return agyEfforts(models, modelId).includes(effort) ? effort : "default";
 }
 
 // Whether a launch target should carry the account at all.
@@ -111,6 +126,33 @@ export function agyEfforts(models, modelId) {
 // Pure: exported for unit tests.
 export function sendsAccount(t) {
   return t?.mode === "agent" && (t.agent || "claude") === "claude";
+}
+
+// The /api/window/new params of a launch with `t` (a launchTargets() row) and
+// the launcher's `picks`, before the branch. mode="agent" lets the server build
+// the argv via config.build_agent_command(agent); mode="shell" carries a
+// literal exec.
+// Pure: exported for unit tests.
+export function launchQuery(t, picks) {
+  const qs = new URLSearchParams({ session: picks.session, agent: t.agent || "claude", mode: t.mode });
+  if (t.mode === "shell" && t.exec) qs.set("exec", t.exec);
+  // Always explicit, "default" included: the server re-runs the chooser when
+  // the param is ABSENT, so omitting it for account A let a launch the user
+  // pointed at A land on B whenever B was the chooser's answer.
+  if (sendsAccount(t)) qs.set("account", picks.account);
+  if (sendsProfile(t)) {
+    const prof = profileQuery(picks.profile);
+    if (prof) qs.set("profile", prof);
+    // Always explicit, "default" included: the server applies the header pin
+    // only when the param is ABSENT, so "default" is the per-launch opt-out.
+    qs.set("model", picks.model);
+    qs.set("effort", picks.effort);
+  }
+  if (isAntigravity(t)) {
+    qs.set("model", picks.agyModel);
+    qs.set("effort", picks.agyEffort);
+  }
+  return qs;
 }
 
 // Catalog payload (GET /api/open/catalog), or null until it loads. Lets the
@@ -232,6 +274,7 @@ function trackDefaultBranchOf(trackId) {
 }
 
 export function openLauncher(trackId) {
+  opener = typeof document === "undefined" ? null : document.activeElement;
   target.value = trackId;
   const bs = trackBranches(trackId, windows.value);
   pickedBranch.value = bs.length ? bs[0].branch : null;
@@ -263,6 +306,11 @@ function close() {
   pickedBranch.value = null;
   newBranchName.value = null;
   branchQuery.value = "";
+  // Launch took focus on open; without this it falls to <body>. Only an
+  // opener still on the page: the rail can redraw under the modal.
+  const from = opener;
+  opener = null;
+  if (from?.isConnected) from.focus?.({ preventScroll: true });
 }
 
 function pickExisting(branch) {
@@ -276,25 +324,18 @@ function startNewBranch() {
 
 function pickTarget(t) {
   picked.value = t.id;
-  if (t.mode === "agent" && t.agent === "antigravity") loadAgyModels();
+  if (isAntigravity(t)) loadAgyModels();
 }
 
 function pickAgyModel(id) {
   agyModel.value = id;
-  if (!agyEfforts(agyModels.value, id).includes(agyEffort.value)) agyEffort.value = "default";
+  agyEffort.value = nextAgyEffort(agyModels.value, id, agyEffort.value);
 }
 
 // A launch target's logo: its brand mark where brandMarks.js has one, else its glyph.
 function TargetMark({ t }) {
-  const mark = t.mode === "agent" ? BRAND_MARKS[t.agent] : null;
-  if (mark) {
-    return (
-      <svg class="launcher-target-mark" viewBox="0 0 24 24" aria-hidden="true" fill={mark.color}>
-        <path d={mark.path} />
-      </svg>
-    );
-  }
-  return <span class="launcher-target-mark" aria-hidden="true">{t.mode === "agent" ? AGENT_META[t.agent]?.glyph : "$"}</span>;
+  if (BRAND_MARKS[t.agent]) return <BrandMark brand={t.agent} class="launcher-target-mark" decorative />;
+  return <span class="launcher-target-mark" aria-hidden="true">{t.mode === "agent" ? AGENT_META[t.agent].glyph : "$"}</span>;
 }
 
 // One labelled row of option chips. `options` are ids or { id, label }.
@@ -309,6 +350,7 @@ function ChipRow({ label, options, value, onPick, titleFor }) {
             <button
               key={id}
               class={`launcher-branch${value === id ? " is-active" : ""}`}
+              aria-pressed={value === id}
               title={titleFor?.(id)}
               onClick={() => onPick(id)}
             >
@@ -322,12 +364,13 @@ function ChipRow({ label, options, value, onPick, titleFor }) {
 }
 
 // The options of the picked launch target. Claude's pickers mean nothing to the
-// others: the server sets them only on a Claude agent window.
-function TargetOptions({ t }) {
+// others: the server sets them only on a Claude agent window. `agyModels` is
+// the agyModels signal's value. Exported for render tests.
+export function TargetOptions({ t, agyModels: models }) {
   if (sendsProfile(t)) {
     return (
       <>
-        {multiAccount() && (
+        {multiAccount() && sendsAccount(t) && (
           <ChipRow label="Account" options={accounts.value} value={account.value} onPick={(id) => { account.value = id; }} />
         )}
         <ChipRow
@@ -360,14 +403,15 @@ function TargetOptions({ t }) {
       </>
     );
   }
-  if (t.mode === "agent" && t.agent === "antigravity") {
-    if (agyModels.value == null) return <div class="launcher-empty">Loading agy models…</div>;
-    const levels = agyEfforts(agyModels.value, agyModel.value);
+  if (isAntigravity(t)) {
+    if (models == null) return <div class="launcher-empty">Loading agy models…</div>;
+    if (!models.length) return <div class="launcher-empty">agy lists no models. Launch runs agy on its own settings.</div>;
+    const levels = agyEfforts(models, agyModel.value);
     return (
       <>
         <ChipRow
           label="Model"
-          options={[{ id: "default", label: "default" }, ...agyModels.value]}
+          options={[{ id: "default", label: "default" }, ...models]}
           value={agyModel.value}
           onPick={pickAgyModel}
           titleFor={(id) => (id === "default" ? "no override — agy's own model setting" : `agy --model ${id}`)}
@@ -420,34 +464,16 @@ export function LauncherModal() {
   const trackRepo = trackRepoOf(trackId);
   const showBranchPicker = bs.length > 0 || newBranchName.value != null || !!trackRepo;
 
-  // `t` is a launchTargets() row. mode="agent" lets the server build the argv
-  // via config.build_agent_command(agent) for BOTH agents; mode="shell" carries
-  // a literal exec. Previously Claude went through the shell path with
-  // exec="claude" while only Codex used the agent path — same launch, two
-  // mechanisms.
   async function run(t) {
-    const qs = new URLSearchParams({
+    const qs = launchQuery(t, {
       session: trackId,
-      agent: t.agent || "claude",
-      mode: t.mode,
+      account: account.value,
+      profile: profile.value,
+      model: model.value,
+      effort: effort.value,
+      agyModel: agyModel.value,
+      agyEffort: agyEffort.value,
     });
-    if (t.mode === "shell" && t.exec) qs.set("exec", t.exec);
-    // Always explicit, "default" included, like `model` below: the server
-    // re-runs the chooser when the param is ABSENT, so omitting it for
-    // account A (as accountQuery used to) let a launch the user pointed at A
-    // land on B whenever B was the chooser's answer.
-    if (sendsAccount(t)) qs.set("account", account.value);
-    const prof = sendsProfile(t) ? profileQuery(profile.value) : null;
-    if (prof) qs.set("profile", prof);
-    // Always explicit, "default" included: the server applies the header pin
-    // only when the param is ABSENT, so sending "default" is the per-launch
-    // opt-out. Omitting it would make the pin un-overridable from here.
-    if (sendsProfile(t)) qs.set("model", model.value);
-    if (sendsProfile(t)) qs.set("effort", effort.value);
-    if (t.mode === "agent" && t.agent === "antigravity") {
-      qs.set("model", agyModel.value);
-      qs.set("effort", agyEffort.value);
-    }
     const nb = newBranchName.value;
     if (nb?.trim()) {
       qs.set("branch", nb.trim());
@@ -577,7 +603,7 @@ export function LauncherModal() {
               <TargetMark t={current} />
               <h3>{current.label}</h3>
             </div>
-            <TargetOptions t={current} />
+            <TargetOptions t={current} agyModels={agyModels.value} />
             <div class="launcher-options-foot">
               <span class="launcher-options-hint">⏎ on a service or Launch starts it · or double-click a service</span>
               <button ref={launchRef} class="launcher-launch" onClick={() => run(current)}>
