@@ -76,41 +76,44 @@ const effort = signal("default");
 // The picked launchTargets() row id. Claude on every open.
 const picked = signal("claude");
 
-// Antigravity's model and effort for THIS launch, sent as `agy --model
-// --effort`. "default" leaves each to agy's own settings.
-const agyModel = signal("default");
-const agyEffort = signal("default");
+// The agents whose models the launcher lists from their own CLI, and the flags
+// their picks become on the agent's command line (config.build_agent_command).
+const CLI_AGENTS = {
+  antigravity: { cli: "agy", url: "/api/open/antigravity-models", modelFlag: "--model ", effortFlag: "--effort " },
+  codex: { cli: "codex", url: "/api/open/codex-models", modelFlag: "-m ", effortFlag: "-c model_reasoning_effort=" },
+};
 
-// GET /api/open/antigravity-models: null while loading, [] when agy is missing
-// or the call failed. Loaded once per page (`agy models` takes ~1.5 s); a failed
-// call is tried again on the next pick of Antigravity.
-const agyModels = signal(null);
-let agyModelsRequested = false;
+// Per CLI agent: its models (null while loading, [] when the CLI is missing or
+// the call failed) and its model and effort for THIS launch ("default" sends no
+// flag). The models load once per page (`agy models` takes ~1.5 s); a failed
+// call is tried again on the next pick of the agent.
+const cliAgents = Object.fromEntries(Object.keys(CLI_AGENTS).map((agent) => [agent, {
+  models: signal(null), model: signal("default"), effort: signal("default"), requested: false,
+}]));
 
-function loadAgyModels() {
-  if (agyModelsRequested) return;
-  agyModelsRequested = true;
-  agyModels.value = null;
-  apiCall("agy models", "/api/open/antigravity-models").then((data) => {
-    if (data == null) agyModelsRequested = false;
-    agyModels.value = data?.models || [];
+function loadCliModels(agent) {
+  const s = cliAgents[agent];
+  if (s.requested) return;
+  s.requested = true;
+  s.models.value = null;
+  apiCall(`${CLI_AGENTS[agent].cli} models`, CLI_AGENTS[agent].url).then((data) => {
+    if (data == null) s.requested = false;
+    s.models.value = data?.models || [];
   });
 }
 
-const isAntigravity = (t) => t.agent === "antigravity";
-
-// The effort levels agy offers for `modelId`: none for "default" or a model
+// The effort levels the CLI lists for `modelId`: none for "default" or a model
 // listed without levels. agy refuses a level its model lacks.
 // Pure: exported for unit tests.
-export function agyEfforts(models, modelId) {
+export function modelEfforts(models, modelId) {
   return (models || []).find((m) => m.id === modelId)?.efforts || [];
 }
 
-// The agy effort to keep when the model changes to `modelId`: a level the new
+// The effort to keep when the model changes to `modelId`: a level the new
 // model lacks goes back to "default".
 // Pure: exported for unit tests.
-export function nextAgyEffort(models, modelId, effort) {
-  return agyEfforts(models, modelId).includes(effort) ? effort : "default";
+export function nextEffort(models, modelId, effort) {
+  return modelEfforts(models, modelId).includes(effort) ? effort : "default";
 }
 
 // Whether a launch target should carry the account at all.
@@ -148,9 +151,9 @@ export function launchQuery(t, picks) {
     qs.set("model", picks.model);
     qs.set("effort", picks.effort);
   }
-  if (isAntigravity(t)) {
-    qs.set("model", picks.agyModel);
-    qs.set("effort", picks.agyEffort);
+  if (CLI_AGENTS[t.agent]) {
+    qs.set("model", picks.cliModel);
+    qs.set("effort", picks.cliEffort);
   }
   return qs;
 }
@@ -292,8 +295,10 @@ export function openLauncher(trackId) {
   effort.value = launchDefault.value?.effort || "default";
   profile.value = prefs.getLaunchProfile();
   picked.value = "claude";
-  agyModel.value = "default";
-  agyEffort.value = "default";
+  for (const s of Object.values(cliAgents)) {
+    s.model.value = "default";
+    s.effort.value = "default";
+  }
   track("overlay.open", { which: "launcher" });
   // Fetch fresh each open: worktrees and branches change outside periscope.
   catalog.value = null;
@@ -324,12 +329,7 @@ function startNewBranch() {
 
 function pickTarget(t) {
   picked.value = t.id;
-  if (isAntigravity(t)) loadAgyModels();
-}
-
-function pickAgyModel(id) {
-  agyModel.value = id;
-  agyEffort.value = nextAgyEffort(agyModels.value, id, agyEffort.value);
+  if (CLI_AGENTS[t.agent]) loadCliModels(t.agent);
 }
 
 // A launch target's logo: its brand mark where brandMarks.js has one, else its glyph.
@@ -364,9 +364,9 @@ function ChipRow({ label, options, value, onPick, titleFor }) {
 }
 
 // The options of the picked launch target. Claude's pickers mean nothing to the
-// others: the server sets them only on a Claude agent window. `agyModels` is
-// the agyModels signal's value. Exported for render tests.
-export function TargetOptions({ t, agyModels: models }) {
+// others: the server sets them only on a Claude agent window. `cliModels` is the
+// value of the target's cliAgents models signal. Exported for render tests.
+export function TargetOptions({ t, cliModels: models }) {
   if (sendsProfile(t)) {
     return (
       <>
@@ -403,32 +403,37 @@ export function TargetOptions({ t, agyModels: models }) {
       </>
     );
   }
-  if (isAntigravity(t)) {
-    if (models == null) return <div class="launcher-empty">Loading agy models…</div>;
-    if (!models.length) return <div class="launcher-empty">agy lists no models. Launch runs agy on its own settings.</div>;
-    const levels = agyEfforts(models, agyModel.value);
+  const spec = CLI_AGENTS[t.agent];
+  if (spec) {
+    const { cli } = spec;
+    const s = cliAgents[t.agent];
+    if (models == null) return <div class="launcher-empty">Loading {cli} models…</div>;
+    if (!models.length) return <div class="launcher-empty">{cli} lists no models. Launch runs {cli} on its own settings.</div>;
+    const levels = modelEfforts(models, s.model.value);
     return (
       <>
         <ChipRow
           label="Model"
           options={[{ id: "default", label: "default" }, ...models]}
-          value={agyModel.value}
-          onPick={pickAgyModel}
-          titleFor={(id) => (id === "default" ? "no override — agy's own model setting" : `agy --model ${id}`)}
+          value={s.model.value}
+          onPick={(id) => {
+            s.model.value = id;
+            s.effort.value = nextEffort(models, id, s.effort.value);
+          }}
+          titleFor={(id) => (id === "default" ? `no override — ${cli}'s own model setting` : `${cli} ${spec.modelFlag}${id}`)}
         />
         {levels.length > 0 && (
           <ChipRow
             label="Effort"
             options={["default", ...levels]}
-            value={agyEffort.value}
-            onPick={(id) => { agyEffort.value = id; }}
-            titleFor={(id) => (id === "default" ? "no override — the model's own level" : `agy --effort ${id}`)}
+            value={s.effort.value}
+            onPick={(id) => { s.effort.value = id; }}
+            titleFor={(id) => (id === "default" ? `no override — ${cli}'s own setting` : `${cli} ${spec.effortFlag}${id}`)}
           />
         )}
       </>
     );
   }
-  if (t.mode === "agent") return <div class="launcher-empty">{t.label} runs on its own model and effort settings.</div>;
   return (
     <div class="launcher-empty">
       {t.exec ? <>Runs <code>{t.exec}</code> in the branch's worktree.</> : "Opens a shell in the branch's worktree."}
@@ -471,8 +476,8 @@ export function LauncherModal() {
       profile: profile.value,
       model: model.value,
       effort: effort.value,
-      agyModel: agyModel.value,
-      agyEffort: agyEffort.value,
+      cliModel: cliAgents[t.agent]?.model.value,
+      cliEffort: cliAgents[t.agent]?.effort.value,
     });
     const nb = newBranchName.value;
     if (nb?.trim()) {
@@ -603,7 +608,7 @@ export function LauncherModal() {
               <TargetMark t={current} />
               <h3>{current.label}</h3>
             </div>
-            <TargetOptions t={current} agyModels={agyModels.value} />
+            <TargetOptions t={current} cliModels={cliAgents[current.agent]?.models.value} />
             <div class="launcher-options-foot">
               <span class="launcher-options-hint">⏎ on a service or Launch starts it · or double-click a service</span>
               <button ref={launchRef} class="launcher-launch" onClick={() => run(current)}>

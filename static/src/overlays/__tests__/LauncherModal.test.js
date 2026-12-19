@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agyEfforts, launchQuery, nextAgyEffort, sendsAccount } from "../LauncherModal.jsx";
+import { launchQuery, modelEfforts, nextEffort, sendsAccount } from "../LauncherModal.jsx";
 
 const PICKS = {
   session: "/repo",
@@ -7,8 +7,8 @@ const PICKS = {
   profile: "full",
   model: "opus",
   effort: "high",
-  agyModel: "gemini-4-neon",
-  agyEffort: "xhigh",
+  cliModel: "gemini-4-neon",
+  cliEffort: "xhigh",
 };
 const params = (t, picks = PICKS) => Object.fromEntries(launchQuery(t, picks));
 
@@ -28,8 +28,11 @@ describe("launchQuery", () => {
       session: "/repo", agent: "antigravity", mode: "agent", model: "gemini-4-neon", effort: "xhigh",
     });
   });
-  it("sends codex no model, effort, account or profile", () => {
-    expect(params({ mode: "agent", agent: "codex" })).toEqual({ session: "/repo", agent: "codex", mode: "agent" });
+  it("sends codex its own model and effort, and no account or profile", () => {
+    const picks = { ...PICKS, cliModel: "gpt-6.2-sol", cliEffort: "default" };
+    expect(params({ mode: "agent", agent: "codex" }, picks)).toEqual({
+      session: "/repo", agent: "codex", mode: "agent", model: "gpt-6.2-sol", effort: "default",
+    });
   });
   it("sends a command its exec, and a shell nothing else", () => {
     expect(params({ mode: "shell", exec: "vim" })).toEqual({ session: "/repo", agent: "claude", mode: "shell", exec: "vim" });
@@ -37,36 +40,36 @@ describe("launchQuery", () => {
   });
 });
 
-describe("nextAgyEffort", () => {
+describe("nextEffort", () => {
   const models = [
     { id: "gemini-4-neon", efforts: ["low", "medium", "high", "xhigh"] },
     { id: "gemini-4-carbon", efforts: ["low", "medium", "high"] },
   ];
   it("drops a level the new model lacks", () => {
     // agy refuses `--model gemini-4-carbon --effort xhigh`.
-    expect(nextAgyEffort(models, "gemini-4-carbon", "xhigh")).toBe("default");
+    expect(nextEffort(models, "gemini-4-carbon", "xhigh")).toBe("default");
   });
   it("keeps a level the new model has", () => {
-    expect(nextAgyEffort(models, "gemini-4-carbon", "high")).toBe("high");
+    expect(nextEffort(models, "gemini-4-carbon", "high")).toBe("high");
   });
   it("keeps default", () => {
-    expect(nextAgyEffort(models, "gemini-4-carbon", "default")).toBe("default");
+    expect(nextEffort(models, "gemini-4-carbon", "default")).toBe("default");
   });
 });
 
-describe("agyEfforts", () => {
+describe("modelEfforts", () => {
   const models = [
     { id: "gemini-4-carbon", label: "Gemini Carbon", efforts: ["low", "medium", "high"] },
     { id: "gemini-pro-orchestrator", label: "Orchestrator (Carbon)", efforts: [] },
   ];
   it("offers only the levels agy lists for the model", () => {
     // agy refuses `--effort xhigh` for gemini-4-carbon.
-    expect(agyEfforts(models, "gemini-4-carbon")).toEqual(["low", "medium", "high"]);
+    expect(modelEfforts(models, "gemini-4-carbon")).toEqual(["low", "medium", "high"]);
   });
   it("offers none for a model without levels, for default, or before the list loads", () => {
-    expect(agyEfforts(models, "gemini-pro-orchestrator")).toEqual([]);
-    expect(agyEfforts(models, "default")).toEqual([]);
-    expect(agyEfforts(null, "gemini-4-carbon")).toEqual([]);
+    expect(modelEfforts(models, "gemini-pro-orchestrator")).toEqual([]);
+    expect(modelEfforts(models, "default")).toEqual([]);
+    expect(modelEfforts(null, "gemini-4-carbon")).toEqual([]);
   });
 });
 
