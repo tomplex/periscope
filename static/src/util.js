@@ -40,12 +40,15 @@ export function escapeHtml(s) {
     .replace(/'/g, "&#39;");
 }
 
-export function targetQuery(target) {
+export function splitTarget(target) {
   // target looks like "session:index" — but session may contain ":" if any
   // session name has one (rare in tmux but legal). Split on the last ":".
   const i = target.lastIndexOf(":");
-  const session = target.slice(0, i);
-  const index = target.slice(i + 1);
+  return [target.slice(0, i), target.slice(i + 1)];
+}
+
+export function targetQuery(target) {
+  const [session, index] = splitTarget(target);
   return `session=${encodeURIComponent(session)}&index=${encodeURIComponent(index)}`;
 }
 

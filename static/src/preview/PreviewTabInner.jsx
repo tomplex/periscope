@@ -12,7 +12,9 @@ import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { confirmDialog } from "../overlays/Dialog.jsx";
 import { activeTarget, docRefreshNonce, openFileTab } from "../store.js";
+import { splitTarget } from "../util.js";
 
 // Encode "session:index" as base64url for the /api/fs/render path token.
 // btoa() is bytes-from-string, so the input must be ASCII-safe; tmux
@@ -214,7 +216,7 @@ export function PreviewTabInner({ entry, active = true }) {
         setState({ loading: false, error: "no active pane", content: null, lang: null, resolved: null });
         return;
       }
-      const [session, indexStr] = target.split(":");
+      const [session, indexStr] = splitTarget(target);
       const params = new URLSearchParams({
         session, index: indexStr, path: entry.path,
       });
@@ -240,7 +242,7 @@ export function PreviewTabInner({ entry, active = true }) {
     return () => { alive = false; };
     // docRefreshNonce is ⌘R's explicit "now" pull; refreshTick is the mtime
     // poller's. Both land here so there is one re-read path, not two.
-  }, [entry.path, active, editing, refreshTick, docRefreshNonce.value]);
+  }, [entry.path, target, active, editing, refreshTick, docRefreshNonce.value]);
 
   // Auto-refresh: while this tab is visible, watch the file's mtime and let a
   // change drive the fetch effect above. Replaces the close-and-reopen cycle
@@ -256,7 +258,7 @@ export function PreviewTabInner({ entry, active = true }) {
     let alive = true;
     let timer = null;
     seenMtime.current = null;   // re-baseline when the path or pane changes
-    const [session, indexStr] = target.split(":");
+    const [session, indexStr] = splitTarget(target);
     const params = new URLSearchParams({ session, index: indexStr, path: entry.path });
 
     async function probe() {
@@ -421,7 +423,7 @@ export function PreviewTabInner({ entry, active = true }) {
     if (!editor || !editingRef.current || saving || !target) return;
     setSaving(true);
     setSaveError(null);
-    const [session, indexStr] = target.split(":");
+    const [session, indexStr] = splitTarget(target);
     try {
       const res = await fetch("/api/fs/write", {
         method: "POST",
@@ -461,9 +463,13 @@ export function PreviewTabInner({ entry, active = true }) {
   }
 
   // Leaving edit mode always re-reads from disk (the fetch effect), so
-  // unsaved work is genuinely gone — confirm before discarding it.
-  function stopEditing() {
-    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+  // unsaved work is genuinely gone — confirm before discarding it. Uses
+  // confirmDialog, never window.confirm (which WKWebView/Tauri silently no-ops).
+  async function stopEditing() {
+    if (dirty) {
+      const ok = await confirmDialog("Discard unsaved changes?", { okLabel: "Discard", danger: true });
+      if (!ok) return;
+    }
     setEditing(false);
     setConflict(false);
     setSaveError(null);
@@ -484,7 +490,7 @@ export function PreviewTabInner({ entry, active = true }) {
 
   async function reveal() {
     if (!target) return;
-    const [session, indexStr] = target.split(":");
+    const [session, indexStr] = splitTarget(target);
     const params = new URLSearchParams({
       session, index: indexStr, path: entry.path, action: "reveal",
     });
