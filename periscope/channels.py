@@ -29,7 +29,6 @@ import contextlib
 import json
 import os
 import shlex
-import tempfile
 import threading
 import time
 import uuid
@@ -40,7 +39,7 @@ from periscope import agent_processes, config, store, tracks, usage
 from periscope import tmux as tmux_mod
 from periscope.config import MCP_SOCKET_PATH
 from periscope.log import log
-from periscope.panes import list_windows, note_action, note_focus
+from periscope.panes import antigravity_composer_shown, list_windows, note_action, note_focus
 from periscope.pids import _attach_git_then_resolve_pids, stamp_new_window
 from periscope.pids import window_by_pid as _resolve_window_by_pid
 from periscope.store import get_window, set_window_fields
@@ -583,22 +582,7 @@ async def spawn_claude_with_prompt(
             await asyncio.sleep(0.5)
             break
 
-    # Paste the prompt, because send-keys strips embedded newlines (docs/invariants.md, invariant 5).
-    try:
-        bracketed_paste(target, prompt)
-        # Same 100ms bracketed-paste delay as /api/send — without it the Enter
-        # can land before the paste applies, submitting empty input.
-        await asyncio.sleep(0.1)
-        _tmux_checked("send-keys", "-t", target, "Enter")
-    except RuntimeError as e:
-        # The caller reports a failed spawn, so leave no Claude behind whose prompt was not submitted.
-        # A kill that fails only logs: the caller still needs SpawnFailed.
-        try:
-            _tmux_checked("kill-window", "-t", target)
-        except RuntimeError as kill_error:
-            log.warning("spawn: %s keeps a Claude after a failed prompt: %s", target, kill_error)
-        raise SpawnFailed(str(e)) from e
-
+    await _submit_prompt(target, prompt)
     pid, pane_id = _stamp_spawned(target, name, track_id)
     return {
         "target": target,
@@ -611,35 +595,40 @@ async def spawn_claude_with_prompt(
     }
 
 
-# agy makes its conversation ~2 s after it starts with a prompt.
+# agy signs in before it draws its composer: ~1 s, more on a slow network.
+AGY_COMPOSER_WAIT_S = 15.0
+# agy makes its conversation ~2 s after it takes its first prompt.
 AGY_CONVERSATION_WAIT_S = 20.0
 
 
 async def spawn_antigravity_with_prompt(
     cwd: str, track_id: str | None, prompt: str, *, session: str, name: str | None = None
 ) -> Spawned:
-    """Create a tmux window in `session` running `agy` in `cwd` with `prompt`, stamp a fresh @periscope_id, and
-    (when given) tag the pane into `track_id`. agy has no flag that names a new conversation, so the answer's
-    session_id is the conversation agy holds open, or None when none shows within AGY_CONVERSATION_WAIT_S."""
+    """Create a tmux window in `session` running `agy` in `cwd`, wait for its composer, paste `prompt`, stamp a
+    fresh @periscope_id, and (when given) tag the pane into `track_id`. agy has no flag that names a new
+    conversation, so the answer's session_id is the conversation agy holds open once it takes the prompt, or None
+    when none shows within AGY_CONVERSATION_WAIT_S."""
     index = _new_window(session, cwd, name, [])
     target = f"{session}:{index}"
-    # send-keys drops newlines (docs/invariants.md, invariant 5), so the prompt reaches agy's argv through a file.
-    fd, prompt_file = tempfile.mkstemp(prefix="periscope-agy-prompt-", suffix=".txt")
-    with os.fdopen(fd, "w") as f:
-        f.write(prompt)
-    try:
-        await asyncio.sleep(0.1)  # Let the shell rc finish, as for Claude.
-        agy_cmd = shlex.join([*config.build_agent_command("antigravity", cwd=cwd), "-i"])
-        tmux("send-keys", "-t", target, f'{agy_cmd} "$(cat {shlex.quote(prompt_file)})"', "Enter")
-        pid, pane_id = _stamp_spawned(target, name, track_id)
-        pane_pid = int(tmux("display-message", "-t", target, "-p", "#{pane_pid}").strip() or 0)
-        session_id = None
-        deadline = time.monotonic() + AGY_CONVERSATION_WAIT_S
-        while session_id is None and time.monotonic() < deadline:
-            await asyncio.sleep(0.5)
-            session_id = await asyncio.to_thread(agent_processes.antigravity_conversation, pane_pid)
-    finally:
-        os.unlink(prompt_file)  # The shell has read it into agy's argv by now.
+    await asyncio.sleep(0.1)  # Let the shell rc finish, as for Claude.
+    # The prompt is pasted, never put in argv: resurrect's `~claude` match reads the command line, and its save file
+    # holds one line for each pane.
+    tmux("send-keys", "-t", target, shlex.join(config.build_agent_command("antigravity", cwd=cwd)), "Enter")
+    deadline = time.monotonic() + AGY_COMPOSER_WAIT_S
+    while not antigravity_composer_shown(_plain_pane_snapshot(target)):
+        if time.monotonic() > deadline:
+            # No key goes to another screen: an Enter in agy's folder-trust dialog trusts the folder.
+            _kill_unprompted(target)
+            raise SpawnFailed(f"agy showed no composer in {AGY_COMPOSER_WAIT_S:.0f} s")
+        await asyncio.sleep(0.1)
+    await _submit_prompt(target, prompt)
+    pid, pane_id = _stamp_spawned(target, name, track_id)
+    pane_pid = int(tmux("display-message", "-t", target, "-p", "#{pane_pid}").strip() or 0)
+    session_id = None
+    deadline = time.monotonic() + AGY_CONVERSATION_WAIT_S
+    while session_id is None and time.monotonic() < deadline:
+        await asyncio.sleep(0.5)
+        session_id = await asyncio.to_thread(agent_processes.antigravity_conversation, pane_pid)
     if session_id is None:
         log.warning("spawn: no agy conversation under %s after %ss", target, AGY_CONVERSATION_WAIT_S)
     return {
@@ -651,6 +640,30 @@ async def spawn_antigravity_with_prompt(
         "session_id": session_id,
         "account": None,
     }
+
+
+async def _submit_prompt(target: str, prompt: str) -> None:
+    """Paste `prompt` into the agent's composer and submit it. On a tmux failure, kill the window and raise
+    SpawnFailed."""
+    # Paste the prompt, because send-keys strips embedded newlines (docs/invariants.md, invariant 5).
+    try:
+        bracketed_paste(target, prompt)
+        # Same 100ms bracketed-paste delay as /api/send — without it the Enter
+        # can land before the paste applies, submitting empty input.
+        await asyncio.sleep(0.1)
+        _tmux_checked("send-keys", "-t", target, "Enter")
+    except RuntimeError as e:
+        _kill_unprompted(target)
+        raise SpawnFailed(str(e)) from e
+
+
+def _kill_unprompted(target: str) -> None:
+    # The caller reports a failed spawn, so leave no agent behind whose prompt was not submitted.
+    # A kill that fails only logs: the caller still needs SpawnFailed.
+    try:
+        _tmux_checked("kill-window", "-t", target)
+    except RuntimeError as kill_error:
+        log.warning("spawn: %s keeps an agent after a failed prompt: %s", target, kill_error)
 
 
 def _new_window(session: str, cwd: str, name: str | None, env: list[str]) -> int:

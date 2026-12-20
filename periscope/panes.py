@@ -1119,6 +1119,12 @@ def antigravity_state(content: str) -> str:
     return "unknown" if layout is None else _agy_state(layout[0], layout[2])
 
 
+def antigravity_composer_shown(content: str) -> bool:
+    """True when agy draws its composer, which takes a paste. Its sign-in screen and its folder-trust dialog have
+    none: an Enter there picks an option."""
+    return _agy_layout(content) is not None
+
+
 def _agy_state(rows: list[str], progress: int | None) -> str:
     parts = _AGY_GAP_RE.split(rows[-1].strip())
     if " · " not in parts[-1]:

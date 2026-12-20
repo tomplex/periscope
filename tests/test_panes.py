@@ -32,6 +32,7 @@ from periscope.panes import (
     _agent_last_seen,
     _focused_at,
     _spinner_last_seen,
+    antigravity_composer_shown,
     antigravity_screen,
     antigravity_state,
     composer_holds,
@@ -2192,6 +2193,12 @@ def test_antigravity_state_does_not_take_a_transcript_separator_for_the_composer
     # The 60-column rule over a sent message has a `>` row under it too.
     content = (_AGY_FIXTURES / "working_tasks.txt").read_text().rsplit("\x1b[94m>\x1b[39m\n", 1)[0]
     assert antigravity_state(content + "esc to cancel   auto · Gemini 4 Neon · high\n") == "unknown"
+
+
+@pytest.mark.parametrize(("screen", "shown"), [("idle", True), ("composing", True), ("login", False)])
+def test_antigravity_composer_shown_only_where_a_paste_lands_in_it(screen, shown):
+    # The login menu, like the folder-trust dialog, takes an Enter as a choice.
+    assert antigravity_composer_shown((_AGY_FIXTURES / f"{screen}.txt").read_text()) is shown
 
 
 def test_antigravity_state_ignores_a_spinner_far_above_the_composer():
