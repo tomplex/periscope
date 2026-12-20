@@ -145,6 +145,7 @@ def test_start_spawns_claude_in_the_worktree(client, worktree, spawn, place, ema
         "pid": "k",
         "path": "/repos/api-wt",
         "reused": False,
+        "agent": "claude",
         "session_id": SID,
         "email": "you@example.com",
     }
@@ -167,7 +168,7 @@ def test_a_claude_on_the_branch_is_reported_not_prompted(client, windows, worktr
     windows.return_value = [_win()]
     branch_spawn._recent_spawn[KEY] = time.monotonic()
     r = client.post("/api/linear/start", json=BODY)
-    assert r.status_code == 200 and r.json() == {"mode": "existing", "pid": "p1"}
+    assert r.status_code == 200 and r.json() == {"mode": "existing", "pid": "p1", "agent": "claude"}
     assert branch_spawn._recent_spawn == {}
     worktree.assert_not_called()
     spawn.assert_not_called()
@@ -177,7 +178,7 @@ def test_a_claude_on_the_branch_is_reported_not_prompted(client, windows, worktr
 def test_a_claude_without_a_channel_on_the_branch_is_reported(client, windows, worktree, spawn):
     # Started by hand, or spawned a moment ago: a second Claude would edit the same worktree.
     windows.return_value = [_win(channel_attached=False)]
-    assert client.post("/api/linear/start", json=BODY).json() == {"mode": "existing", "pid": "p1"}
+    assert client.post("/api/linear/start", json=BODY).json() == {"mode": "existing", "pid": "p1", "agent": "claude"}
     spawn.assert_not_called()
 
 
@@ -194,7 +195,7 @@ def test_a_claude_in_another_repo_with_the_same_folder_name_does_not_count(clien
 def test_a_repo_path_with_a_trailing_slash_finds_the_claude(client, windows, worktree, spawn):
     windows.return_value = [_win()]
     r = client.post("/api/linear/start", json={**BODY, "repo": "/repos/api/"})
-    assert r.json() == {"mode": "existing", "pid": "p1"}
+    assert r.json() == {"mode": "existing", "pid": "p1", "agent": "claude"}
     worktree.assert_not_called()
 
 
@@ -218,7 +219,7 @@ def test_a_start_that_sees_its_claude_before_it_attaches_keeps_the_record(
     # Clearing it there would let a prepare, which needs an attached Claude, spawn a twin.
     assert client.post("/api/linear/start", json=BODY).json()["mode"] == "spawned"
     windows.return_value = [_win(pid="k", channel_attached=False)]
-    assert client.post("/api/linear/start", json=BODY).json() == {"mode": "existing", "pid": "k"}
+    assert client.post("/api/linear/start", json=BODY).json() == {"mode": "existing", "pid": "k", "agent": "claude"}
     r = prepare([_win(pid="k", channel_attached=False)])
     assert r.status_code == 409 and "attached" in r.json()["detail"] and spawn.call_count == 1
 
@@ -301,6 +302,7 @@ def test_a_pr_start_checks_the_pr_out_and_links_it(client, no_pr_worktree, fetch
         "pid": "k",
         "path": "/repos/api-pr",
         "reused": False,
+        "agent": "claude",
         "session_id": SID,
         "email": "you@example.com",
     }
@@ -344,7 +346,7 @@ def test_a_pr_start_uses_the_worktree_already_on_the_pr(client, mocker, fetch, s
 
 def test_a_claude_on_the_pr_branch_is_reported(client, windows, no_pr_worktree, fetch, spawn):
     windows.return_value = [_win(branch="pr-812")]
-    assert client.post("/api/linear/start", json=PR_BODY).json() == {"mode": "existing", "pid": "p1"}
+    assert client.post("/api/linear/start", json=PR_BODY).json() == {"mode": "existing", "pid": "p1", "agent": "claude"}
     fetch.assert_not_called()
     spawn.assert_not_called()
 
@@ -510,7 +512,7 @@ def resume(mocker, stamp):
 def test_resume_opens_the_session_again_and_links_the_ticket(client, transcript, git, resume, stamp, email, tmp_path):
     r = client.post("/api/linear/resume", json=RESUME_BODY)
     assert r.status_code == 200
-    assert r.json() == {"mode": "resumed", "pid": "r1", "session_id": SID, "email": "you@example.com"}
+    assert r.json() == {"mode": "resumed", "pid": "r1", "agent": "claude", "session_id": SID, "email": "you@example.com"}
     args, kwargs = resume.call_args
     assert args == ("resumes", f"{CLAUDE_EXEC} --resume {SID}", SID, "resume")
     assert kwargs == {"account": "b"}
@@ -530,7 +532,7 @@ def test_an_idle_closed_session_comes_back_with_its_pid(client, transcript, git,
 def test_a_claude_on_the_start_branch_is_reported_not_resumed(client, windows, transcript, git, resume):
     windows.return_value = [_win()]
     r = client.post("/api/linear/resume", json=RESUME_BODY)
-    assert r.status_code == 200 and r.json() == {"mode": "existing", "pid": "p1"}
+    assert r.status_code == 200 and r.json() == {"mode": "existing", "pid": "p1", "agent": "claude"}
     resume.assert_not_called()
 
 

@@ -52,18 +52,19 @@ def note_spawn(key: tuple[str, str]) -> None:
     _recent_spawn[key] = time.monotonic()
 
 
-async def spawn(key: tuple[str, str], worktree: str, prompt: str, name: str | None = None) -> channels.Spawned:
-    """Spawn Claude in `worktree` with `prompt`, in the repo's default track, and place it in the rail.
-    A `name` names the window and pins it against the narrator."""
+async def spawn(
+    key: tuple[str, str], worktree: str, prompt: str, name: str | None = None, agent: str = "claude"
+) -> channels.Spawned:
+    """Spawn `agent` (Claude or agy) in `worktree` with `prompt`, in the repo's default track, and place it in the
+    rail. A `name` names the window and pins it against the narrator."""
     anchored = await asyncio.to_thread(open_ops.resolve_worktree_session, worktree)
     if not anchored:
         # The worktree exists, so this is git failing in periscope, not a bad request.
         raise HTTPException(502, f"{worktree} is not inside a git repo")
     session, project = anchored
     try:
-        spawned = await channels.spawn_claude_with_prompt(
-            worktree, tracks.repo_default_track(project["repo"]), prompt, session=session, name=name
-        )
+        start = channels.spawn_antigravity_with_prompt if agent == "antigravity" else channels.spawn_claude_with_prompt
+        spawned = await start(worktree, tracks.repo_default_track(project["repo"]), prompt, session=session, name=name)
     except channels.SpawnFailed as e:
         raise HTTPException(502, f"spawn failed: {e}") from e
     note_spawn(key)

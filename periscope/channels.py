@@ -29,13 +29,14 @@ import contextlib
 import json
 import os
 import shlex
+import tempfile
 import threading
 import time
 import uuid
 from collections.abc import Callable
 from typing import Any, TypedDict
 
-from periscope import config, store, tracks, usage
+from periscope import agent_processes, config, store, tracks, usage
 from periscope import tmux as tmux_mod
 from periscope.config import MCP_SOCKET_PATH
 from periscope.log import log
@@ -520,8 +521,8 @@ class Spawned(TypedDict):
     index: int
     pid: str
     pane_id: str
-    session_id: str  # the Claude session, started with --session-id
-    account: str  # the account id the Claude runs on
+    session_id: str | None  # Claude's --session-id, or the conversation agy holds open (None: none seen)
+    account: str | None  # the account id the Claude runs on; None for agy
 
 
 async def spawn_claude_with_prompt(
@@ -544,58 +545,14 @@ async def spawn_claude_with_prompt(
     Async because Claude's TUI needs ~1.5s to mount before it can absorb a
     paste — time.sleep here would block the event loop for every other
     pane's MCP connection sharing it."""
-    # Create the session if missing, otherwise add a window to it. Both
-    # paths use `-P -F #{window_index}` so we know the spawned slot — with
-    # base-index 1 in tmux.conf, hardcoding :0 would silently target the
-    # wrong window (see /api/window/new resume notes).
     # An omitted account means "wherever there is room", not "the default": a
     # spawning Claude cannot see either subscription's limits, and the second
     # one exists precisely so work lands where the first has none left.
     # choose_launch degrades to "default" when usage is unknown, so a spawn is
     # never blocked or delayed on it.
     launch = usage.choose_launch(account, model)
-    config_dir = store.account_config_dir(launch.account)
-    model_env = config.model_env(launch.model)
-    code, _ = _run(["tmux", "has-session", "-t", f"={session}"])
-    if code != 0:
-        ok, msg = _tmux_mutate(
-            "new-session",
-            "-d",
-            "-s",
-            session,
-            "-c",
-            cwd,
-            *tmux_mod.env_args(config_dir, None, model_env),
-            "-P",
-            "-F",
-            "#{window_index}",
-            *(["-n", name] if name else []),
-        )
-        # `new-session -e` sets the SESSION env, so without this every later
-        # window spawned into this session inherits this account — silently
-        # billing them to the wrong subscription. This window's shell already
-        # forked with the value; `new-window -e` has no such spillover.
-        if ok and (config_dir or model_env):
-            tmux_mod.scrub_session_env(session)
-    else:
-        ok, msg = _tmux_mutate(
-            "new-window",
-            "-t",
-            f"={session}:",
-            "-c",
-            cwd,
-            *tmux_mod.env_args(config_dir, None, model_env),
-            "-P",
-            "-F",
-            "#{window_index}",
-            *(["-n", name] if name else []),
-        )
-    if not ok:
-        raise SpawnFailed(msg)
-    try:
-        index = int(msg)
-    except ValueError:
-        raise SpawnFailed(f"tmux returned unexpected index: {msg!r}") from None
+    env = tmux_mod.env_args(store.account_config_dir(launch.account), None, config.model_env(launch.model))
+    index = _new_window(session, cwd, name, env)
     target = f"{session}:{index}"
 
     # Let the shell rc finish before the `claude` command line arrives, so
@@ -642,6 +599,85 @@ async def spawn_claude_with_prompt(
             log.warning("spawn: %s keeps a Claude after a failed prompt: %s", target, kill_error)
         raise SpawnFailed(str(e)) from e
 
+    pid, pane_id = _stamp_spawned(target, name, track_id)
+    return {
+        "target": target,
+        "session": session,
+        "index": index,
+        "pid": pid,
+        "pane_id": pane_id,
+        "session_id": session_id,
+        "account": launch.account,
+    }
+
+
+# agy makes its conversation ~2 s after it starts with a prompt.
+AGY_CONVERSATION_WAIT_S = 20.0
+
+
+async def spawn_antigravity_with_prompt(
+    cwd: str, track_id: str | None, prompt: str, *, session: str, name: str | None = None
+) -> Spawned:
+    """Create a tmux window in `session` running `agy` in `cwd` with `prompt`, stamp a fresh @periscope_id, and
+    (when given) tag the pane into `track_id`. agy has no flag that names a new conversation, so the answer's
+    session_id is the conversation agy holds open, or None when none shows within AGY_CONVERSATION_WAIT_S."""
+    index = _new_window(session, cwd, name, [])
+    target = f"{session}:{index}"
+    # send-keys drops newlines (docs/invariants.md, invariant 5), so the prompt reaches agy's argv through a file.
+    fd, prompt_file = tempfile.mkstemp(prefix="periscope-agy-prompt-", suffix=".txt")
+    with os.fdopen(fd, "w") as f:
+        f.write(prompt)
+    try:
+        await asyncio.sleep(0.1)  # Let the shell rc finish, as for Claude.
+        agy_cmd = shlex.join([*config.build_agent_command("antigravity", cwd=cwd), "-i"])
+        tmux("send-keys", "-t", target, f'{agy_cmd} "$(cat {shlex.quote(prompt_file)})"', "Enter")
+        pid, pane_id = _stamp_spawned(target, name, track_id)
+        pane_pid = int(tmux("display-message", "-t", target, "-p", "#{pane_pid}").strip() or 0)
+        session_id = None
+        deadline = time.monotonic() + AGY_CONVERSATION_WAIT_S
+        while session_id is None and time.monotonic() < deadline:
+            await asyncio.sleep(0.5)
+            session_id = await asyncio.to_thread(agent_processes.antigravity_conversation, pane_pid)
+    finally:
+        os.unlink(prompt_file)  # The shell has read it into agy's argv by now.
+    if session_id is None:
+        log.warning("spawn: no agy conversation under %s after %ss", target, AGY_CONVERSATION_WAIT_S)
+    return {
+        "target": target,
+        "session": session,
+        "index": index,
+        "pid": pid,
+        "pane_id": pane_id,
+        "session_id": session_id,
+        "account": None,
+    }
+
+
+def _new_window(session: str, cwd: str, name: str | None, env: list[str]) -> int:
+    """Open a window at `cwd` in `session`, creating the session when missing; the window's index. `env` is
+    tmux_mod.env_args' `-e` args."""
+    # `-P -F #{window_index}` tells which slot was spawned: with base-index 1
+    # in tmux.conf, hardcoding :0 would silently target the wrong window
+    # (see /api/window/new resume notes).
+    code, _ = _run(["tmux", "has-session", "-t", f"={session}"])
+    verb = ["new-session", "-d", "-s", session] if code != 0 else ["new-window", "-t", f"={session}:"]
+    ok, msg = _tmux_mutate(*verb, "-c", cwd, *env, "-P", "-F", "#{window_index}", *(["-n", name] if name else []))
+    # `new-session -e` sets the SESSION env, so without this every later
+    # window spawned into this session inherits this account — silently
+    # billing them to the wrong subscription. This window's shell already
+    # forked with the value; `new-window -e` has no such spillover.
+    if ok and code != 0 and env:
+        tmux_mod.scrub_session_env(session)
+    if not ok:
+        raise SpawnFailed(msg)
+    try:
+        return int(msg)
+    except ValueError:
+        raise SpawnFailed(f"tmux returned unexpected index: {msg!r}") from None
+
+
+def _stamp_spawned(target: str, name: str | None, track_id: str | None) -> tuple[str, str]:
+    """Stamp a spawned window, pin its name, tag it into `track_id`; its pid and pane id."""
     note_focus(target)
     note_action(target)
 
@@ -663,15 +699,7 @@ async def spawn_claude_with_prompt(
         set_window_fields(pid, name_pinned=True)
     if pid and track_id:
         tracks.move_pane(pid, track_id)
-    return {
-        "target": target,
-        "session": session,
-        "index": index,
-        "pid": pid,
-        "pane_id": pane_id,
-        "session_id": session_id,
-        "account": launch.account,
-    }
+    return pid, pane_id
 
 
 async def _do_spawn_claude_tool(pane: str, arguments: dict):
