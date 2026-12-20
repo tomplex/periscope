@@ -182,6 +182,53 @@ def test_a_claude_without_a_channel_on_the_branch_is_reported(client, windows, w
     spawn.assert_not_called()
 
 
+AGY_SID = "9c1c308f-2e51-4796-86de-d7e118ff8749"
+
+
+@pytest.fixture
+def agy_spawn(mocker):
+    return mocker.patch(
+        "periscope.channels.spawn_antigravity_with_prompt",
+        new=AsyncMock(return_value={**SPAWNED, "session_id": AGY_SID, "account": None}),
+    )
+
+
+def test_an_antigravity_start_spawns_agy_and_answers_its_conversation(client, worktree, spawn, agy_spawn, place, email):
+    r = client.post("/api/linear/start", json={**BODY, "agent": "antigravity"})
+    assert r.status_code == 200
+    assert r.json() == {
+        "mode": "spawned",
+        "pid": "k",
+        "path": "/repos/api-wt",
+        "reused": False,
+        "agent": "antigravity",
+        "session_id": AGY_SID,
+        "email": None,  # agy runs on no Claude account
+    }
+    spawn.assert_not_called()
+    email.assert_not_called()
+    assert agy_spawn.call_args.args == ("/repos/api-wt", "/repos/api", "Read Linear ticket ENG-1.")
+    assert store.get_window("k") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it"}
+
+
+def test_an_agy_on_the_branch_is_reported_to_an_antigravity_start(client, windows, worktree, agy_spawn):
+    windows.return_value = [_win(agent="antigravity", channel_attached=False)]
+    r = client.post("/api/linear/start", json={**BODY, "agent": "antigravity"})
+    assert r.json() == {"mode": "existing", "pid": "p1", "agent": "antigravity"}
+    agy_spawn.assert_not_called()
+
+
+def test_a_claude_on_the_branch_does_not_stop_an_antigravity_start(client, windows, worktree, agy_spawn, place):
+    # Starting agy is a choice of agent, for example when Claude has no usage left.
+    windows.return_value = [_win()]
+    assert client.post("/api/linear/start", json={**BODY, "agent": "antigravity"}).json()["mode"] == "spawned"
+
+
+def test_an_agent_periscope_cannot_start_with_a_prompt_is_422(client, worktree, spawn):
+    assert client.post("/api/linear/start", json={**BODY, "agent": "codex"}).status_code == 422
+    spawn.assert_not_called()
+
+
 def test_a_shell_on_the_branch_does_not_count(client, windows, worktree, spawn, place):
     windows.return_value = [_win(agent=None)]
     assert client.post("/api/linear/start", json=BODY).json()["mode"] == "spawned"
@@ -512,7 +559,13 @@ def resume(mocker, stamp):
 def test_resume_opens_the_session_again_and_links_the_ticket(client, transcript, git, resume, stamp, email, tmp_path):
     r = client.post("/api/linear/resume", json=RESUME_BODY)
     assert r.status_code == 200
-    assert r.json() == {"mode": "resumed", "pid": "r1", "agent": "claude", "session_id": SID, "email": "you@example.com"}
+    assert r.json() == {
+        "mode": "resumed",
+        "pid": "r1",
+        "agent": "claude",
+        "session_id": SID,
+        "email": "you@example.com",
+    }
     args, kwargs = resume.call_args
     assert args == ("resumes", f"{CLAUDE_EXEC} --resume {SID}", SID, "resume")
     assert kwargs == {"account": "b"}

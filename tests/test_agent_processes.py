@@ -273,3 +273,35 @@ def test_agent_started_at_is_the_found_process_start(mocker):
     assert ap.agent_started_at("%32") is None  # nothing found for this pane yet
     assert ap.agent_process_for_pane("%32", 200) == "antigravity"
     assert ap.agent_started_at("%32") == ap.parse_ps_snapshot(AGY_PS)[201].started_at
+
+
+# `lsof -Fn` rows: a `p` row for each process, then an `n` row for each file it holds open.
+LSOF = """\
+p201
+n/Users/me/.gemini/antigravity-cli/conversations/9c1c308f-2e51-4796-86de-d7e118ff8749.db
+n/Users/me/.gemini/antigravity-cli/presence/9c1c308f-2e51-4796-86de-d7e118ff8749.lock
+"""
+
+
+def _lsof(mocker, stdout):
+    mocker.patch.object(
+        ap,
+        "process_snapshot",
+        return_value=ap.parse_ps_snapshot(AGY_PS + "  300     1 Fri Dec  4 12:29:00 2026     S+   agy\n"),
+    )
+    # lsof exits 1 when a pid of the list has gone.
+    return mocker.patch(
+        "subprocess.run", return_value=subprocess.CompletedProcess(args=[], returncode=1, stdout=stdout, stderr="")
+    )
+
+
+def test_the_conversation_is_the_presence_lock_the_panes_agy_holds(mocker):
+    run = _lsof(mocker, LSOF)
+    assert ap.antigravity_conversation(200) == "9c1c308f-2e51-4796-86de-d7e118ff8749"
+    # Only the pane's processes are asked: agy 300 runs in another pane.
+    assert run.call_args.args[0] == ["/usr/sbin/lsof", "-p", "200,201,202", "-Fn"]
+
+
+def test_an_agy_with_no_presence_lock_has_no_conversation_yet(mocker):
+    _lsof(mocker, "p201\nn/Users/me/.gemini/antigravity-cli/conversations/x.db\n")
+    assert ap.antigravity_conversation(200) is None

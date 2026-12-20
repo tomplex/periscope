@@ -2208,3 +2208,74 @@ def test_spawn_claude_with_prompt_raises_on_tmux_failure(mocker):
     mocker.patch("periscope.channels._tmux_mutate", return_value=(False, "boom"))
     with pytest.raises(channels.SpawnFailed, match="boom"):
         asyncio.run(channels.spawn_claude_with_prompt("/tmp/wt", None, "go", session="sess"))
+
+
+def _mock_agy_spawn(mocker, sent: dict):
+    """tmux for an agy spawn in sess:4 (pane %9, shell pid 4242). `sent` gets the prompt file that the agy command
+    line names, and the file's text at send time."""
+    import re
+    import shlex
+    from pathlib import Path
+
+    def tmux(*args):
+        if args[0] == "send-keys":
+            m = re.fullmatch(r'agy -i "\$\(cat (\S+)\)"', args[3])
+            sent["file"] = shlex.split(m.group(1))[0]
+            sent["prompt"] = Path(sent["file"]).read_text()
+            return ""
+        return "4242" if args[-1] == "#{pane_pid}" else "%9"
+
+    mocker.patch("periscope.channels.tmux", side_effect=tmux)
+    mocker.patch("periscope.channels._run", return_value=(0, ""))  # has-session ok
+    mutate = mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "4"))
+    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
+    mocker.patch("periscope.channels.note_focus")
+    mocker.patch("periscope.channels.note_action")
+    mocker.patch("periscope.channels.stamp_new_window", return_value="kid42")
+    mocker.patch("periscope.channels.set_window_fields")
+    mocker.patch("periscope.channels.tracks.move_pane")
+    return mutate
+
+
+def test_spawn_antigravity_with_prompt_answers_the_conversation_agy_opens(mocker):
+    import os
+
+    from periscope import agent_processes, channels
+
+    sent: dict = {}
+    mutate = _mock_agy_spawn(mocker, sent)
+    sid = "9c1c308f-2e51-4796-86de-d7e118ff8749"
+    conversation = mocker.patch.object(agent_processes, "antigravity_conversation", side_effect=[None, sid])
+
+    out = asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", "/dev/repo", "one\ntwo", session="sess"))
+
+    assert out == {
+        "target": "sess:4",
+        "session": "sess",
+        "index": 4,
+        "pid": "kid42",
+        "pane_id": "%9",
+        "session_id": sid,
+        "account": None,
+    }
+    # The prompt keeps its newlines, which send-keys would drop, and its file is gone once agy has it.
+    assert sent["prompt"] == "one\ntwo" and not os.path.exists(sent["file"])
+    conversation.assert_called_with(4242)
+    # No Claude account rides an agy window's env.
+    assert "-e" not in mutate.call_args.args
+
+
+def test_an_agy_that_opens_no_conversation_in_time_answers_no_session(mocker, monkeypatch):
+    import os
+
+    from periscope import agent_processes, channels
+
+    sent: dict = {}
+    _mock_agy_spawn(mocker, sent)
+    mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
+    monkeypatch.setattr(channels, "AGY_CONVERSATION_WAIT_S", 0.0)
+
+    out = asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess"))
+
+    assert out["session_id"] is None and out["pid"] == "kid42"
+    assert not os.path.exists(sent["file"])
