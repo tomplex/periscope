@@ -240,6 +240,8 @@ _AGY_PRESENCE_RE = re.compile(r"^n.*/antigravity-cli/presence/([0-9a-f-]{36})\.l
 
 def antigravity_conversation(pane_pid: int) -> str | None:
     """The id of the conversation that a process under the pane holds open, or None when none does yet."""
+    if pane_pid <= 0:
+        return None  # Every process descends from pid 0: another pane's agy would answer.
     snapshot = process_snapshot()
     if snapshot is None:
         return None

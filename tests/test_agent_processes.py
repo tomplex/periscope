@@ -305,3 +305,10 @@ def test_the_conversation_is_the_presence_lock_the_panes_agy_holds(mocker):
 def test_an_agy_with_no_presence_lock_has_no_conversation_yet(mocker):
     _lsof(mocker, "p201\nn/Users/me/.gemini/antigravity-cli/conversations/x.db\n")
     assert ap.antigravity_conversation(200) is None
+
+
+def test_a_pane_with_no_pid_has_no_conversation(mocker):
+    # A failed #{pane_pid} read gives 0, under which every process sits, agy 300 of another pane too.
+    run = _lsof(mocker, LSOF)
+    assert ap.antigravity_conversation(0) is None
+    run.assert_not_called()
