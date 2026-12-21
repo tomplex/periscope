@@ -46,10 +46,17 @@ function Row({ cls, label, title, options, value, onPick }) {
   );
 }
 
+// The pinned agent while a pane can run it, else null (Claude): the server
+// starts Claude for a pin whose program is gone (open_ops.open_target).
+export function pinnedAgent() {
+  const agent = spawnAgent.value;
+  return offeredAgents(installedAgents.value).some(([id]) => id === agent) ? agent : null;
+}
+
 export function SpawnAgentPicker() {
   const offered = offeredAgents(installedAgents.value);
   if (offered.length < 2) return null;
-  const cur = spawnAgent.value || "claude";
+  const cur = pinnedAgent() || "claude";
   return (
     <Row
       cls="spawn-agent"

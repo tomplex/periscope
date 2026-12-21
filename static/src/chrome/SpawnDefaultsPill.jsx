@@ -4,15 +4,15 @@
 import { useCallback, useRef, useState } from "preact/hooks";
 import { accountLabel, multiAccount } from "../accounts.js";
 import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
-import { launchDefault, spawnAccount, spawnAgent, spawnAgentEffort, spawnAgentModel, spawnEffort, spawnModel } from "../store.js";
+import { launchDefault, spawnAccount, spawnAgentEffort, spawnAgentModel, spawnEffort, spawnModel } from "../store.js";
 import { AGENT_META } from "../util.js";
 import { SpawnAccountPicker } from "./SpawnAccountPicker.jsx";
-import { SpawnAgentModelPickers, SpawnAgentPicker } from "./SpawnAgentPicker.jsx";
+import { pinnedAgent, SpawnAgentModelPickers, SpawnAgentPicker } from "./SpawnAgentPicker.jsx";
 import { SpawnEffortPicker } from "./SpawnEffortPicker.jsx";
 import { SpawnModelPicker } from "./SpawnModelPicker.jsx";
 
 export function spawnDefaultsSummary() {
-  const agent = spawnAgent.value;
+  const agent = pinnedAgent();
   if (agent) return [AGENT_META[agent]?.label ?? agent, spawnAgentModel.value, spawnAgentEffort.value].filter(Boolean).join(" · ");
   const auto = launchDefault.value;
   const parts = [];
@@ -33,7 +33,7 @@ export function SpawnDefaultsPill() {
   const close = useCallback(() => setOpen(false), []);
   usePopoverDismiss(ref, open, close);
   const summary = spawnDefaultsSummary();
-  const agent = spawnAgent.value;
+  const agent = pinnedAgent();
   const pinned = Boolean(
     agent
     || (multiAccount() && spawnAccount.value)

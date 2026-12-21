@@ -806,12 +806,19 @@ def test_ensure_session_keeps_the_agent_pins_from_another_agent(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("pin", "named", "expected"),
-    [(None, None, "claude"), ("antigravity", None, "antigravity"), ("antigravity", "claude", "claude")],
+    ("pin", "named", "installed", "expected"),
+    [
+        (None, None, ["claude", "antigravity"], "claude"),
+        ("antigravity", None, ["claude", "antigravity"], "antigravity"),
+        ("antigravity", "claude", ["claude", "antigravity"], "claude"),
+        # A pinned agent no pane can run would fail to start: Claude starts instead.
+        ("antigravity", None, ["claude"], "claude"),
+    ],
 )
-def test_open_target_starts_the_named_agent_else_the_pinned_one(monkeypatch, pin, named, expected):
+def test_open_target_starts_the_named_agent_else_the_pinned_one(monkeypatch, pin, named, installed, expected):
     seen = {}
     monkeypatch.setattr(open_ops.store, "get_settings", lambda: {"spawn_agent": pin} if pin else {})
+    monkeypatch.setattr(open_ops.session_status, "installed_agents", lambda: installed)
     monkeypatch.setattr(open_ops, "_open_path", lambda path, agent="claude": seen.setdefault("agent", agent))
     open_ops.open_target(open_ops.PathTarget(path="/repo"), agent=named)
     assert seen["agent"] == expected

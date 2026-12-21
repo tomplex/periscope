@@ -53,6 +53,15 @@ describe("<SpawnDefaultsPill>", () => {
     expect(html).toMatch(/spawn-acct-btn is-active"[^>]*>antigravity</);
     expect(html).not.toContain("spawn-model");
   });
+
+  it("reads a pin whose agent no pane can run as Claude, as the server does", () => {
+    installedAgents.value = ["claude"];
+    spawnAgent.value = "antigravity";
+    spawnModel.value = "sonnet";
+    expect(spawnDefaultsSummary()).toBe("sonnet");
+    const html = render(<SpawnDefaultsPill />);
+    expect(html).toContain("spawn-model");
+  });
 });
 
 describe("<SpawnAgentModelPickers>", () => {

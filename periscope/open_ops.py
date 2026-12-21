@@ -407,7 +407,10 @@ def open_target(
                   linked_pr / is_fork (the path case has no PR knowledge).
                   Rolls back the worktree if the open fails after the fetch.
     """
-    agent = agent or store.get_settings().get("spawn_agent") or "claude"
+    if agent is None:
+        pinned = store.get_settings().get("spawn_agent")
+        # A pinned agent no pane can run falls back to Claude, as the omnibox and the launcher do.
+        agent = pinned if pinned in session_status.installed_agents() else "claude"
     if isinstance(descriptor, PathTarget):
         return _open_path(descriptor.path) if agent == "claude" else _open_path(descriptor.path, agent)
 
