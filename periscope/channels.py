@@ -610,25 +610,29 @@ async def spawn_antigravity_with_prompt(
     session_id is the conversation agy holds open once it takes the prompt, or None when none shows within
     AGY_CONVERSATION_WAIT_S."""
     index = _new_window(session, cwd, name, [])
-    target = f"{session}:{index}"
+    # By window id (invariant 11): renumber-windows can move the index during the composer wait.
+    window = tmux("display-message", "-t", f"{session}:{index}", "-p", "#{window_id}").strip() or f"{session}:{index}"
     await asyncio.sleep(0.1)  # Let the shell rc finish, as for Claude.
     argv = config.build_agent_command("antigravity", cwd=cwd)
     if trusted:
         argv += ["--settings", json.dumps({"trustedWorkspaces": [cwd]})]  # agy never saves these settings
     # The prompt is pasted, never put in argv: resurrect's `~claude` match reads the command line, and its save file
     # holds one line for each pane.
-    tmux("send-keys", "-t", target, shlex.join(argv), "Enter")
+    tmux("send-keys", "-t", window, shlex.join(argv), "Enter")
     deadline = time.monotonic() + AGY_COMPOSER_WAIT_S
-    while not antigravity_composer_shown(_plain_pane_snapshot(target)):
+    while not antigravity_composer_shown(_plain_pane_snapshot(window)):
         if time.monotonic() > deadline:
             # No key goes to another screen: an Enter in agy's folder-trust dialog trusts the folder.
-            _kill_unprompted(target)
+            _kill_unprompted(window)
             hint = "" if trusted else " (periscope did not trust this folder, so agy may ask whether to trust it)"
             raise SpawnFailed(f"agy showed no composer in {AGY_COMPOSER_WAIT_S:.0f} s{hint}")
         await asyncio.sleep(0.1)
-    await _submit_prompt(target, prompt)
+    await _submit_prompt(window, prompt)
+    # The dashboard's focus keys on session:index, so read the index again after the wait.
+    index = int(tmux("display-message", "-t", window, "-p", "#{window_index}").strip() or index)
+    target = f"{session}:{index}"
     pid, pane_id = _stamp_spawned(target, name, track_id)
-    pane_pid = int(tmux("display-message", "-t", target, "-p", "#{pane_pid}").strip() or 0)
+    pane_pid = int(tmux("display-message", "-t", window, "-p", "#{pane_pid}").strip() or 0)
     session_id = None
     deadline = time.monotonic() + AGY_CONVERSATION_WAIT_S
     while session_id is None and time.monotonic() < deadline:
