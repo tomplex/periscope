@@ -180,6 +180,14 @@ def test_patch_spawn_agent_clears_the_agent_model_and_effort_when_it_changes(cli
     ]
 
 
+def test_patch_spawn_agent_stores_claude_as_unset(client, mocker):
+    # The header reads any set pin as another agent's: a stored "claude" broke its popover.
+    update_spy = mocker.patch("periscope.routes.settings.update_settings")
+    mocker.patch("periscope.routes.settings.get_settings", return_value={"spawn_agent": "antigravity"})
+    assert client.patch("/api/settings", json={"spawn_agent": "claude"}).status_code == 200
+    assert update_spy.call_args.args[0] == {"spawn_agent": None, "spawn_agent_model": None, "spawn_agent_effort": None}
+
+
 @pytest.mark.parametrize(
     "body",
     [

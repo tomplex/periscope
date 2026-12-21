@@ -139,9 +139,11 @@ def settings_patch(body: SettingsPatch):
             raise HTTPException(400, f"spawn_effort {v!r} is not an effort level")
 
     if "spawn_agent" in sent:
-        patch["spawn_agent"] = body.spawn_agent
+        # Claude is stored as unset: every reader takes a set pin for another agent.
+        agent = None if body.spawn_agent == "claude" else body.spawn_agent
+        patch["spawn_agent"] = agent
         # The model and effort pins name one CLI's ids, which another agent refuses.
-        if body.spawn_agent != get_settings().get("spawn_agent"):
+        if agent != get_settings().get("spawn_agent"):
             patch["spawn_agent_model"] = None
             patch["spawn_agent_effort"] = None
     if "spawn_agent_model" in sent:
