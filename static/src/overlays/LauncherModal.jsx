@@ -78,7 +78,7 @@ const picked = signal("claude");
 
 // The agents whose models the launcher lists from their own CLI, and the flags
 // their picks become on the agent's command line (config.build_agent_command).
-const CLI_AGENTS = {
+export const CLI_AGENTS = {
   antigravity: { cli: "agy", url: "/api/open/antigravity-models", modelFlag: "--model ", effortFlag: "--effort " },
   codex: { cli: "codex", url: "/api/open/codex-models", modelFlag: "-m ", effortFlag: "-c model_reasoning_effort=" },
 };
@@ -87,11 +87,11 @@ const CLI_AGENTS = {
 // the call failed) and its model and effort for THIS launch ("default" sends no
 // flag). The models load once per page (`agy models` takes ~1.5 s); a failed
 // call is tried again on the next pick of the agent.
-const cliAgents = Object.fromEntries(Object.keys(CLI_AGENTS).map((agent) => [agent, {
+export const cliAgents = Object.fromEntries(Object.keys(CLI_AGENTS).map((agent) => [agent, {
   models: signal(null), model: signal("default"), effort: signal("default"), requested: false,
 }]));
 
-function loadCliModels(agent) {
+export function loadCliModels(agent) {
   const s = cliAgents[agent];
   if (s.requested) return;
   s.requested = true;

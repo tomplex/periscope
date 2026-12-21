@@ -172,6 +172,9 @@ button, input, textarea, select { font-family: inherit; }
 /* In the popover, rows breathe slightly more than the cramped old topbar. */
 .spawn-defaults-menu .spawn-pins { gap: 6px; }
 .spawn-defaults-menu .spawn-acct-btn { padding: 3px 7px; font-size: 11px; }
+/* agy lists eight models: the row wraps instead of widening the popover. */
+.spawn-agent-model { flex-wrap: wrap; row-gap: 3px; max-width: 380px; }
+.spawn-acct-note { font-size: 10px; color: var(--fg-3); }
 
 .topbar {
   display: flex;

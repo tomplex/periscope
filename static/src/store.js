@@ -40,6 +40,9 @@ export const moveTargets = signal({});        // /api/state move_targets: curren
 export const spawnAccount = signal(null);     // pinned spawn account id, null = auto (launch_policy)
 export const spawnModel = signal(null);       // pinned spawn model (ANTHROPIC_MODEL): "auto" (launch_policy) is stored as a literal string, distinct from "default" (no override); null only means unset (reads as auto)
 export const spawnEffort = signal(null);      // pinned spawn effort (`--effort` on new panes): "default" or a level; null = unset (reads as default)
+export const spawnAgent = signal(null);       // pinned agent of an unnamed open ("antigravity", "codex"); null = Claude
+export const spawnAgentModel = signal(null);  // model id of the pinned non-Claude agent; null = its CLI's default
+export const spawnAgentEffort = signal(null); // effort of the pinned non-Claude agent; null = its CLI's default
 export const walls = signal(null);            // /api/state walls: { until } while no account can take an unnamed launch (launch_policy.walls), else null
 export const wallSpans = signal([]);          // /api/state wall_spans: [{ since, until }] — the stretches it was so, dated (usage.next_wall_spans); Clawd plans on these
 export const launchDefault = signal(null);    // /api/state launch_default: { account, model, reason } — what an unnamed spawn gets right now
