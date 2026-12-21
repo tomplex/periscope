@@ -59,16 +59,17 @@ export function SpawnDefaultsPill() {
         <div class="spawn-defaults-head">New pane defaults</div>
         <div class="spawn-pins">
           <SpawnAgentPicker />
-          {agent ? (
-            // Mounted on open: listing the models runs the agent's CLI (~1.5 s for agy).
-            open && <SpawnAgentModelPickers agent={agent} />
-          ) : (
-            <>
-              <SpawnAccountPicker />
-              <SpawnModelPicker />
-              <SpawnEffortPicker />
-            </>
+          {/* Mounted on open: listing the models runs the agent's CLI (~1.5 s for agy). */}
+          {agent && open && <SpawnAgentModelPickers agent={agent} />}
+          {/* Claude's pins still apply while another agent is pinned: every Claude start reads them. */}
+          {agent && (
+            <div class="spawn-defaults-head" title="MCP spawn_claude, review prepare, resume and a picked Claude start with these">
+              Claude
+            </div>
           )}
+          <SpawnAccountPicker />
+          <SpawnModelPicker />
+          <SpawnEffortPicker />
         </div>
       </div>
     </div>

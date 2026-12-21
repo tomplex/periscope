@@ -81,7 +81,8 @@ Claude, so the Claude pins above keep applying to them.
 A pinned non-Claude agent has its own model and effort pins
 (`spawn_agent_model`, `spawn_agent_effort`), from the ids its CLI lists
 (`agy models`, `codex debug models`). While it is pinned, the header shows
-these rows in place of Claude's account, model and effort rows.
+these rows above Claude's account, model and effort rows. Claude's rows stay,
+under a "Claude" heading, because every Claude start still reads them.
 `ensure_session` gives them only to that agent. `PATCH /api/settings` clears
 both when the agent changes, because another CLI refuses those ids. No policy
 routes them: the Antigravity quota is shown and nothing reads it.

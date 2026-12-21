@@ -2,11 +2,11 @@
 // launcher preselect it, and POST /api/open or MCP `open` without an agent
 // starts it (open_ops.open_target). null = Claude.
 //
-// While another agent is pinned, its model and effort rows replace Claude's.
+// While another agent is pinned, its model and effort rows sit above Claude's.
 // They list what its CLI lists (`agy models`, `codex debug models`) and pin
 // settings.spawn_agent_model / spawn_agent_effort; changing the agent clears
-// both, because another CLI refuses those ids. Claude's pins keep applying to
-// every Claude spawn (MCP spawn_claude, review prepare, resume).
+// both, because another CLI refuses those ids. Claude's rows stay: their pins
+// keep applying to every Claude spawn (MCP spawn_claude, review prepare, resume).
 import { useEffect } from "preact/hooks";
 import { CLI_AGENTS, cliAgents, loadCliModels, modelEfforts, nextEffort } from "../overlays/LauncherModal.jsx";
 import { installedAgents, spawnAgent, spawnAgentEffort, spawnAgentModel } from "../store.js";
