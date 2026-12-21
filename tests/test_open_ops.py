@@ -788,6 +788,42 @@ def test_ensure_session_never_gives_agy_the_effort_pin(monkeypatch):
     assert seen.get("effort") is None
 
 
+def test_ensure_session_gives_the_pinned_agent_its_model_and_effort(monkeypatch):
+    seen = _capture_layout(monkeypatch)
+    pins = {"spawn_agent": "antigravity", "spawn_agent_model": "gemini-4-neon", "spawn_agent_effort": "high"}
+    monkeypatch.setattr(open_ops.store, "get_settings", lambda: pins)
+    open_ops.ensure_session({}, "/repo", agent="antigravity")
+    assert (seen.get("model"), seen.get("effort")) == ("gemini-4-neon", "high")
+
+
+def test_ensure_session_keeps_the_agent_pins_from_another_agent(monkeypatch):
+    # agy's model id on Codex's command line would fail the launch.
+    seen = _capture_layout(monkeypatch)
+    pins = {"spawn_agent": "antigravity", "spawn_agent_model": "gemini-4-neon", "spawn_agent_effort": "high"}
+    monkeypatch.setattr(open_ops.store, "get_settings", lambda: pins)
+    open_ops.ensure_session({}, "/repo", agent="codex")
+    assert (seen.get("model"), seen.get("effort")) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("pin", "named", "installed", "expected"),
+    [
+        (None, None, ["claude", "antigravity"], "claude"),
+        ("antigravity", None, ["claude", "antigravity"], "antigravity"),
+        ("antigravity", "claude", ["claude", "antigravity"], "claude"),
+        # A pinned agent no pane can run would fail to start: Claude starts instead.
+        ("antigravity", None, ["claude"], "claude"),
+    ],
+)
+def test_open_target_starts_the_named_agent_else_the_pinned_one(monkeypatch, pin, named, installed, expected):
+    seen = {}
+    monkeypatch.setattr(open_ops.store, "get_settings", lambda: {"spawn_agent": pin} if pin else {})
+    monkeypatch.setattr(open_ops.session_status, "installed_agents", lambda: installed)
+    monkeypatch.setattr(open_ops, "_open_path", lambda path, agent="claude": seen.setdefault("agent", agent))
+    open_ops.open_target(open_ops.PathTarget(path="/repo"), agent=named)
+    assert seen["agent"] == expected
+
+
 def test_worktree_for_branch_does_not_answer_from_a_stale_cache(tmp_git_repo, tmp_path):
     """A `git switch` inside a worktree moves a branch with NO invalidation.
 

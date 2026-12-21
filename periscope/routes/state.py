@@ -11,13 +11,12 @@ its own clock, so this handler is mostly orchestration.
 import contextvars
 import dataclasses
 import time
-import typing
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from periscope import agent_processes, config, forks, resources, session_status, state_hub, store, tmux, updater, usage
+from periscope import agent_processes, forks, resources, session_status, state_hub, store, tmux, updater, usage
 from periscope.activity import pane_status_lines
 from periscope.agent_processes import process_snapshot
 from periscope.channels import _channel_gc
@@ -204,6 +203,9 @@ def build_state() -> dict:
         "spawn_account": store.get_settings().get("spawn_account"),
         "spawn_model": store.get_settings().get("spawn_model"),
         "spawn_effort": store.get_settings().get("spawn_effort"),
+        "spawn_agent": store.get_settings().get("spawn_agent"),
+        "spawn_agent_model": store.get_settings().get("spawn_agent_model"),
+        "spawn_agent_effort": store.get_settings().get("spawn_agent_effort"),
         # The chooser's current answer — what an unnamed spawn would get right
         # now. Computed from the cache (never blocks) on every poll so the
         # header chip and the launcher's preselect track the meters.
@@ -224,11 +226,7 @@ def build_state() -> dict:
         "poke": store.get_poke_log(),
         "update": updater.summary(),
         # The agents a pane can run: the launcher and the ⌘K omnibox offer only these.
-        "installed_agents": [
-            a
-            for a in typing.get_args(config.Agent)
-            if session_status.pane_which(config.build_agent_command(a, cwd="")[0])
-        ],
+        "installed_agents": session_status.installed_agents(),
         # The rail gates its open-in-editor action on this. Read from settings
         # rather than re-scanning /Applications every poll — detection is only
         # needed at the Settings write boundary, which already validates it.

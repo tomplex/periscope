@@ -37,7 +37,9 @@ import { MODELS } from "../models.js";
 import * as prefs from "../prefs.js";
 import { PROFILES, profileQuery, sendsProfile } from "../profiles.js";
 import { trackLabel } from "../split/railTree.js";
-import { accounts, installedAgents, launchDefault, tracks, windows } from "../store.js";
+import {
+  accounts, installedAgents, launchDefault, spawnAgent, spawnAgentEffort, spawnAgentModel, tracks, windows,
+} from "../store.js";
 import { track } from "../track.js";
 import { AGENT_META, apiCall, offeredAgents } from "../util.js";
 
@@ -73,12 +75,12 @@ const model = signal("default");
 // the pane for its whole session (docs/wrapper-profiles.md).
 const effort = signal("default");
 
-// The picked launchTargets() row id. Claude on every open.
+// The picked launchTargets() row id. The header's pinned agent on every open.
 const picked = signal("claude");
 
 // The agents whose models the launcher lists from their own CLI, and the flags
 // their picks become on the agent's command line (config.build_agent_command).
-const CLI_AGENTS = {
+export const CLI_AGENTS = {
   antigravity: { cli: "agy", url: "/api/open/antigravity-models", modelFlag: "--model ", effortFlag: "--effort " },
   codex: { cli: "codex", url: "/api/open/codex-models", modelFlag: "-m ", effortFlag: "-c model_reasoning_effort=" },
 };
@@ -87,11 +89,11 @@ const CLI_AGENTS = {
 // the call failed) and its model and effort for THIS launch ("default" sends no
 // flag). The models load once per page (`agy models` takes ~1.5 s); a failed
 // call is tried again on the next pick of the agent.
-const cliAgents = Object.fromEntries(Object.keys(CLI_AGENTS).map((agent) => [agent, {
+export const cliAgents = Object.fromEntries(Object.keys(CLI_AGENTS).map((agent) => [agent, {
   models: signal(null), model: signal("default"), effort: signal("default"), requested: false,
 }]));
 
-function loadCliModels(agent) {
+export function loadCliModels(agent) {
   const s = cliAgents[agent];
   if (s.requested) return;
   s.requested = true;
@@ -298,11 +300,13 @@ export function openLauncher(trackId) {
   effort.value = launchDefault.value?.effort || "default";
   profile.value = prefs.getLaunchProfile();
   const initial = launchTargets(prefs.getCommands(), installedAgents.value);
-  const initialPick = initial.find((t) => t.id === "claude") || initial[0] || null;
+  // The header's agent pin, with its model and effort; Claude when unpinned or not offered.
+  const pinned = spawnAgent.value || "claude";
+  const initialPick = initial.find((t) => t.id === pinned) || initial.find((t) => t.id === "claude") || initial[0] || null;
   picked.value = initialPick?.id || "claude";
-  for (const s of Object.values(cliAgents)) {
-    s.model.value = "default";
-    s.effort.value = "default";
+  for (const [agent, s] of Object.entries(cliAgents)) {
+    s.model.value = (agent === pinned && spawnAgentModel.value) || "default";
+    s.effort.value = (agent === pinned && spawnAgentEffort.value) || "default";
   }
   if (initialPick && CLI_AGENTS[initialPick.agent]) loadCliModels(initialPick.agent);
   track("overlay.open", { which: "launcher" });

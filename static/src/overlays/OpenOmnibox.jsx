@@ -11,7 +11,7 @@ import { useEscape } from "../hooks/useEscape.js";
 import { classify, classifyPanes, completePath, parsePathRef } from "../open/classify.js";
 import { setLastSelected, setUI } from "../prefs.js";
 import { selectPane, selectReviewsQueue } from "../split/alertFeed.js";
-import { installedAgents, railSelection, windows } from "../store.js";
+import { installedAgents, railSelection, spawnAgent, windows } from "../store.js";
 import { track } from "../track.js";
 import { apiCall, offeredAgents, relTime } from "../util.js";
 
@@ -130,7 +130,7 @@ export function OpenOmnibox() {
   useEffect(() => {
     if (open.value) {
       prevFocusRef.current = document.activeElement;
-      setQuery(""); setDrill(null); setSelectedJob(null); setError(""); setAgent("claude");
+      setQuery(""); setDrill(null); setSelectedJob(null); setError(""); setAgent(spawnAgent.value || "claude");
       (async () => {
         const data = await apiCall("open catalog", "/api/open/catalog");
         if (data) setCatalog(data);

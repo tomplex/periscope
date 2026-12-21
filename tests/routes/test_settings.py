@@ -169,6 +169,40 @@ def test_patch_spawn_effort_rejects_unknown_level(client, mocker):
     update_spy.assert_not_called()
 
 
+def test_patch_spawn_agent_clears_the_agent_model_and_effort_when_it_changes(client, mocker):
+    update_spy = mocker.patch("periscope.routes.settings.update_settings")
+    mocker.patch("periscope.routes.settings.get_settings", return_value={"spawn_agent": "antigravity"})
+    assert client.patch("/api/settings", json={"spawn_agent": "codex"}).status_code == 200
+    assert client.patch("/api/settings", json={"spawn_agent": "antigravity"}).status_code == 200
+    assert [c.args[0] for c in update_spy.call_args_list] == [
+        {"spawn_agent": "codex", "spawn_agent_model": None, "spawn_agent_effort": None},
+        {"spawn_agent": "antigravity"},
+    ]
+
+
+def test_patch_spawn_agent_stores_claude_as_unset(client, mocker):
+    # The header reads any set pin as another agent's: a stored "claude" broke its popover.
+    update_spy = mocker.patch("periscope.routes.settings.update_settings")
+    mocker.patch("periscope.routes.settings.get_settings", return_value={"spawn_agent": "antigravity"})
+    assert client.patch("/api/settings", json={"spawn_agent": "claude"}).status_code == 200
+    assert update_spy.call_args.args[0] == {"spawn_agent": None, "spawn_agent_model": None, "spawn_agent_effort": None}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"spawn_agent": "gemini"},
+        {"spawn_agent_model": "gemini && rm"},
+        {"spawn_agent_effort": "High"},
+    ],
+)
+def test_patch_agent_pins_reject_bad_values(client, mocker, body):
+    update_spy = mocker.patch("periscope.routes.settings.update_settings")
+    mocker.patch("periscope.routes.settings.get_settings", return_value={})
+    assert client.patch("/api/settings", json=body).status_code in (400, 422)
+    update_spy.assert_not_called()
+
+
 def test_patch_editor_accepts_a_detected_app(client, mocker):
     update_spy = mocker.patch("periscope.routes.settings.update_settings")
     mocker.patch("periscope.routes.settings.get_settings", return_value={})
