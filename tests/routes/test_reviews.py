@@ -381,9 +381,9 @@ def test_prepare_spawns_once_the_guard_expires(client, mocker, monkeypatch, plac
         ),
     )
     body = {"repo": "fdy", "branch": "feat/x"}
-    branch_spawn._recent_spawn[("fdy", "feat/x")] = time.monotonic() - branch_spawn.RECENT_SPAWN_S + 1
+    branch_spawn._recent_spawn[("fdy", "feat/x", "claude")] = time.monotonic() - branch_spawn.RECENT_SPAWN_S + 1
     assert client.post("/api/reviews/prepare", json=body).status_code == 409
-    branch_spawn._recent_spawn[("fdy", "feat/x")] = time.monotonic() - branch_spawn.RECENT_SPAWN_S
+    branch_spawn._recent_spawn[("fdy", "feat/x", "claude")] = time.monotonic() - branch_spawn.RECENT_SPAWN_S
     assert client.post("/api/reviews/prepare", json=body).status_code == 200 and spawn.call_count == 1
 
 

@@ -23,7 +23,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import TypedDict
 
-from periscope import gh, git_pr, gitutil, worktrees
+from periscope import config, gh, git_pr, gitutil, worktrees
 from periscope.log import _bg
 from periscope.tmux import _run
 
@@ -279,7 +279,7 @@ class ReviewRow(git_pr.TicketFields):
     worktree: str | None
 
 
-def agent_on_branch(windows: list[dict], branches: Collection[str], agent: str) -> dict | None:
+def agent_on_branch(windows: list[dict], branches: Collection[str], agent: config.Agent) -> dict | None:
     """The `agent` window on one of `branches`; the most recently active when several."""
     cands = [w for w in windows if w.get("branch") in branches and w.get("agent") == agent]
     return max(cands, key=lambda w: w.get("activity") or 0, default=None)

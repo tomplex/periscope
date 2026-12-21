@@ -75,7 +75,7 @@ async def _start(body: StartBody, repo: str, branch: str, key: tuple[str, str]) 
     # Any pane of the agent counts, attached or not: the route only reports it, and /api/select needs only a live pane.
     on_repo = [w for w in await state_hub.current_windows() if w.get("repo_key") == repo]
     running = reviews.agent_on_branch(on_repo, {branch}, body.agent)
-    branch_spawn.refuse_or_clear_recent_spawn(key, running)
+    branch_spawn.refuse_or_clear_recent_spawn(key, running, body.agent)
     if running:
         return {"mode": "existing", "pid": running["pid"], "agent": body.agent}
     if body.pr is None:
@@ -88,7 +88,9 @@ async def _start(body: StartBody, repo: str, branch: str, key: tuple[str, str]) 
         path, reused, pr_fields, warning = await asyncio.to_thread(_pr_worktree, repo, body.pr, branch)
     # A fork's code is not the user's, so agy does not trust its worktree. A reused PR worktree's fork state is unknown.
     trusted = body.pr is None or pr_fields.get("is_fork") is False
-    spawned = await branch_spawn.spawn(key, path, body.prompt, body.name.strip() or None, body.agent, trusted)
+    spawned = await branch_spawn.spawn(
+        key, path, body.prompt, body.name.strip() or None, agent=body.agent, trusted=trusted
+    )
     store.set_window_fields(
         spawned["pid"], linked_linear=body.ticket or None, linked_linear_title=body.title or None, **pr_fields
     )
@@ -157,7 +159,7 @@ async def linear_resume(body: ResumeBody):
     with branch_spawn.one_at_a_time(key):
         on_repo = [w for w in await state_hub.current_windows() if w.get("repo_key") == git["repo_key"]]
         claude = reviews.agent_on_branch(on_repo, {git["branch"]}, "claude")
-        branch_spawn.refuse_or_clear_recent_spawn(key, claude)
+        branch_spawn.refuse_or_clear_recent_spawn(key, claude, "claude")
         if claude:
             return {"mode": "existing", "pid": claude["pid"], "agent": "claude"}
         return await _resume(body, sid, key)
@@ -166,7 +168,7 @@ async def linear_resume(body: ResumeBody):
 async def _resume(body: ResumeBody, sid: str, key: tuple[str, str] | None) -> dict:
     pid, account = await asyncio.to_thread(_resume_pane, sid)
     if key:
-        branch_spawn.note_spawn(key)
+        branch_spawn.note_spawn(key, "claude")
     store.set_window_fields(pid, linked_linear=body.ticket, linked_linear_title=body.title or None)
     email = await asyncio.to_thread(store.account_email, account)
     return {"mode": "resumed", "pid": pid, "agent": "claude", "session_id": sid, "email": email}

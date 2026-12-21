@@ -167,7 +167,7 @@ def test_a_name_goes_to_the_spawn(client, worktree, spawn, place):
 
 def test_a_claude_on_the_branch_is_reported_not_prompted(client, windows, worktree, spawn, place):
     windows.return_value = [_win()]
-    branch_spawn._recent_spawn[KEY] = time.monotonic()
+    branch_spawn._recent_spawn[(*KEY, "claude")] = time.monotonic()
     r = client.post("/api/linear/start", json=BODY)
     assert r.status_code == 200 and r.json() == {"mode": "existing", "pid": "p1", "agent": "claude"}
     assert branch_spawn._recent_spawn == {}
@@ -243,6 +243,22 @@ def test_a_claude_on_the_branch_does_not_stop_an_antigravity_start(client, windo
     assert client.post("/api/linear/start", json={**BODY, "agent": "antigravity"}).json()["mode"] == "spawned"
 
 
+def test_an_agy_start_right_after_a_claude_start_on_the_branch_spawns(
+    client, windows, worktree, spawn, agy_spawn, place
+):
+    assert client.post("/api/linear/start", json=BODY).json()["mode"] == "spawned"
+    windows.return_value = [_win()]  # the new Claude shows
+    assert client.post("/api/linear/start", json={**BODY, "agent": "antigravity"}).json()["mode"] == "spawned"
+
+
+def test_a_claude_start_right_after_an_agy_start_on_the_branch_spawns(
+    client, windows, worktree, spawn, agy_spawn, place
+):
+    assert client.post("/api/linear/start", json={**BODY, "agent": "antigravity"}).json()["mode"] == "spawned"
+    windows.return_value = [_win(agent="antigravity", channel_attached=False)]  # the new agy shows
+    assert client.post("/api/linear/start", json=BODY).json()["mode"] == "spawned"
+
+
 def test_an_agent_periscope_cannot_start_with_a_prompt_is_422(client, worktree, spawn):
     assert client.post("/api/linear/start", json={**BODY, "agent": "codex"}).status_code == 422
     spawn.assert_not_called()
@@ -269,7 +285,7 @@ def test_a_start_before_the_spawned_claude_shows_is_refused(client, worktree, sp
     assert client.post("/api/linear/start", json=BODY).status_code == 200
     r = client.post("/api/linear/start", json=BODY)
     assert r.status_code == 409 and "attached" in r.json()["detail"] and spawn.call_count == 1
-    branch_spawn._recent_spawn[KEY] = time.monotonic() - branch_spawn.RECENT_SPAWN_S
+    branch_spawn._recent_spawn[(*KEY, "claude")] = time.monotonic() - branch_spawn.RECENT_SPAWN_S
     assert client.post("/api/linear/start", json=BODY).status_code == 200 and spawn.call_count == 2
 
 
@@ -419,7 +435,7 @@ def test_a_claude_on_the_pr_branch_is_reported(client, windows, no_pr_worktree, 
 
 def test_a_second_pr_start_before_the_claude_shows_is_refused(client, no_pr_worktree, fetch, spawn, place):
     assert client.post("/api/linear/start", json=PR_BODY).status_code == 200
-    assert PR_KEY in branch_spawn._recent_spawn
+    assert (*PR_KEY, "claude") in branch_spawn._recent_spawn
     r = client.post("/api/linear/start", json=PR_BODY)
     assert r.status_code == 409 and spawn.call_count == 1
 
