@@ -17,7 +17,7 @@ class OpenBody(BaseModel):
     repo: str | None = None
     branch: str | None = None
     pr: int | None = None
-    agent: Agent | None = None  # None: the header's agent pin
+    agent: Agent | None = None  # None: any agent's pane at the dir, else a new pane on the header's agent pin
 
 
 def _to_descriptor(b: OpenBody) -> open_ops.Descriptor:

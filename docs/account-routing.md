@@ -71,7 +71,8 @@ sync is the unkillable-job incident `bg_commander._account_env` documents.
 
 The header's `agent` row pins the agent that an unnamed open starts. The ⌘K
 omnibox and the launcher preselect it. `POST /api/open` and MCP `open`
-without an `agent` start it (`open_ops.open_target`). Unset means Claude:
+without an `agent` start it (`open_ops.open_target`), unless an agent's pane
+is already at the dir: that pane is focused (`docs/unified-open.md`). Unset means Claude:
 `PATCH /api/settings` stores `"claude"` as unset, because every reader takes
 a set pin for another agent. A pinned agent that no pane can run
 (`session_status.installed_agents`) also reads as Claude, on the server and

@@ -2201,7 +2201,8 @@ _CHANNEL_TOOLS: list[_ChannelTool] = [
             "{path} to open a directory; {repo, branch} to open (and "
             "create if absent) a worktree; {repo, pr} to fetch a PR "
             "into a worktree. 'create a worktree for X' = open(repo, branch=X). "
-            "A new pane runs the agent pinned in periscope's header (Claude unless pinned)."
+            "An agent pane already in the folder is focused; otherwise a new pane runs "
+            "the agent pinned in periscope's header (Claude unless pinned)."
         ),
         "inputSchema": {
             "type": "object",

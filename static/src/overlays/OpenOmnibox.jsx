@@ -103,11 +103,14 @@ export function OpenOmnibox() {
   const [selectedJob, setSelectedJob] = useState(null);   // job id whose transcript is open
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [agent, setAgent] = useState("claude");
+  // null until picked: an open that names no agent focuses any agent's pane
+  // at the dir, and a new pane runs the header's pin (open_ops.open_target).
+  const [agent, setAgent] = useState(null);
+  const wanted = agent ?? (spawnAgent.value || "claude");
   // The agents a pane can run; a pick no longer offered (Claude, if no pane
   // finds it) falls to the first one that is.
   const offered = offeredAgents(installedAgents.value);
-  const openAgent = offered.some(([name]) => name === agent) ? agent : (offered[0]?.[0] ?? agent);
+  const openAgent = offered.some(([name]) => name === wanted) ? wanted : (offered[0]?.[0] ?? wanted);
   const [dirs, setDirs] = useState([]);   // GET /api/fs/dirs for a typed path
 
   // Window bridge + global ⌘K/⌘P summon. Registered once; persists while mounted.
@@ -130,7 +133,7 @@ export function OpenOmnibox() {
   useEffect(() => {
     if (open.value) {
       prevFocusRef.current = document.activeElement;
-      setQuery(""); setDrill(null); setSelectedJob(null); setError(""); setAgent(spawnAgent.value || "claude");
+      setQuery(""); setDrill(null); setSelectedJob(null); setError(""); setAgent(null);
       (async () => {
         const data = await apiCall("open catalog", "/api/open/catalog");
         if (data) setCatalog(data);
@@ -174,7 +177,7 @@ export function OpenOmnibox() {
     setBusy(true); setError("");
     const data = await apiCall("open", "/api/open", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...descriptor, agent: openAgent }),
+      body: JSON.stringify(agent ? { ...descriptor, agent: openAgent } : descriptor),
     });
     setBusy(false);
     if (!data) { setError("open failed"); return; }

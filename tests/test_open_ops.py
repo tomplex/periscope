@@ -360,6 +360,18 @@ def test_open_target_path_spawns_dormant_then_focuses(tmp_git_repo, clean_state,
     assert r2.claude_pid == r1.claude_pid
 
 
+def test_open_naming_no_agent_focuses_another_agents_pane(
+    tmp_git_repo, clean_state, fresh_activity_db, tmux_test_server, monkeypatch
+):
+    repo = str(tmp_git_repo)
+    r1 = open_ops.open_target(open_ops.PathTarget(path=repo), agent="claude")
+    clean_state["settings"]["spawn_agent"] = "antigravity"
+    monkeypatch.setattr(open_ops.session_status, "installed_agents", lambda: ["claude", "antigravity"])
+    # A second pair in a dir that already has an agent was the surprise: the pin names only a new pane's agent.
+    r2 = open_ops.open_target(open_ops.PathTarget(path=repo))
+    assert (r2.agent_pid, r2.agent) == (r1.agent_pid, "claude")
+
+
 def test_open_target_non_git_path_raises(tmp_path, clean_state):
     with pytest.raises(ValueError):
         open_ops.open_target(open_ops.PathTarget(path=str(tmp_path)))
@@ -704,7 +716,7 @@ def test_open_target_pr_rolls_back_worktree_on_open_failure(tmp_git_repo, clean_
         ),
     )
 
-    def boom(path):  # make the path-case fail
+    def boom(path, agent, focus_any_agent):  # make the path-case fail
         raise RuntimeError("spawn failed")
 
     monkeypatch.setattr(open_ops, "_open_path", boom)
@@ -819,9 +831,27 @@ def test_open_target_starts_the_named_agent_else_the_pinned_one(monkeypatch, pin
     seen = {}
     monkeypatch.setattr(open_ops.store, "get_settings", lambda: {"spawn_agent": pin} if pin else {})
     monkeypatch.setattr(open_ops.session_status, "installed_agents", lambda: installed)
-    monkeypatch.setattr(open_ops, "_open_path", lambda path, agent="claude": seen.setdefault("agent", agent))
+    monkeypatch.setattr(
+        open_ops, "_open_path", lambda path, agent, focus_any_agent: seen.update(agent=agent, any=focus_any_agent)
+    )
     open_ops.open_target(open_ops.PathTarget(path="/repo"), agent=named)
-    assert seen["agent"] == expected
+    # Only an open that names its agent passes over another agent's pane at the dir.
+    assert seen == {"agent": expected, "any": named is None}
+
+
+def test_agent_pid_for_dir_with_no_agent_matches_any_agents_pane(mocker):
+    rows = [
+        {"session": "periscope", "name": "zsh", "pane_id": "%4", "pane_pid": "100", "pid_raw": "sh00", "cwd": "/repo"},
+        {"session": "periscope", "name": "agy", "pane_id": "%5", "pane_pid": "101", "pid_raw": "ag11", "cwd": "/repo"},
+    ]
+    mocker.patch.object(open_ops, "list_windows", return_value=rows)
+    mocker.patch(
+        "periscope.agent_processes.agent_process_for_pane",
+        side_effect=lambda p, _: "antigravity" if p == "%5" else None,
+    )
+    mocker.patch("periscope.session_status.live_session_id_for_pane", return_value=None)
+    assert open_ops._agent_pid_for_dir("periscope", "/repo", None) == "ag11"
+    assert open_ops._agent_pid_for_dir("periscope", "/repo", "claude") == ""
 
 
 def test_worktree_for_branch_does_not_answer_from_a_stale_cache(tmp_git_repo, tmp_path):
