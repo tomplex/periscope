@@ -48,14 +48,14 @@ export function SpawnDefaultsPill() {
         class={`res-pill spawn-defaults-pill${pinned ? " is-pinned" : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open ? "true" : "false"}
-        aria-label={`New agent defaults: ${summary}`}
+        aria-label={`New pane defaults: ${summary}`}
         title={`New pane defaults (${summary}) — click to pin the agent, account, model, or effort`}
         onClick={() => setOpen((v) => !v)}
       >
         <span class="spawn-defaults-text">{summary}</span>
         <span class="tb-dd-chev" aria-hidden="true">▾</span>
       </button>
-      <div class="tb-dd-menu spawn-defaults-menu" role="dialog" aria-label="New agent defaults" hidden={!open}>
+      <div class="tb-dd-menu spawn-defaults-menu" role="dialog" aria-label="New pane defaults" hidden={!open}>
         <div class="spawn-defaults-head">New pane defaults</div>
         <div class="spawn-pins">
           <SpawnAgentPicker />

@@ -27,6 +27,8 @@ describe("<SpawnDefaultsPill>", () => {
     expect(spawnDefaultsSummary()).toBe("auto (A) · opus 1m");
     const html = render(<SpawnDefaultsPill />);
     expect(html).toContain("auto (A) · opus 1m");
+    expect(html).toContain('aria-label="New pane defaults: auto (A) · opus 1m"');
+    expect(html).toContain('aria-label="New pane defaults"');
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain("is-pinned");
   });
