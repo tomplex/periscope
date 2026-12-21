@@ -67,6 +67,22 @@ Background-commander jobs (`bg_account`): `claude agents` / `claude stop` are
 per-config-dir, and a job whose account is re-resolved between dispatch and
 sync is the unkillable-job incident `bg_commander._account_env` documents.
 
+## The agent pin (`settings.spawn_agent`)
+
+The header's `agent` row pins the agent that an unnamed open starts. The ⌘K
+omnibox and the launcher preselect it. `POST /api/open` and MCP `open`
+without an `agent` start it (`open_ops.open_target`). Unset means Claude.
+MCP `spawn_claude`, review prepare and resume always start Claude, so the
+Claude pins above keep applying to them.
+
+A pinned non-Claude agent has its own model and effort pins
+(`spawn_agent_model`, `spawn_agent_effort`), from the ids its CLI lists
+(`agy models`, `codex debug models`). While it is pinned, the header shows
+these rows in place of Claude's account, model and effort rows.
+`ensure_session` gives them only to that agent. `PATCH /api/settings` clears
+both when the agent changes, because another CLI refuses those ids. No policy
+routes them: the Antigravity quota is shown and nothing reads it.
+
 ## Session poke (`poke.py`)
 
 Every day at `settings.poke_at` (default 08:00; `""` disables) periscope runs
