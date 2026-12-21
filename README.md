@@ -76,7 +76,8 @@ issue (`ticket`) links none to the card.
 `POST /api/linear/resume` takes a Claude `session_id` and a Linear issue.
 Periscope resumes the session in the folder where it started, as the
 dashboard's resume does, and links the issue to the card. It answers mode
-`resumed` with the pane's `pid` and the account's `email`. If a Claude is
+`resumed` with the pane's `pid`, the `agent` (always `claude`), the
+`session_id` and the account's `email`. If a Claude is
 already on that folder's branch, it reports that pane and resumes nothing.
 `GET /api/open/catalog` gives each repo's `slug`, the `owner/name` of its
 origin on GitHub, so the app can find the repo of a pull request.

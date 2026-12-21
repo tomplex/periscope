@@ -27,7 +27,7 @@ _recent_spawn: dict[tuple[str, str, str], float] = {}
 
 @contextmanager
 def one_at_a_time(key: tuple[str, str]) -> Iterator[None]:
-    # A spawn awaits ~10 s: a second request (a double press) sees no Claude yet and spawns a twin.
+    # A spawn awaits ~10 s: a second request (a double press) sees no agent yet and spawns a twin.
     if key in _in_flight:
         raise HTTPException(409, "an agent is already starting on this branch")
     _in_flight.add(key)
