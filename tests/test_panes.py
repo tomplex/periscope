@@ -2195,10 +2195,20 @@ def test_antigravity_state_does_not_take_a_transcript_separator_for_the_composer
     assert antigravity_state(content + "esc to cancel   auto · Gemini 4 Neon · high\n") == "unknown"
 
 
-@pytest.mark.parametrize(("screen", "shown"), [("idle", True), ("composing", True), ("login", False)])
+@pytest.mark.parametrize(
+    ("screen", "shown"),
+    [
+        ("1.5.24/idle", True),
+        ("1.5.24/composing", True),
+        ("1.5.24/login", False),
+        ("1.6.1/idle", True),
+        # Its `> Yes, I trust this folder` row sits where a composer's `>` row does, but between no rules.
+        ("1.6.1/trust", False),
+    ],
+)
 def test_antigravity_composer_shown_only_where_a_paste_lands_in_it(screen, shown):
-    # The login menu, like the folder-trust dialog, takes an Enter as a choice.
-    assert antigravity_composer_shown((_AGY_FIXTURES / f"{screen}.txt").read_text()) is shown
+    # The login menu and the folder-trust dialog take an Enter as a choice.
+    assert antigravity_composer_shown((_AGY_FIXTURES.parent / f"{screen}.txt").read_text()) is shown
 
 
 def test_antigravity_state_ignores_a_spinner_far_above_the_composer():
