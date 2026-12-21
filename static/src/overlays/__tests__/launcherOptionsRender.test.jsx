@@ -3,8 +3,8 @@
 
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { installedAgents } from "../../store.js";
-import { LauncherModal, openLauncher, TargetOptions } from "../LauncherModal.jsx";
+import { installedAgents, spawnAgent, spawnAgentEffort, spawnAgentModel } from "../../store.js";
+import { cliAgents, LauncherModal, openLauncher, TargetOptions } from "../LauncherModal.jsx";
 
 const CLAUDE = { id: "claude", label: "Claude", mode: "agent", agent: "claude" };
 const AGY = { id: "antigravity", label: "Antigravity", mode: "agent", agent: "antigravity" };
@@ -56,6 +56,9 @@ describe("<LauncherModal> fallback targets", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     installedAgents.value = null;
+    spawnAgent.value = null;
+    spawnAgentModel.value = null;
+    spawnAgentEffort.value = null;
   });
 
   it("loads CLI models when Claude is absent and the fallback target is a CLI agent", async () => {
@@ -67,6 +70,22 @@ describe("<LauncherModal> fallback targets", () => {
     installedAgents.value = ["codex"];
     openLauncher("/repo");
     expect(urls).toContain("/api/open/codex-models");
+  });
+
+  it("preselects the header's pinned agent with its model and effort", () => {
+    const urls = [];
+    vi.stubGlobal("fetch", async (url) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => ({ models: MODELS }) };
+    });
+    installedAgents.value = ["claude", "antigravity"];
+    spawnAgent.value = "antigravity";
+    spawnAgentModel.value = "gemini-4-neon";
+    spawnAgentEffort.value = "high";
+    openLauncher("/repo");
+    expect(urls).toContain("/api/open/antigravity-models");
+    expect([cliAgents.antigravity.model.value, cliAgents.antigravity.effort.value]).toEqual(["gemini-4-neon", "high"]);
+    expect([cliAgents.codex.model.value, cliAgents.codex.effort.value]).toEqual(["default", "default"]);
   });
 
   it("renders cleanly without crashing when no agents or commands are available", () => {

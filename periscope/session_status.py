@@ -34,6 +34,7 @@ import re
 import shutil
 import subprocess
 import time
+import typing
 from pathlib import Path
 
 from periscope import agent_processes, config, resources, tmux
@@ -339,6 +340,11 @@ def pane_which(name: str) -> str | None:
         dirs.append(os.environ.get("PATH", ""))
         _panes_path_cache = (now, os.pathsep.join(d for d in dirs if d))
     return shutil.which(name, path=_panes_path_cache[1])
+
+
+def installed_agents() -> list[config.Agent]:
+    """The agents a pane can run: those whose program `pane_which` finds."""
+    return [a for a in typing.get_args(config.Agent) if pane_which(config.build_agent_command(a, cwd="")[0])]
 
 
 def pane_profiles() -> dict[str, str]:
