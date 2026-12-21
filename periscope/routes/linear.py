@@ -86,7 +86,7 @@ async def _start(body: StartBody, repo: str, branch: str, key: tuple[str, str]) 
         path, reused, pr_fields, warning = wt["path"], wt["reused"], {}, wt.get("warning")
     else:
         path, reused, pr_fields, warning = await asyncio.to_thread(_pr_worktree, repo, body.pr, branch)
-    # A fork's code is not the user's, so agy does not trust its worktree. A reused PR worktree's fork state is unknown.
+    # A fork's code is not the user's, so agy does not trust its worktree, nor one whose fork state GitHub did not give.
     trusted = body.pr is None or pr_fields.get("is_fork") is False
     spawned = await branch_spawn.spawn(
         key, path, body.prompt, body.name.strip() or None, agent=body.agent, trusted=trusted
@@ -110,8 +110,9 @@ async def _start(body: StartBody, repo: str, branch: str, key: tuple[str, str]) 
 
 def _pr_worktree(repo: str, pr: int, branch: str) -> tuple[str, bool, dict, str | None]:
     """The worktree on `branch` (`pr-<N>`), whether it was there already, the card fields for the PR, and a warning.
-    Only a fetch asks GitHub whether the PR comes from a fork. The fetch's 409s become 400: this route's 409 means only
-    that a start is running. A failed spawn keeps the worktree, and a retry uses it.
+    The card fields tell whether the PR comes from a fork, unless GitHub did not answer for a reused worktree. The
+    fetch's 409s become 400: this route's 409 means only that a start is running. A failed spawn keeps the worktree,
+    and a retry uses it.
     A worktree already on the branch moves to the PR's head by a fast-forward. When the fetch fails, the worktree has
     local changes or the move is not a fast-forward, the worktree stays as it is and the warning tells why."""
     path = worktrees.for_branch(repo, branch)
@@ -137,7 +138,11 @@ def _pr_worktree(repo: str, pr: int, branch: str) -> tuple[str, bool, dict, str 
                 code, _ = _run(["git", "-C", path, "merge", "--ff-only", "FETCH_HEAD"], timeout=60.0)
                 problem = "it cannot fast-forward" if code else None
     warning = f"{branch} may be behind PR #{pr}: {problem}" if problem else None
-    return path, True, {"linked_pr": pr}, warning
+    try:
+        meta = projects._resolve_pr_metadata(repo, pr)
+    except HTTPException:
+        return path, True, {"linked_pr": pr}, warning  # Fork state unknown: agy gets no trust.
+    return path, True, {"linked_pr": pr, "is_fork": bool(meta.get("isCrossRepository"))}, warning
 
 
 class ResumeBody(BaseModel):

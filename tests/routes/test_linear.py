@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 
 from periscope import branch_spawn, channels, state_hub, store
 from periscope.config import CLAUDE_EXEC
@@ -61,6 +62,12 @@ def _env(monkeypatch, mocker, windows):
     mocker.patch("periscope.open_ops.list_windows", return_value=[])
     mocker.patch("periscope.tracks.repo_default_track", return_value="/repos/api")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("api-wt", {"repo": "/repos/api"}))
+
+
+@pytest.fixture(autouse=True)
+def pr_meta(mocker):
+    """GitHub's answer for a PR whose worktree is reused; never a live gh."""
+    return mocker.patch("periscope.projects._resolve_pr_metadata", return_value={"isCrossRepository": False})
 
 
 @pytest.fixture(autouse=True)
@@ -222,12 +229,22 @@ def test_agy_trusts_a_pr_worktree_only_when_the_pr_is_not_from_a_fork(
     assert agy_spawn.call_args.kwargs["trusted"] is trusted
 
 
-def test_agy_does_not_trust_a_reused_pr_worktree(client, mocker, agy_spawn, place):
-    # Only a fetch asks GitHub whether the PR comes from a fork.
+@pytest.mark.parametrize(
+    ("meta", "trusted"),
+    [({"isCrossRepository": False}, True), ({"isCrossRepository": True}, False), (HTTPException(400, "gh"), False)],
+)
+def test_agy_trusts_a_reused_pr_worktree_only_when_github_says_it_is_no_fork(
+    client, mocker, agy_spawn, place, pr_meta, meta, trusted
+):
     mocker.patch("periscope.worktrees.for_branch", return_value="/repos/api-pr")
     mocker.patch("periscope.routes.linear._run", return_value=(0, ""))
+    if isinstance(meta, Exception):
+        pr_meta.side_effect = meta
+    else:
+        pr_meta.return_value = meta
     assert client.post("/api/linear/start", json={**PR_BODY, "agent": "antigravity"}).status_code == 200
-    assert agy_spawn.call_args.kwargs["trusted"] is False
+    pr_meta.assert_called_once_with("/repos/api", 812)
+    assert agy_spawn.call_args.kwargs["trusted"] is trusted
 
 
 def test_an_agy_on_the_branch_is_reported_to_an_antigravity_start(client, windows, worktree, agy_spawn):
@@ -422,8 +439,12 @@ def test_a_pr_start_uses_the_worktree_already_on_the_pr(client, mocker, fetch, s
     assert "warning" not in r.json()
     assert git.call_args_list[0].args[0] == ["git", "-C", "/repos/api-pr", "fetch", "origin", "pull/812/head"]
     fetch.assert_not_called()
-    # Only a fetch asks GitHub whether the PR comes from a fork.
-    assert store.get_window("k") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it", "linked_pr": 812}
+    assert store.get_window("k") == {
+        "linked_linear": "ENG-1",
+        "linked_linear_title": "Fix it",
+        "linked_pr": 812,
+        "is_fork": False,
+    }
 
 
 def test_a_claude_on_the_pr_branch_is_reported(client, windows, no_pr_worktree, fetch, spawn):
@@ -452,8 +473,6 @@ def test_a_start_takes_a_branch_or_a_pr(client, worktree, fetch, spawn, target):
 
 def test_a_pr_fetch_conflict_is_400_and_a_missing_pr_stays_404(client, no_pr_worktree, fetch, spawn):
     # This route's 409 means only that a start is running.
-    from fastapi import HTTPException
-
     fetch.side_effect = HTTPException(409, "local branch 'pr-812' already in use — remove the existing worktree")
     r = client.post("/api/linear/start", json=PR_BODY)
     assert r.status_code == 400 and "already in use" in r.json()["detail"]

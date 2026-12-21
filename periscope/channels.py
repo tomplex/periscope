@@ -623,7 +623,8 @@ async def spawn_antigravity_with_prompt(
         if time.monotonic() > deadline:
             # No key goes to another screen: an Enter in agy's folder-trust dialog trusts the folder.
             _kill_unprompted(target)
-            raise SpawnFailed(f"agy showed no composer in {AGY_COMPOSER_WAIT_S:.0f} s")
+            hint = "" if trusted else " (periscope did not trust this folder, so agy may ask whether to trust it)"
+            raise SpawnFailed(f"agy showed no composer in {AGY_COMPOSER_WAIT_S:.0f} s{hint}")
         await asyncio.sleep(0.1)
     await _submit_prompt(target, prompt)
     pid, pane_id = _stamp_spawned(target, name, track_id)

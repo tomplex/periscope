@@ -65,8 +65,9 @@ the worktree as it is. It answers with the `agent`, the new session's
 cannot read it). For agy, the `session_id` is the conversation that agy opens
 for the prompt, or null when none shows in 20 s. agy asks to trust each new
 folder, so periscope trusts the worktree for that run only. It does not trust
-the worktree of a fork's pull request, or one already on `pr-<N>`: there the
-start fails with a 502, unless you trusted that folder in agy. A `warning` in
+the worktree of a fork's pull request, or of a pull request when GitHub does
+not answer: there the start fails with a 502, unless you trusted that folder
+in agy. A `warning` in
 the answer tells of a problem that did not stop the start, for example a
 worktree that stays behind its PR. If the same agent is already on that
 branch, periscope reports that pane and starts nothing. A start with no Linear
