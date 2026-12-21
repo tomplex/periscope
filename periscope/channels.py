@@ -2150,7 +2150,8 @@ _CHANNEL_TOOLS: list[_ChannelTool] = [
             "Materialize a session into the rail. Exactly one of: "
             "{path} to open a directory; {repo, branch} to open (and "
             "create if absent) a worktree; {repo, pr} to fetch a PR "
-            "into a worktree. 'create a worktree for X' = open(repo, branch=X)."
+            "into a worktree. 'create a worktree for X' = open(repo, branch=X). "
+            "A new pane runs the agent pinned in periscope's header (Claude unless pinned)."
         ),
         "inputSchema": {
             "type": "object",

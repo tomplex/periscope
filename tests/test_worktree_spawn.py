@@ -85,6 +85,18 @@ def test_layout_two_window_effort_rides_the_agent_command(monkeypatch):
     assert not any("CLAUDE_CODE_EFFORT_LEVEL" in str(a) for c in _created(calls) for a in c)
 
 
+def test_layout_two_window_gives_agy_its_model_on_the_command_line(monkeypatch):
+    from periscope.worktree_spawn import _layout_two_window
+
+    calls = _patch_layout(monkeypatch)
+
+    _layout_two_window("sess", "/tmp", agent="antigravity", model="gemini-4-neon", effort="high")
+
+    sent = [c for c in calls if c and c[0] == "send-keys"]
+    assert [c for c in sent if any(str(a).endswith("agy --model gemini-4-neon --effort high") for a in c)], sent
+    assert not any("ANTHROPIC_MODEL" in str(a) for c in _created(calls) for a in c)
+
+
 def test_layout_two_window_default_account_sends_no_env(monkeypatch):
     from periscope.worktree_spawn import _layout_two_window
 

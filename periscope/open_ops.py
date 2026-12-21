@@ -290,7 +290,17 @@ def ensure_session(
             effort=launch.effort,
         )
     else:
-        agent_pid, shell_pid = _layout_two_window(session, pinned_dir, agent=agent, account=account)
+        # The header's agent model and effort pins name the pinned agent's ids: no other agent gets them.
+        settings = store.get_settings()
+        pinned = agent == settings.get("spawn_agent")
+        agent_pid, shell_pid = _layout_two_window(
+            session,
+            pinned_dir,
+            agent=agent,
+            account=account,
+            model=settings.get("spawn_agent_model") if pinned else None,
+            effort=settings.get("spawn_agent_effort") if pinned else None,
+        )
     return session, agent_pid, tuple(p for p in (agent_pid, shell_pid) if p)
 
 
@@ -387,9 +397,9 @@ def _open_path(
 
 def open_target(
     descriptor: Descriptor,
-    agent: config.Agent = "claude",
+    agent: config.Agent | None = None,
 ) -> OpenResult:
-    """Resolve a descriptor to a live, rail-placed tmux session.
+    """Resolve a descriptor to a live, rail-placed tmux session, in `agent`, else the header's agent pin, else Claude.
 
     PathTarget  — git toplevel → ensure_project → ensure_session → place_in_rail.
     BranchTarget — locate or spawn the worktree, then open the path.
@@ -397,6 +407,7 @@ def open_target(
                   linked_pr / is_fork (the path case has no PR knowledge).
                   Rolls back the worktree if the open fails after the fetch.
     """
+    agent = agent or store.get_settings().get("spawn_agent") or "claude"
     if isinstance(descriptor, PathTarget):
         return _open_path(descriptor.path) if agent == "claude" else _open_path(descriptor.path, agent)
 

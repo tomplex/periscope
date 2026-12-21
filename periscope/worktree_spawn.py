@@ -304,10 +304,10 @@ def _layout_two_window(
     fresh worktree, and an unbound shell would silently land on the default
     account.
 
-    `model` is the already-resolved ANTHROPIC_MODEL value (or None), and
-    `effort` the `--effort` level: callers run
-    `usage.choose_launch` first — this layout primitive applies no pin of its
-    own.
+    `model` is the already-resolved ANTHROPIC_MODEL value for Claude, or the
+    model id for agy or Codex (or None), and `effort` the agent's effort level:
+    callers run `usage.choose_launch` or read the agent pins first — this
+    layout primitive applies no pin of its own.
 
     Returns `(claude_pid, shell_pid)` — both windows stamped (by window id).
     Phase 4's PR-review endpoint uses claude_pid to write
@@ -377,7 +377,7 @@ def _layout_two_window(
     from periscope.channels import dismiss_dev_channels_consent_bg
     from periscope.config import build_agent_command
 
-    exec_cmd = shlex.join(build_agent_command(agent, cwd=pinned_dir, effort=effort))
+    exec_cmd = shlex.join(build_agent_command(agent, cwd=pinned_dir, effort=effort, model=model))
     time.sleep(0.1)
     _tmux_mutate("send-keys", "-t", claude_win, exec_cmd, "Enter")
     if agent == "claude" and "--dangerously-load-development-channels" in exec_cmd:

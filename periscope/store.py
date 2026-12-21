@@ -114,6 +114,9 @@ class Settings(TypedDict, total=False):
     spawn_account: str  # account id every unnamed spawn lands on; unset => launch_policy decides
     spawn_model: str  # "auto" | "default" | ANTHROPIC_MODEL value; unset => "auto" (launch_policy decides)
     spawn_effort: str  # "default" | config.EFFORT_LEVELS value; unset => "default" (no override)
+    spawn_agent: config.Agent  # the agent an unnamed open starts; unset => "claude"
+    spawn_agent_model: str  # model id of the pinned non-Claude agent; unset or "default" => its CLI's default
+    spawn_agent_effort: str  # effort of the pinned non-Claude agent; unset or "default" => its CLI's default
     editor: str  # display name of a KNOWN_EDITORS entry; unset => no open-in-editor action
     poke_at: (
         str  # local HH:MM the session poke fires; unset => "08:00", "" => disabled (validated by PATCH /api/settings)
