@@ -2240,7 +2240,9 @@ def test_spawn_antigravity_with_prompt_pastes_once_the_composer_shows(mocker, br
     sid = "9c1c308f-2e51-4796-86de-d7e118ff8749"
     conversation = mocker.patch.object(agent_processes, "antigravity_conversation", side_effect=[None, sid])
 
-    out = asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", "/dev/repo", "one\ntwo", session="sess"))
+    out = asyncio.run(
+        channels.spawn_antigravity_with_prompt("/tmp/wt", "/dev/repo", "one\ntwo", session="sess", trusted=False)
+    )
 
     assert out == {
         "target": "sess:4",
@@ -2260,6 +2262,20 @@ def test_spawn_antigravity_with_prompt_pastes_once_the_composer_shows(mocker, br
     conversation.assert_called_with(4242)
 
 
+def test_a_trusted_agy_trusts_its_folder_for_this_run(mocker, monkeypatch):
+    from periscope import agent_processes, channels
+
+    tmux = _mock_agy_spawn(mocker, "idle")
+    mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
+    monkeypatch.setattr(channels, "AGY_CONVERSATION_WAIT_S", 0.0)
+
+    asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=True))
+
+    assert [c.args for c in tmux.call_args_list if c.args[0] == "send-keys"] == [
+        ("send-keys", "-t", "sess:4", """agy --settings '{"trustedWorkspaces": ["/tmp/wt"]}'""", "Enter")
+    ]
+
+
 def test_an_agy_that_opens_no_conversation_in_time_answers_no_session(mocker, monkeypatch):
     from periscope import agent_processes, channels
 
@@ -2267,7 +2283,7 @@ def test_an_agy_that_opens_no_conversation_in_time_answers_no_session(mocker, mo
     mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
     monkeypatch.setattr(channels, "AGY_CONVERSATION_WAIT_S", 0.0)
 
-    out = asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess"))
+    out = asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=False))
 
     assert out["session_id"] is None and out["pid"] == "kid42"
 
@@ -2280,6 +2296,6 @@ def test_an_agy_with_no_composer_gets_no_key_and_is_closed(mocker, monkeypatch, 
     monkeypatch.setattr(channels, "AGY_COMPOSER_WAIT_S", 0.0)
 
     with pytest.raises(channels.SpawnFailed, match="no composer"):
-        asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess"))
+        asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=False))
     bracketed_paste.assert_not_called()
     assert [c.args for c in tmux_checked.call_args_list] == [("kill-window", "-t", "sess:4")]

@@ -2,6 +2,7 @@
 Windows come from a patched state_hub.current_windows and the spawn is an AsyncMock (docs/testing.md).
 The tests of a reused PR worktree run real git in tmp_path."""
 
+import dataclasses
 import json
 import os
 import subprocess
@@ -208,7 +209,25 @@ def test_an_antigravity_start_spawns_agy_and_answers_its_conversation(client, wo
     spawn.assert_not_called()
     email.assert_not_called()
     assert agy_spawn.call_args.args == ("/repos/api-wt", "/repos/api", "Read Linear ticket ENG-1.")
+    assert agy_spawn.call_args.kwargs["trusted"] is True  # agy asks to trust each new folder
     assert store.get_window("k") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it"}
+
+
+@pytest.mark.parametrize(("is_fork", "trusted"), [(False, True), (True, False)])
+def test_agy_trusts_a_pr_worktree_only_when_the_pr_is_not_from_a_fork(
+    client, no_pr_worktree, fetch, agy_spawn, place, is_fork, trusted
+):
+    fetch.return_value = dataclasses.replace(fetch.return_value, is_fork=is_fork)
+    assert client.post("/api/linear/start", json={**PR_BODY, "agent": "antigravity"}).status_code == 200
+    assert agy_spawn.call_args.kwargs["trusted"] is trusted
+
+
+def test_agy_does_not_trust_a_reused_pr_worktree(client, mocker, agy_spawn, place):
+    # Only a fetch asks GitHub whether the PR comes from a fork.
+    mocker.patch("periscope.worktrees.for_branch", return_value="/repos/api-pr")
+    mocker.patch("periscope.routes.linear._run", return_value=(0, ""))
+    assert client.post("/api/linear/start", json={**PR_BODY, "agent": "antigravity"}).status_code == 200
+    assert agy_spawn.call_args.kwargs["trusted"] is False
 
 
 def test_an_agy_on_the_branch_is_reported_to_an_antigravity_start(client, windows, worktree, agy_spawn):

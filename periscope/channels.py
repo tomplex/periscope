@@ -602,18 +602,22 @@ AGY_CONVERSATION_WAIT_S = 20.0
 
 
 async def spawn_antigravity_with_prompt(
-    cwd: str, track_id: str | None, prompt: str, *, session: str, name: str | None = None
+    cwd: str, track_id: str | None, prompt: str, *, session: str, trusted: bool, name: str | None = None
 ) -> Spawned:
     """Create a tmux window in `session` running `agy` in `cwd`, wait for its composer, paste `prompt`, stamp a
-    fresh @periscope_id, and (when given) tag the pane into `track_id`. agy has no flag that names a new
-    conversation, so the answer's session_id is the conversation agy holds open once it takes the prompt, or None
-    when none shows within AGY_CONVERSATION_WAIT_S."""
+    fresh @periscope_id, and (when given) tag the pane into `track_id`. agy asks to trust each new folder: a
+    `trusted` start trusts `cwd` for this run only. agy has no flag that names a new conversation, so the answer's
+    session_id is the conversation agy holds open once it takes the prompt, or None when none shows within
+    AGY_CONVERSATION_WAIT_S."""
     index = _new_window(session, cwd, name, [])
     target = f"{session}:{index}"
     await asyncio.sleep(0.1)  # Let the shell rc finish, as for Claude.
+    argv = config.build_agent_command("antigravity", cwd=cwd)
+    if trusted:
+        argv += ["--settings", json.dumps({"trustedWorkspaces": [cwd]})]  # agy never saves these settings
     # The prompt is pasted, never put in argv: resurrect's `~claude` match reads the command line, and its save file
     # holds one line for each pane.
-    tmux("send-keys", "-t", target, shlex.join(config.build_agent_command("antigravity", cwd=cwd)), "Enter")
+    tmux("send-keys", "-t", target, shlex.join(argv), "Enter")
     deadline = time.monotonic() + AGY_COMPOSER_WAIT_S
     while not antigravity_composer_shown(_plain_pane_snapshot(target)):
         if time.monotonic() > deadline:

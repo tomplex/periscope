@@ -86,7 +86,9 @@ async def _start(body: StartBody, repo: str, branch: str, key: tuple[str, str]) 
         path, reused, pr_fields, warning = wt["path"], wt["reused"], {}, wt.get("warning")
     else:
         path, reused, pr_fields, warning = await asyncio.to_thread(_pr_worktree, repo, body.pr, branch)
-    spawned = await branch_spawn.spawn(key, path, body.prompt, body.name.strip() or None, body.agent)
+    # A fork's code is not the user's, so agy does not trust its worktree. A reused PR worktree's fork state is unknown.
+    trusted = body.pr is None or pr_fields.get("is_fork") is False
+    spawned = await branch_spawn.spawn(key, path, body.prompt, body.name.strip() or None, body.agent, trusted)
     store.set_window_fields(
         spawned["pid"], linked_linear=body.ticket or None, linked_linear_title=body.title or None, **pr_fields
     )
