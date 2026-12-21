@@ -44,7 +44,7 @@ describe("<SpawnDefaultsPill>", () => {
     expect(html).toContain("B · sonnet · high");
   });
 
-  it("shows the pinned agent and hides Claude's rows while another agent is pinned", () => {
+  it("shows the pinned agent and keeps Claude's rows under a Claude heading", () => {
     installedAgents.value = ["claude", "antigravity"];
     spawnAgent.value = "antigravity";
     spawnAgentModel.value = "gemini-4-neon";
@@ -53,7 +53,9 @@ describe("<SpawnDefaultsPill>", () => {
     const html = render(<SpawnDefaultsPill />);
     expect(html).toContain("is-pinned");
     expect(html).toMatch(/spawn-acct-btn is-active"[^>]*>antigravity</);
-    expect(html).not.toContain("spawn-model");
+    // MCP spawn_claude, review prepare and resume still start Claude on these pins.
+    expect(html).toMatch(/spawn-defaults-head"[^>]*>Claude</);
+    expect(html).toContain("spawn-model");
   });
 
   it("reads a pin whose agent no pane can run as Claude, as the server does", () => {
@@ -62,7 +64,7 @@ describe("<SpawnDefaultsPill>", () => {
     spawnModel.value = "sonnet";
     expect(spawnDefaultsSummary()).toBe("sonnet");
     const html = render(<SpawnDefaultsPill />);
-    expect(html).toContain("spawn-model");
+    expect(html).not.toMatch(/spawn-defaults-head"[^>]*>Claude</);
   });
 });
 

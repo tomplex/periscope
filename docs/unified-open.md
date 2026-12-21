@@ -31,6 +31,11 @@ Invariants worth knowing before touching it:
   *within* the shared session. cwd collides (multiple panes per dir), which the
   pre-tracks design deliberately avoided. Consequence: when a pane already owns
   the target cwd, **no window is created** — the call is a pure focus.
+- **Only an open that names its agent passes over another agent's pane.**
+  `open_target` with no `agent` (MCP `open`, ⌘K before its agent picker is
+  touched) focuses any agent's pane at the dir, and starts the header's
+  pinned agent only when there is none. With `agent` named, only that agent's
+  pane answers, so picking Codex in a folder where Claude runs adds a Codex pair.
 - **A fresh pane's cwd lies.** `pane_current_path` is the FOREGROUND process's
   cwd, and while a new pane's shell runs its rc that can be a subshell
   elsewhere (oh-my-zsh's `cd $ZSH` reads as `~/.oh-my-zsh` ~60ms in, sometimes

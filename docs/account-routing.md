@@ -71,7 +71,8 @@ sync is the unkillable-job incident `bg_commander._account_env` documents.
 
 The header's `agent` row pins the agent that an unnamed open starts. The ⌘K
 omnibox and the launcher preselect it. `POST /api/open` and MCP `open`
-without an `agent` start it (`open_ops.open_target`). Unset means Claude:
+without an `agent` start it (`open_ops.open_target`), unless an agent's pane
+is already at the dir: that pane is focused (`docs/unified-open.md`). Unset means Claude:
 `PATCH /api/settings` stores `"claude"` as unset, because every reader takes
 a set pin for another agent. A pinned agent that no pane can run
 (`session_status.installed_agents`) also reads as Claude, on the server and
@@ -81,7 +82,8 @@ Claude, so the Claude pins above keep applying to them.
 A pinned non-Claude agent has its own model and effort pins
 (`spawn_agent_model`, `spawn_agent_effort`), from the ids its CLI lists
 (`agy models`, `codex debug models`). While it is pinned, the header shows
-these rows in place of Claude's account, model and effort rows.
+these rows above Claude's account, model and effort rows. Claude's rows stay,
+under a "Claude" heading, because every Claude start still reads them.
 `ensure_session` gives them only to that agent. `PATCH /api/settings` clears
 both when the agent changes, because another CLI refuses those ids. No policy
 routes them: the Antigravity quota is shown and nothing reads it.

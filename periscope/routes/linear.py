@@ -1,14 +1,15 @@
-"""POST /api/linear/start and POST /api/linear/resume — another app on this Mac starts Claude on a Linear issue's
-branch or on a pull request, or opens an issue's Claude session again.
+"""POST /api/linear/start and POST /api/linear/resume — another app on this Mac starts Claude or Antigravity (`agy`)
+on a Linear issue's branch or on a pull request, or opens an issue's Claude session again.
 
-The route makes the worktree, spawns Claude with a prompt through branch_spawn (the spawn path of
+The route makes the worktree, spawns the `agent` with a prompt through branch_spawn (the spawn path of
 /api/reviews/prepare), and links the Linear issue to the new pane. With no `ticket`, the pane gets no Linear link.
 With `pr` in place of `branch`, it checks the pull request out as `pr-<N>` with ⌘K's PR helper, or fast-forwards the
-worktree already on `pr-<N>` to the PR's head, and links the PR too. It answers with the new Claude's session id and
-the email of its Claude account, and with a `warning` when a worktree problem did not stop the start. A `name` labels
-the new pane and pins the label.
-A Claude already on the branch is only reported (mode "existing"): its prompt is never pasted into a session that
-may be busy, and it keeps its name.
+worktree already on `pr-<N>` to the PR's head, and links the PR too. Each answer names its `agent`. A spawn answers
+with the new session id (agy's conversation id, or None when agy showed none in time), the email of its Claude account
+(None for agy), and a `warning` when a worktree problem did not stop the start. A `name` labels the new pane and pins
+the label.
+A pane of the same agent already on the branch is only reported (mode "existing"): its prompt is never pasted into a
+session that may be busy, and it keeps its name.
 A resume takes a Claude session id and a ticket. It finds the folder where the session started, refuses with the
 start's guard and answers mode "existing" for a Claude on that folder's branch, else resumes the session through the
 dashboard's resume path (routes/sessions._window_new_resume) and links the ticket. A session whose folder has no
@@ -19,6 +20,7 @@ Selecting the pane is a separate request (POST /api/select), sent when the user 
 import asyncio
 import os
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -54,6 +56,7 @@ class StartBody(BaseModel):
     title: str = ""
     prompt: str = Field(min_length=1)
     name: str = ""  # the new pane's rail label, pinned; empty lets the narrator name it
+    agent: Literal["claude", "antigravity"] = "claude"
 
 
 @router.post("/api/linear/start")
@@ -69,12 +72,12 @@ async def linear_start(body: StartBody):
 
 
 async def _start(body: StartBody, repo: str, branch: str, key: tuple[str, str]) -> dict:
-    # Any Claude counts, attached or not: the route only reports it, and /api/select needs only a live pane.
+    # Any pane of the agent counts, attached or not: the route only reports it, and /api/select needs only a live pane.
     on_repo = [w for w in await state_hub.current_windows() if w.get("repo_key") == repo]
-    claude = reviews.claude_on_branch(on_repo, {branch})
-    branch_spawn.refuse_or_clear_recent_spawn(key, claude)
-    if claude:
-        return {"mode": "existing", "pid": claude["pid"]}
+    running = reviews.agent_on_branch(on_repo, {branch}, body.agent)
+    branch_spawn.refuse_or_clear_recent_spawn(key, running, body.agent)
+    if running:
+        return {"mode": "existing", "pid": running["pid"], "agent": body.agent}
     if body.pr is None:
         try:
             wt = await asyncio.to_thread(worktree_spawn.spawn_worktree, repo, branch)
@@ -83,16 +86,22 @@ async def _start(body: StartBody, repo: str, branch: str, key: tuple[str, str]) 
         path, reused, pr_fields, warning = wt["path"], wt["reused"], {}, wt.get("warning")
     else:
         path, reused, pr_fields, warning = await asyncio.to_thread(_pr_worktree, repo, body.pr, branch)
-    spawned = await branch_spawn.spawn(key, path, body.prompt, body.name.strip() or None)
+    # A fork's code is not the user's, so agy does not trust its worktree, nor one whose fork state GitHub did not give.
+    trusted = body.pr is None or pr_fields.get("is_fork") is False
+    spawned = await branch_spawn.spawn(
+        key, path, body.prompt, body.name.strip() or None, agent=body.agent, trusted=trusted
+    )
     store.set_window_fields(
         spawned["pid"], linked_linear=body.ticket or None, linked_linear_title=body.title or None, **pr_fields
     )
-    email = await asyncio.to_thread(store.account_email, spawned["account"])
+    account = spawned["account"]
+    email = await asyncio.to_thread(store.account_email, account) if account else None
     return {
         "mode": "spawned",
         "pid": spawned["pid"],
         "path": path,
         "reused": reused,
+        "agent": body.agent,
         "session_id": spawned["session_id"],
         "email": email,
         **({"warning": warning} if warning else {}),
@@ -101,8 +110,9 @@ async def _start(body: StartBody, repo: str, branch: str, key: tuple[str, str]) 
 
 def _pr_worktree(repo: str, pr: int, branch: str) -> tuple[str, bool, dict, str | None]:
     """The worktree on `branch` (`pr-<N>`), whether it was there already, the card fields for the PR, and a warning.
-    Only a fetch asks GitHub whether the PR comes from a fork. The fetch's 409s become 400: this route's 409 means only
-    that a start is running. A failed spawn keeps the worktree, and a retry uses it.
+    The card fields tell whether the PR comes from a fork, unless GitHub did not answer for a reused worktree. The
+    fetch's 409s become 400: this route's 409 means only that a start is running. A failed spawn keeps the worktree,
+    and a retry uses it.
     A worktree already on the branch moves to the PR's head by a fast-forward. When the fetch fails, the worktree has
     local changes or the move is not a fast-forward, the worktree stays as it is and the warning tells why."""
     path = worktrees.for_branch(repo, branch)
@@ -128,7 +138,11 @@ def _pr_worktree(repo: str, pr: int, branch: str) -> tuple[str, bool, dict, str 
                 code, _ = _run(["git", "-C", path, "merge", "--ff-only", "FETCH_HEAD"], timeout=60.0)
                 problem = "it cannot fast-forward" if code else None
     warning = f"{branch} may be behind PR #{pr}: {problem}" if problem else None
-    return path, True, {"linked_pr": pr}, warning
+    try:
+        meta = projects._resolve_pr_metadata(repo, pr)
+    except HTTPException:
+        return path, True, {"linked_pr": pr}, warning  # Fork state unknown: agy gets no trust.
+    return path, True, {"linked_pr": pr, "is_fork": bool(meta.get("isCrossRepository"))}, warning
 
 
 class ResumeBody(BaseModel):
@@ -149,20 +163,20 @@ async def linear_resume(body: ResumeBody):
     key = (git["repo_label"], git["branch"])
     with branch_spawn.one_at_a_time(key):
         on_repo = [w for w in await state_hub.current_windows() if w.get("repo_key") == git["repo_key"]]
-        claude = reviews.claude_on_branch(on_repo, {git["branch"]})
-        branch_spawn.refuse_or_clear_recent_spawn(key, claude)
+        claude = reviews.agent_on_branch(on_repo, {git["branch"]}, "claude")
+        branch_spawn.refuse_or_clear_recent_spawn(key, claude, "claude")
         if claude:
-            return {"mode": "existing", "pid": claude["pid"]}
+            return {"mode": "existing", "pid": claude["pid"], "agent": "claude"}
         return await _resume(body, sid, key)
 
 
 async def _resume(body: ResumeBody, sid: str, key: tuple[str, str] | None) -> dict:
     pid, account = await asyncio.to_thread(_resume_pane, sid)
     if key:
-        branch_spawn.note_spawn(key)
+        branch_spawn.note_spawn(key, "claude")
     store.set_window_fields(pid, linked_linear=body.ticket, linked_linear_title=body.title or None)
     email = await asyncio.to_thread(store.account_email, account)
-    return {"mode": "resumed", "pid": pid, "session_id": sid, "email": email}
+    return {"mode": "resumed", "pid": pid, "agent": "claude", "session_id": sid, "email": email}
 
 
 def _resume_pane(sid: str) -> tuple[str, str]:

@@ -7,6 +7,7 @@ tests cover the pure-logic surface that the listener dispatches into.
 """
 
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -2174,7 +2175,7 @@ def test_spawn_claude_with_prompt_raises_spawn_failed_when_the_kill_fails_too(
 
     with caplog.at_level(logging.WARNING, logger="periscope"), pytest.raises(channels.SpawnFailed, match="load-buffer"):
         asyncio.run(channels.spawn_claude_with_prompt("/tmp/wt", None, "go", session="sess"))
-    assert f"sess:4 keeps a Claude after a failed prompt: tmux kill-window failed: {why}" in caplog.text
+    assert f"sess:4 keeps an agent after a failed prompt: tmux kill-window failed: {why}" in caplog.text
 
 
 def test_spawn_claude_with_prompt_skips_track_when_none(mocker):
@@ -2208,3 +2209,113 @@ def test_spawn_claude_with_prompt_raises_on_tmux_failure(mocker):
     mocker.patch("periscope.channels._tmux_mutate", return_value=(False, "boom"))
     with pytest.raises(channels.SpawnFailed, match="boom"):
         asyncio.run(channels.spawn_claude_with_prompt("/tmp/wt", None, "go", session="sess"))
+
+
+_AGY_SCREENS = Path(__file__).parent / "fixtures" / "antigravity"
+
+
+def _mock_agy_spawn(mocker, *screens: str):
+    """tmux for an agy spawn in window @7, sess:4 (pane %9, shell pid 4242), whose pane shows `screens` (fixture
+    names under fixtures/antigravity) in turn, then the last one. Answers the tmux mock."""
+    shown = [(_AGY_SCREENS / f"{s}.txt").read_text() for s in screens]
+    mocker.patch(
+        "periscope.channels._plain_pane_snapshot", side_effect=lambda _: shown.pop(0) if len(shown) > 1 else shown[0]
+    )
+    answers = {"#{pane_pid}": "4242", "#{window_id}": "@7", "#{window_index}": "4"}
+    tmux = mocker.patch("periscope.channels.tmux", side_effect=lambda *a: answers.get(a[-1], "%9"))
+    mocker.patch("periscope.channels._run", return_value=(0, ""))  # has-session ok
+    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "4"))
+    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
+    mocker.patch("periscope.channels.note_focus")
+    mocker.patch("periscope.channels.note_action")
+    mocker.patch("periscope.channels.stamp_new_window", return_value="kid42")
+    mocker.patch("periscope.channels.set_window_fields")
+    mocker.patch("periscope.channels.tracks.move_pane")
+    return tmux
+
+
+def test_spawn_antigravity_with_prompt_pastes_once_the_composer_shows(mocker, bracketed_paste, tmux_checked):
+    from periscope import agent_processes, channels
+
+    tmux = _mock_agy_spawn(mocker, "1.5.24/login", "1.6.1/idle")
+    sid = "9c1c308f-2e51-4796-86de-d7e118ff8749"
+    conversation = mocker.patch.object(agent_processes, "antigravity_conversation", side_effect=[None, sid])
+
+    out = asyncio.run(
+        channels.spawn_antigravity_with_prompt("/tmp/wt", "/dev/repo", "one\ntwo", session="sess", trusted=False)
+    )
+
+    assert out == {
+        "target": "sess:4",
+        "session": "sess",
+        "index": 4,
+        "pid": "kid42",
+        "pane_id": "%9",
+        "session_id": sid,
+        "account": None,
+    }
+    # The command line holds no prompt: resurrect reads it.
+    assert [c.args for c in tmux.call_args_list if c.args[0] == "send-keys"] == [
+        ("send-keys", "-t", "@7", "agy", "Enter")
+    ]
+    bracketed_paste.assert_called_once_with("@7", "one\ntwo")
+    assert [c.args for c in tmux_checked.call_args_list] == [("send-keys", "-t", "@7", "Enter")]
+    conversation.assert_called_with(4242)
+
+
+def test_a_trusted_agy_trusts_its_folder_for_this_run(mocker, monkeypatch):
+    from periscope import agent_processes, channels
+
+    tmux = _mock_agy_spawn(mocker, "1.6.1/idle")
+    mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
+    monkeypatch.setattr(channels, "AGY_CONVERSATION_WAIT_S", 0.0)
+
+    asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=True))
+
+    assert [c.args for c in tmux.call_args_list if c.args[0] == "send-keys"] == [
+        ("send-keys", "-t", "@7", """agy --settings '{"trustedWorkspaces": ["/tmp/wt"]}'""", "Enter")
+    ]
+
+
+def test_an_agy_window_renumbered_during_the_wait_keeps_its_keys(mocker, monkeypatch, bracketed_paste, tmux_checked):
+    # renumber-windows moved agy from sess:4 to sess:3 while it signed in: keys go by window id, and the answer
+    # names the new index.
+    from periscope import agent_processes, channels
+
+    tmux = _mock_agy_spawn(mocker, "1.6.1/idle")
+    moved = {"#{pane_pid}": "4242", "#{window_id}": "@7", "#{window_index}": "3"}
+    tmux.side_effect = lambda *a: moved.get(a[-1], "%9")
+    mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
+    monkeypatch.setattr(channels, "AGY_CONVERSATION_WAIT_S", 0.0)
+
+    out = asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=False))
+
+    assert (out["target"], out["index"]) == ("sess:3", 3)
+    assert {c.args[2] for c in tmux.call_args_list if c.args[0] == "send-keys"} == {"@7"}
+    bracketed_paste.assert_called_once_with("@7", "go")
+    channels.stamp_new_window.assert_called_once_with("sess:3")
+
+
+def test_an_agy_that_opens_no_conversation_in_time_answers_no_session(mocker, monkeypatch):
+    from periscope import agent_processes, channels
+
+    _mock_agy_spawn(mocker, "1.6.1/idle")
+    mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
+    monkeypatch.setattr(channels, "AGY_CONVERSATION_WAIT_S", 0.0)
+
+    out = asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=False))
+
+    assert out["session_id"] is None and out["pid"] == "kid42"
+
+
+def test_an_agy_with_no_composer_gets_no_key_and_is_closed(mocker, monkeypatch, bracketed_paste, tmux_checked):
+    # agy's folder-trust dialog would take the Enter as "Yes, I trust this folder".
+    from periscope import channels
+
+    _mock_agy_spawn(mocker, "1.6.1/trust")
+    monkeypatch.setattr(channels, "AGY_COMPOSER_WAIT_S", 0.0)
+
+    with pytest.raises(channels.SpawnFailed, match="no composer"):
+        asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=False))
+    bracketed_paste.assert_not_called()
+    assert [c.args for c in tmux_checked.call_args_list] == [("kill-window", "-t", "@7")]
