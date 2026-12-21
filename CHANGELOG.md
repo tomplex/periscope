@@ -3,6 +3,32 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.13.0 — 2026-12-21
+
+Antigravity becomes a full choice for new panes: pin it in the header, or
+start it from another app through the Linear start endpoint.
+
+- **Pin the agent for new panes.** The header's defaults pill, now called
+  **New pane defaults**, gains an **agent** row. Pin Antigravity or Codex, and
+  ⌘K, the "+ New tab" launcher and MCP `open` start that agent. A pinned
+  Antigravity or Codex gets its own **model** and **effort** rows, listed from
+  its CLI. Claude's account, model and effort rows stay below them, under a
+  **Claude** heading, because Claude workers, review prepares and resumes
+  still start Claude. A pinned agent that is no longer installed counts as
+  Claude. The popover's buttons no longer wrap their labels.
+- **Opening a folder.** An open that names no agent (⌘K before you change its
+  agent picker, or MCP `open`) now focuses the agent pane already in that
+  folder, whatever agent it runs. It starts the pinned agent only when the
+  folder has none. To add a second agent beside it, pick that agent in ⌘K.
+- **Start Antigravity from another app.** `/api/linear/start` takes an
+  `agent`: ask for `antigravity`, and periscope starts agy in the ticket's
+  worktree and pastes the prompt into its composer. The answers of
+  `/api/linear/start` and `/api/linear/resume` name the agent, and a start
+  returns agy's conversation id. agy trusts the worktree for that run only
+  (never a fork PR's worktree), so no trust dialog stops the start. A Claude
+  that already works on the branch no longer blocks an agy start there, or
+  the reverse, so you can change agents when one runs out of usage.
+
 ## v0.12.0 — 2026-12-19
 
 One-click restarts for pending updates, a single-bar header with the critter
