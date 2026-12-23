@@ -2172,28 +2172,33 @@ def test_antigravity_state_reads_the_composer_chrome(screen, state):
     assert antigravity_state((_AGY_FIXTURES / f"{screen}.txt").read_text()) == state
 
 
-def _under_own_status_line(content: str) -> str:
-    """The screen with a statusLine script's output in place of agy's footer."""
-    return "\n".join([*content.rstrip().splitlines()[:-1], "✦ Gemini Neon·High │ ⎇ main* │ ▓▓░░░░░░░░ 15% (75k/1.0M)"])
+def _with_last_row(content: str, row: str) -> str:
+    return "\n".join([*content.rstrip().splitlines()[:-1], row])
+
+
+# A statusLine script's row with a gap and ` · `, as agy's own footer has.
+_AGY_SCRIPT_ROW = "~/dev/api  main · Gemini Neon · 15%"
 
 
 @pytest.mark.parametrize(
     ("screen", "state"),
     [
-        ("working", "working"),
-        ("working_tip", "working"),
-        ("working_tasks", "working"),
-        ("working_queued", "working"),
-        ("working_panel", "working"),
-        ("idle_panel", "idle"),
         ("idle", "idle"),
-        ("composing", "idle"),
         # Its "esc to cancel" is hidden, so nothing tells it from an idle composer.
         ("overlay", "idle"),
     ],
 )
-def test_antigravity_state_reads_the_progress_row_under_the_users_own_status_line(screen, state):
-    assert antigravity_state(_under_own_status_line((_AGY_FIXTURES / f"{screen}.txt").read_text())) == state
+def test_antigravity_state_reads_no_hint_in_a_status_line(screen, state):
+    content = (_AGY_FIXTURES / f"{screen}.txt").read_text()
+    assert antigravity_state(_with_last_row(content, _AGY_SCRIPT_ROW)) == state
+
+
+@pytest.mark.parametrize("last_row", [_AGY_SCRIPT_ROW, "          auto · Gemini 4 Neon · high"])
+def test_antigravity_state_is_unknown_without_a_hint_for_a_progress_row_it_cannot_reach(last_row):
+    tasks = (_AGY_FIXTURES / "working_tasks.txt").read_text()
+    content = tasks.replace("     \x1b[90m○\x1b[39m Watch", "a row agy never drew\n     \x1b[90m○\x1b[39m Watch")
+    assert content != tasks
+    assert antigravity_state(_with_last_row(content, last_row)) == "unknown"
 
 
 @pytest.mark.parametrize(
@@ -2209,8 +2214,10 @@ def test_antigravity_state_reads_live_screens_with_a_status_line(screen, state):
     assert antigravity_state((_AGY_FIXTURES.parent / "1.6.1" / f"{screen}.txt").read_text()) == state
 
 
-def test_antigravity_state_is_unknown_for_a_hint_it_has_not_seen():
-    content = (_AGY_FIXTURES / "idle.txt").read_text().replace("? for shortcuts", "enter to approve")
+# idle_panel's footer goes on after the effort level: ` · 1 task(s) · /`.
+@pytest.mark.parametrize("screen", ["idle", "idle_panel"])
+def test_antigravity_state_is_unknown_for_a_hint_it_has_not_seen(screen):
+    content = (_AGY_FIXTURES / f"{screen}.txt").read_text().replace("? for shortcuts", "enter to approve")
     assert antigravity_state(content) == "unknown"
 
 
