@@ -628,15 +628,28 @@ def _insert_permission(pane_id, request_id, created_at, match_key="sha256:ab"):
         c.commit()
 
 
-def test_pane_permissions_since_reads_this_pane_from_since_oldest_first_at_most_two():
+def test_pane_permissions_since_reads_this_pane_from_since_newest_first_at_most_two():
     _insert_permission("%5", "early", 99.0)
     _insert_permission("%5", "first", 100.0)
     _insert_permission("%5", "second", 101.0, match_key=None)
     _insert_permission("%5", "third", 102.0)
     _insert_permission("%6", "other", 100.5)
     assert activity.pane_permissions_since("%5", 100.0) == [
-        ("first", "Bash", "ls", "sha256:ab"),
-        ("second", "Bash", "ls", None),
+        ("third", "Bash", "ls", "sha256:ab", 102.0),
+        ("second", "Bash", "ls", None, 101.0),
+    ]
+    assert activity.pane_permissions_since("%5", 100.0, after=101.0) == [
+        ("third", "Bash", "ls", "sha256:ab", 102.0),
+    ]
+    # `after` is strictly exclusive even when equal to `since`, and ignored when earlier.
+    assert activity.pane_permissions_since("%5", 100.0, after=102.0) == []
+    assert activity.pane_permissions_since("%5", 100.0, after=100.0) == [
+        ("third", "Bash", "ls", "sha256:ab", 102.0),
+        ("second", "Bash", "ls", None, 101.0),
+    ]
+    assert activity.pane_permissions_since("%5", 101.0, after=99.0) == [
+        ("third", "Bash", "ls", "sha256:ab", 102.0),
+        ("second", "Bash", "ls", None, 101.0),
     ]
     assert activity.pane_permissions_since("", 0) == []
 
@@ -663,12 +676,12 @@ def test_pane_permissions_migration_adds_match_key_to_old_db():
     db.commit()
     db.close()
     # First _conn() → migration runs; the row survives, keyless (Open only).
-    assert activity.pane_permissions_since("%5", 0) == [("old", "Bash", "ls", None)]
+    assert activity.pane_permissions_since("%5", 0) == [("old", "Bash", "ls", None, 100.0)]
     # Idempotent: a reconnect on the now-current shape must not raise.
     with activity._LOCK:
         activity._CONN.close()
         activity._CONN = None
-    assert activity.pane_permissions_since("%5", 0) == [("old", "Bash", "ls", None)]
+    assert activity.pane_permissions_since("%5", 0) == [("old", "Bash", "ls", None, 100.0)]
 
 
 def test_pane_permissions_between_counts_a_half_open_band():
@@ -677,6 +690,10 @@ def test_pane_permissions_between_counts_a_half_open_band():
     _insert_permission("%5", "window", 995.0)  # the end is exclusive
     _insert_permission("%6", "other", 990.0)
     assert activity.pane_permissions_between("%5", 985.0, 995.0) == 2
+    assert activity.pane_permissions_between("%5", 985.0, 995.0, after=985.0) == 1
+    assert activity.pane_permissions_between("%5", 985.0, 995.0, after=990.0) == 0
+    assert activity.pane_permissions_between("%5", 985.0, 995.0, after=995.0) == 0
+    assert activity.pane_permissions_between("%5", 985.0, 995.0, after=980.0) == 2
     assert activity.pane_permissions_between("", 0, 2000) == 0
 
 

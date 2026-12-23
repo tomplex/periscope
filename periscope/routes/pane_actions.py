@@ -39,7 +39,7 @@ from periscope.routes.send import _send_to_target
 from periscope.session_status import live_session_id_for_pane, session_state_for
 from periscope.tmux import capture
 from periscope.turns import session_id_for_pane
-from periscope.window_view import pending_permission_row
+from periscope.window_view import note_permission_answered, pending_permission_row
 
 
 def _json_only(request: Request) -> None:
@@ -175,6 +175,7 @@ def pane_permission(body: PermissionBody):
                 body.request_id,
             )
             raise
+        note_permission_answered(pane_id, row["created_at"])
     log.info("pane-action: %s %s on %s (%s, %s)", body.choice, row["tool"], pid, pane_id, body.request_id)
     return {"ok": True}
 

@@ -45,7 +45,7 @@ def reset_panes_and_channels(monkeypatch):
     window_view._view_cache.clear()
     window_view._codex_last_valid.clear()
     window_view._codex_pid_panes.clear()
-    window_view._permission_miss_checked.clear()
+    window_view._reset_permission_state()
     with _CHANNELS_LOCK:
         _CHANNEL_ALERTS.clear()
         _CHANNEL_UNREAD.clear()
@@ -65,7 +65,7 @@ def reset_panes_and_channels(monkeypatch):
     window_view._view_cache.clear()
     window_view._codex_last_valid.clear()
     window_view._codex_pid_panes.clear()
-    window_view._permission_miss_checked.clear()
+    window_view._reset_permission_state()
     with _CHANNELS_LOCK:
         _CHANNEL_ALERTS.clear()
         _CHANNEL_UNREAD.clear()
@@ -1141,8 +1141,11 @@ def test_pending_permission_row_carries_the_match_key_the_published_one_drops(fr
         "tool": "Bash",
         "summary": "touch probe.txt",
         "match_key": _BASH_KEY,
+        "created_at": 999.4,
     }
-    assert "match_key" not in pending_permission_for("%5", "needs-input", "permission prompt", 1000)
+    published = pending_permission_for("%5", "needs-input", "permission prompt", 1000)
+    assert "match_key" not in published
+    assert "created_at" not in published
 
 
 @pytest.mark.parametrize("match_key", [None, ""])
@@ -1251,3 +1254,413 @@ def test_a_db_error_leaves_the_banner_open_only_not_the_card_an_error(
     # Logged, but not again on the next tick.
     assert window_view.pending_permission_row("%5", "needs-input", "permission prompt", 1000) is None
     assert len([r for r in caplog.records if "Open only" in r.getMessage()]) == 1
+
+
+# --- THI-452: back-to-back permission prompts (<5 s apart) --------------------
+
+
+def test_back_to_back_prompts_within_5s_answered_in_terminal_both_get_allow(mocker, clean_state, fresh_activity_db):
+    """Write then Edit <5 s apart, first answered in the terminal: once a poll
+    sees the pane leave needs-input, the first prompt's row is retired so the
+    second banner still gets Allow."""
+    from periscope.window_view import build_window_view
+
+    # Wait 1: Write at t=1000.0, seen at now_ts=1001.
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0, tool="Write", summary="/a/foo.py", match_key="/a/foo.py")
+    _waiting_on(mocker, "permission prompt")
+    v1, _ = build_window_view(_window(), now_ts=1001)
+    assert v1["pending_permission"]["request_id"] == "req1"
+
+    # Answered in terminal -> pane is working at now_ts=1002.
+    _waiting_on(mocker, None, state="working")
+    v2, _ = build_window_view(_window(), now_ts=1002)
+    assert v2["pending_permission"] is None
+
+    # Wait 2: Edit at t=1002.8 (only 2.8 s after req1, well inside the 5 s lookback).
+    _permission_row(fresh_activity_db, "%5", "req2", 1002.8, tool="Edit", summary="/a/foo.py", match_key="/a/foo.py")
+    _waiting_on(mocker, "permission prompt")
+    v3, _ = build_window_view(_window(), now_ts=1003)
+    assert v3["needs_since"] == 1003
+    assert v3["pending_permission"] == {
+        "request_id": "req2",
+        "tool": "Edit",
+        "summary": "/a/foo.py",
+    }
+
+
+def test_three_back_to_back_prompts_within_5s_all_get_allow(mocker, clean_state, fresh_activity_db):
+    from periscope.window_view import build_window_view
+
+    for i, (row_at, wait_ts, work_ts) in enumerate([(1000.0, 1001, 1002), (1002.2, 1003, 1004), (1004.2, 1005, 1006)]):
+        req = f"req{i}"
+        _permission_row(fresh_activity_db, "%5", req, row_at, summary=f"cmd {i}")
+        _waiting_on(mocker, "permission prompt")
+        view, _ = build_window_view(_window(), now_ts=wait_ts)
+        assert view["pending_permission"]["request_id"] == req
+        _waiting_on(mocker, None, state="working")
+        build_window_view(_window(), now_ts=work_ts)
+
+
+def test_back_to_back_prompt_after_idle_transition_gets_allow(mocker, clean_state, fresh_activity_db):
+    # User pressed Escape/denied in terminal -> pane went straight to idle/done,
+    # then a new prompt arrived <5 s later.
+    from periscope.window_view import build_window_view
+
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(activity=1), now_ts=1001)[0]["pending_permission"]["request_id"] == "req1"
+
+    _waiting_on(mocker, None, state="idle")
+    build_window_view(_window(activity=2), now_ts=1002)
+
+    _permission_row(fresh_activity_db, "%5", "req2", 1002.5)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(activity=3), now_ts=1003)[0]["pending_permission"]["request_id"] == "req2"
+
+
+def test_hook_firing_before_working_poll_now_ts_is_not_dropped(mocker, clean_state, fresh_activity_db):
+    """Poll 2's cached session read saw `working` while `now_ts=1002`, even
+    though prompt 2's hook already stamped `created_at=1001.5`. Retiring by the
+    previous wait's row timestamp (1000.0), not Poll 2's wall-clock `now_ts`,
+    keeps prompt 2 intact."""
+    from periscope.window_view import build_window_view
+
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1001)[0]["pending_permission"]["request_id"] == "req1"
+
+    # Prompt 2 arrives at 1001.5, BEFORE Poll 2's now_ts=1002 sees working.
+    _permission_row(fresh_activity_db, "%5", "req2", 1001.5)
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(), now_ts=1002)
+
+    _waiting_on(mocker, "permission prompt")
+    v3, _ = build_window_view(_window(), now_ts=1003)
+    assert v3["pending_permission"]["request_id"] == "req2"
+
+
+def test_prompt_1_stamped_after_its_needs_since_still_retires_cleanly(mocker, clean_state, fresh_activity_db):
+    # Row 1 landed mid-build at 1000.6 (> needs_since=1000). Retiring by
+    # created_at (1000.6), not prev needs_since (1000), still excludes Row 1.
+    from periscope.window_view import build_window_view
+
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.6)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1000)[0]["pending_permission"]["request_id"] == "req1"
+
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(), now_ts=1002)
+
+    _permission_row(fresh_activity_db, "%5", "req2", 1002.4)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1003)[0]["pending_permission"]["request_id"] == "req2"
+
+
+def test_unkeyed_first_prompt_retires_so_keyed_second_prompt_gets_allow(mocker, clean_state, fresh_activity_db):
+    # Wait 1 is WebFetch (no match_key -> Open only). Once answered, its row
+    # must still retire so Wait 2 (Edit, <5 s later) doesn't see 2 rows.
+    from periscope.window_view import build_window_view
+
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0, tool="WebFetch", summary="https://x", match_key=None)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1001)[0]["pending_permission"] is None
+
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(), now_ts=1002)
+
+    _permission_row(fresh_activity_db, "%5", "req2", 1002.5, tool="Edit", summary="/a/f.py", match_key="/a/f.py")
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1003)[0]["pending_permission"]["request_id"] == "req2"
+
+
+def test_parallel_tool_calls_still_return_none_even_after_an_earlier_prompt(mocker, clean_state, fresh_activity_db):
+    from periscope.window_view import build_window_view
+
+    # Wait 1: single prompt, answered.
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1001)[0]["pending_permission"]["request_id"] == "req1"
+
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(), now_ts=1002)
+
+    # Wait 2: two parallel tool calls pending at once -> Open only.
+    _permission_row(fresh_activity_db, "%5", "req2", 1002.5)
+    _permission_row(fresh_activity_db, "%5", "req3", 1002.6)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1003)[0]["pending_permission"] is None
+
+
+def test_parallel_call_arriving_mid_wait_revokes_allow(mocker, clean_state, fresh_activity_db):
+    # Poll 1 saw req1 alone; req2 arrived while the same wait is still open.
+    # Once the pane leaves needs-input, BOTH req1 and req2 must be retired so a
+    # working flicker fails closed (None) and a genuinely new req3 gets Allow.
+    from periscope.window_view import build_window_view
+
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1001)[0]["pending_permission"]["request_id"] == "req1"
+
+    _permission_row(fresh_activity_db, "%5", "req2", 1001.5)
+    assert build_window_view(_window(), now_ts=1002)[0]["pending_permission"] is None
+
+    # Wait ends (both rows retired).
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(), now_ts=1003)
+
+    # Flicker back to needs-input with no new row -> fails closed (req2 retired).
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1004)[0]["pending_permission"] is None
+
+    # A fresh req3 (<5 s after req2) gets Allow.
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(), now_ts=1004)
+    _permission_row(fresh_activity_db, "%5", "req3", 1004.5)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1005)[0]["pending_permission"]["request_id"] == "req3"
+
+
+def test_three_parallel_calls_all_retire_so_working_flicker_never_publishes_third(
+    mocker, clean_state, fresh_activity_db
+):
+    """3 parallel calls (r1, r2, r3): retiring only LIMIT 2 oldest would leave
+    r3 unretired and publish r3 when r2 is on screen. Newest-first retires the
+    true max (r3), so a working flicker fails closed (None), and a genuinely
+    new r4 afterwards gets Allow."""
+    from periscope.window_view import build_window_view
+
+    _permission_row(fresh_activity_db, "%5", "r1", 1000.0)
+    _permission_row(fresh_activity_db, "%5", "r2", 1000.1)
+    _permission_row(fresh_activity_db, "%5", "r3", 1000.2)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1001)[0]["pending_permission"] is None
+
+    # Brief working flicker between r1 and r2: all three rows retired.
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(), now_ts=1002)
+
+    # r2 now showing (no new hook): fails closed (None), never publishes r3.
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1003)[0]["pending_permission"] is None
+
+    # After all three are answered, a fresh r4 (<5 s later) gets Allow.
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(), now_ts=1003)
+    _permission_row(fresh_activity_db, "%5", "r4", 1003.5)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1004)[0]["pending_permission"]["request_id"] == "r4"
+
+
+def test_cold_start_restart_fails_closed_when_two_rows_sit_within_5s(mocker, clean_state, fresh_activity_db):
+    """After a server restart in-memory retirement state is gone: two rows
+    inside the 5 s window fail closed (Open only) instead of guessing, while a
+    single still-waiting row restored from persisted needs_since still works."""
+    from periscope import panes, window_view
+
+    # Single prompt still open across restart (restored from state.json).
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0)
+    clean_state["windows"]["abc12345"] = {"completed_at": 0, "acked_at": 0, "needs_since": 1001}
+    _waiting_on(mocker, "permission prompt")
+    assert window_view.build_window_view(_window(), now_ts=1002)[0]["pending_permission"]["request_id"] == "req1"
+
+    # Simulate restart after req1 was answered and req2 arrived <5 s later.
+    panes._prev_state.clear()
+    panes._needs_since.clear()
+    window_view._reset_permission_state()
+    clean_state["windows"]["abc12345"] = {"completed_at": 0, "acked_at": 0, "needs_since": 0}
+    _permission_row(fresh_activity_db, "%5", "req2", 1002.5)
+    assert window_view.build_window_view(_window(), now_ts=1003)[0]["pending_permission"] is None
+
+
+def test_split_window_pane_switch_does_not_retire_unfocused_waiting_pane(mocker, clean_state, fresh_activity_db):
+    """In a split window sharing one pid, focusing sibling pane %6 while %5 is
+    waiting pops window-level _needs_since[pid], but must NOT retire %5's open
+    wait: returning to %5 keeps req1, and a subagent/parallel req2 arriving in
+    the meantime fails closed (None) instead of publishing req2 over req1."""
+    from periscope.window_view import build_window_view
+
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(pane_id="%5"), now_ts=1001)[0]["pending_permission"]["request_id"] == "req1"
+
+    # Focus moves to sibling pane %6 (same window pid) which is working.
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(pane_id="%6"), now_ts=1002)
+
+    # Focus returns to %5 (still waiting on req1; new needs_since=1003): keeps req1.
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(pane_id="%5"), now_ts=1003)[0]["pending_permission"]["request_id"] == "req1"
+
+    # Focus moves to %6 again while a second row req2 arrives for %5.
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(pane_id="%6"), now_ts=1004)
+    _permission_row(fresh_activity_db, "%5", "req2", 1004.2)
+
+    # Focus returns to %5: req1 is NOT retired, so both rows are seen -> None.
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(pane_id="%5"), now_ts=1005)[0]["pending_permission"] is None
+
+
+def test_unknown_state_and_ask_user_question_preserve_permission_tracking(mocker, clean_state, fresh_activity_db):
+    from periscope.window_view import build_window_view
+
+    # Active wait must NOT be retired by transient unknown state.
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1001)[0]["pending_permission"]["request_id"] == "req1"
+    _waiting_on(mocker, None, state="unknown")
+    assert build_window_view(_window(), now_ts=1001)[0]["pending_permission"] is None
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1001)[0]["pending_permission"]["request_id"] == "req1"
+
+    # Leave needs-input (retires req1), then have an AskUserQuestion wait, then
+    # a second permission prompt: the retired cutoff survives the intervening wait.
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(), now_ts=1002)
+    _waiting_on(mocker, "approve AskUserQuestion")
+    assert build_window_view(_window(), now_ts=1003)[0]["pending_permission"] is None
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(), now_ts=1003)
+    _permission_row(fresh_activity_db, "%5", "req2", 1003.5)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1004)[0]["pending_permission"]["request_id"] == "req2"
+
+
+def test_failed_capture_without_session_does_not_retire_active_wait(mocker, clean_state, fresh_activity_db):
+    """A transient capture() error (leaving state='error' for a sticky Claude
+    pane, or falling back to 'shell' once sticky expires) provides no evidence
+    the pane left needs-input and must not retire an open permission wait."""
+    from periscope import panes
+    from periscope.window_view import build_window_view
+
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1001)[0]["pending_permission"]["request_id"] == "req1"
+
+    # Capture fails while session_state_for is None and pane is sticky Claude -> state='error'.
+    mocker.patch("periscope.window_view.session_state_for", return_value=None)
+    mocker.patch("periscope.window_view.capture", side_effect=RuntimeError("tmux glitch"))
+    err_view, _ = build_window_view(_window(), now_ts=1002)
+    assert err_view["state"] == "error"
+
+    # Capture fails after sticky agent expires -> smooth_parsed turns state into 'shell'.
+    panes._agent_last_seen.clear()
+    shell_view, _ = build_window_view(_window(), now_ts=1002)
+    assert shell_view["state"] == "shell"
+
+    # When capture recovers, req1 is STILL unretired and published.
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(activity=1), now_ts=1003)[0]["pending_permission"]["request_id"] == "req1"
+
+
+def test_stale_concurrent_working_poll_cannot_retire_newer_wait(mocker, clean_state, fresh_activity_db, monkeypatch):
+    """Even within the same integer second (and across seconds where
+    record_state_transition pops _needs_since), a delayed working poll whose
+    monotonic observed_at predates the newer wait cannot retire it."""
+    from periscope import window_view
+
+    # Poll B starts at mono=200.0 (now_ts=1003), observes Wait 2 (req2 at 1002.5).
+    # Delayed Poll A had started earlier at mono=199.5 (same second now_ts=1003)
+    # and another stale Poll A2 from mono=199.0 (now_ts=1002).
+    mono = [200.0]
+    monkeypatch.setattr(window_view.time, "monotonic", lambda: mono[0])
+
+    _permission_row(fresh_activity_db, "%5", "req2", 1002.5)
+    _waiting_on(mocker, "permission prompt")
+    assert window_view.build_window_view(_window(), now_ts=1003)[0]["pending_permission"]["request_id"] == "req2"
+
+    # Stale same-second working poll (mono=199.5 < 200.0) and cross-second working poll (mono=199.0 < 200.0).
+    _waiting_on(mocker, None, state="working")
+    mono[0] = 199.5
+    window_view.build_window_view(_window(), now_ts=1003)
+    mono[0] = 199.0
+    window_view.build_window_view(_window(), now_ts=1002)
+
+    # Next waiting poll (mono=201.0, now_ts=1004): req2 is STILL live and published.
+    _waiting_on(mocker, "permission prompt")
+    mono[0] = 201.0
+    assert window_view.build_window_view(_window(), now_ts=1004)[0]["pending_permission"]["request_id"] == "req2"
+
+
+def test_pending_permission_row_is_read_only_and_never_retires_active_wait(mocker, clean_state, fresh_activity_db):
+    """POST /api/pane/permission calls pending_permission_row with a cached
+    session read; a stale 'working' reading there must not retire a live wait."""
+    from periscope.window_view import build_window_view, pending_permission_row
+
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=1001)[0]["pending_permission"]["request_id"] == "req1"
+
+    assert pending_permission_row("%5", "working", None, 0) is None
+    assert pending_permission_row("%5", "needs-input", "permission prompt", 1001)["request_id"] == "req1"
+
+
+def test_concurrent_retirement_mid_query_aborts_stale_poll_without_poisoning_wait_seen(
+    mocker, clean_state, fresh_activity_db
+):
+    """If note_permission_answered retires req1 while a poll's SQLite query is
+    in flight (and req2 arrives at the same instant), Lock 2 sees that
+    _permission_retired_at advanced since Lock 1, returns None, and does not
+    record req2 under the stale poll so the next poll publishes req2 cleanly."""
+    from periscope import window_view
+
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0)
+    real_query = window_view.activity.pane_permissions_since
+
+    def interleaved(pane_id, since, *, after=None):
+        # Simulate POST /api/pane/permission retiring req1 and req2 landing
+        # after Lock 1 read retired=0.0, before SQLite finishes.
+        window_view.note_permission_answered(pane_id, 1000.0)
+        _permission_row(fresh_activity_db, pane_id, "req2", 1001.2)
+        return real_query(pane_id, since, after=after)
+
+    mocker.patch.object(window_view.activity, "pane_permissions_since", side_effect=interleaved, autospec=False)
+    _waiting_on(mocker, "permission prompt")
+    assert window_view.build_window_view(_window(), now_ts=1001)[0]["pending_permission"] is None
+
+    # Restoring the real query: req2 was NOT poisoned/retired and is published.
+    mocker.patch.object(window_view.activity, "pane_permissions_since", side_effect=real_query)
+    assert window_view.build_window_view(_window(), now_ts=1002)[0]["pending_permission"]["request_id"] == "req2"
+
+
+def test_note_permission_answered_retires_row_even_without_working_poll(fresh_activity_db):
+    from periscope.window_view import note_permission_answered, pending_permission_row
+
+    _permission_row(fresh_activity_db, "%5", "req1", 1000.0)
+    row = pending_permission_row("%5", "needs-input", "permission prompt", 1001)
+    assert row["request_id"] == "req1"
+
+    # Endpoint sends key and retires req1 (at 1000.0).
+    note_permission_answered("%5", row["created_at"])
+    # Before req2 arrives, req1 is no longer published.
+    assert pending_permission_row("%5", "needs-input", "permission prompt", 1001) is None
+
+    # Exact boundary: a row stamped at the exact retired timestamp is excluded;
+    # one stamped strictly after is included (even if needs_since didn't advance).
+    _permission_row(fresh_activity_db, "%5", "same_ts", 1000.0)
+    assert pending_permission_row("%5", "needs-input", "permission prompt", 1001) is None
+    _permission_row(fresh_activity_db, "%5", "req2", 1000.001)
+    assert pending_permission_row("%5", "needs-input", "permission prompt", 1001)["request_id"] == "req2"
+
+    # Two parallel calls after an answered row still return None.
+    _permission_row(fresh_activity_db, "%5", "req3", 1000.002)
+    assert pending_permission_row("%5", "needs-input", "permission prompt", 1001) is None
+
+
+def test_miss_logger_ignores_already_retired_rows_in_lookback_band(mocker, clean_state, fresh_activity_db, caplog):
+    import logging
+
+    from periscope.window_view import build_window_view, pending_permission_row
+
+    caplog.set_level(logging.INFO, logger="periscope")
+    # Wait 1 at t=990.0, seen and retired.
+    _permission_row(fresh_activity_db, "%5", "req1", 990.0)
+    _waiting_on(mocker, "permission prompt")
+    assert build_window_view(_window(), now_ts=991)[0]["pending_permission"]["request_id"] == "req1"
+    _waiting_on(mocker, None, state="working")
+    build_window_view(_window(), now_ts=992)
+
+    # Wait 2 at t=1000 has no new row (e.g. hook missed): req1 at 990.0 sits in
+    # [985, 995), but it was already retired so it must not log "too narrow?".
+    assert pending_permission_row("%5", "needs-input", "permission prompt", 1000) is None
+    assert not [r for r in caplog.records if "too narrow" in r.getMessage()]
