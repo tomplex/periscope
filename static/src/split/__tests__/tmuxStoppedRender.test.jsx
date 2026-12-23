@@ -51,7 +51,7 @@ describe("tmux stopped UI (classic and lean)", () => {
     const html = render(<Detail />);
     expect(html).toContain("tmux is not running");
     expect(html).toContain("Restore sessions");
-    expect(html).not.toContain("Select a tab on the left");
+    expect(html).not.toContain("Select a pane on the left");
   });
 
   it("renders 'tmux is not running' when a stale pane selection disappeared", () => {
@@ -92,16 +92,24 @@ describe("tmux stopped UI (classic and lean)", () => {
     tmuxRunning.value = true;
     const html = render(<Detail />);
     expect(html).not.toContain("tmux is not running");
-    expect(html).toContain("Select a tab on the left");
+    expect(html).toContain("Select a pane on the left");
   });
 
-  it("shows 'tmux is not running' in empty <Rail> instead of 'No tmux windows found'", () => {
+  it("shows 'tmux is not running' in empty <Rail> instead of 'No panes found'", () => {
     alerts.value = [];
     windows.value = [];
     tmuxRunning.value = false;
     const html = render(<Rail />);
     expect(html).toContain("tmux is not running");
-    expect(html).not.toContain("No tmux windows found");
+    expect(html).not.toContain("No panes found");
+  });
+
+  it("shows 'No panes found' in empty <Rail> when tmux is running", () => {
+    alerts.value = [];
+    windows.value = [];
+    tmuxRunning.value = true;
+    const html = render(<Rail />);
+    expect(html).toContain("No panes found. Press <code>⌘K</code> to start one.");
   });
 
   it("shows 'tmux is not running' in <Rail> even when non-archived goal tracks exist", () => {
@@ -111,7 +119,7 @@ describe("tmux stopped UI (classic and lean)", () => {
     tmuxRunning.value = false;
     const html = render(<Rail />);
     expect(html).toContain("tmux is not running");
-    expect(html).not.toContain("No tmux windows found");
+    expect(html).not.toContain("No panes found");
   });
 
   it("shows 'tmux is not running' in wide lean <BlipColumn> when stopped and empty", () => {

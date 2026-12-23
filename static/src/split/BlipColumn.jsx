@@ -103,7 +103,7 @@ function Tile({ tile, isSel, wide, fly }) {
            title={`PR #${w.pr}${prMeta.suffix}`}><PrChipText w={w} /></a>
       )}
       {/* Not while renaming: it would sit over the end of the field. */}
-      {!renaming && <button type="button" class="blip-col-close" title="kill this tab" aria-label={`Close ${paneLabel(w)}`}
+      {!renaming && <button type="button" class="blip-col-close" title="kill this pane" aria-label={`Close ${paneLabel(w)}`}
                             onClick={() => closePane(w)}>×</button>}
     </div>
   );
@@ -137,8 +137,8 @@ function Group({ label, isTrack, collapsed, onToggle, onNew, children }) {
         : <span class={cls} title={label}>{label}</span>}
       <span class="blip-col-blips">
         {children}
-        {onNew && <button type="button" class="blip-col-add" title={`new tab in ${label}`}
-                          aria-label={`new tab in ${label}`} onClick={onNew}>+</button>}
+        {onNew && <button type="button" class="blip-col-add" title={`new pane in ${label}`}
+                          aria-label={`new pane in ${label}`} onClick={onNew}>+</button>}
       </span>
     </div>
   );

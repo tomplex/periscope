@@ -43,7 +43,7 @@ export function FilterBar() {
     <div class="tb-dd" data-dd="filter" ref={ddRef}>
       <button
         type="button"
-        class="filter-btn tb-dd-toggle"
+        class={`filter-btn tb-dd-toggle${active !== "all" ? " active" : ""}`}
         id="filter-dd-toggle"
         aria-haspopup="menu"
         aria-expanded={open ? "true" : "false"}

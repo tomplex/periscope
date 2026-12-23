@@ -77,7 +77,7 @@ describe("<BlipColumn> tiles", () => {
         track_name: "other", repo_key: "/dev/other", repo_label: "other", cwd: "/dev/other" }),
     ];
     const adds = [...render(<BlipColumn />).matchAll(/<button[^>]*class="blip-col-add"[^>]*>/g)].map((m) => attr(m[0], "aria-label"));
-    expect(adds).toEqual(["new tab in myproj", "new tab in other"]);
+    expect(adds).toEqual(["new pane in myproj", "new pane in other"]);
   });
 
   it("shows a wide tile's fields as Settings choose, with the Linear ticket off by default", () => {
@@ -221,6 +221,10 @@ describe("closing a tile with × (closePane)", () => {
 
     await closePane(a);
 
+    expect(confirmDialog).toHaveBeenCalledWith(
+      'Close pane "alpha"?\n\nThis kills its tmux window.',
+      { okLabel: "Close", danger: true }
+    );
     expect(fetchSpy).toHaveBeenCalledWith("/api/window?session=managed&index=0", { method: "DELETE" });
     expect(windows.value.map((w) => w.pid)).toEqual(["p2"]);
     expect(freezeReleases.value).toBe(releasesBefore + 1);
