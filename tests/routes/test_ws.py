@@ -12,6 +12,7 @@ import json
 import time
 
 import pytest
+from starlette.websockets import WebSocketDisconnect
 
 from periscope.routes import ws as ws_route
 from periscope.tmux_mirror import PaneSize
@@ -90,6 +91,13 @@ def _fake_tmux(calls=None):
         return ""
 
     return fake
+
+
+@pytest.mark.parametrize("path", ["/", "/ws/none"])
+def test_a_websocket_to_an_unknown_path_is_refused(client, path):
+    # It must not reach the static mount, which fails an assertion on a WebSocket.
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(path):
+        pass
 
 
 def test_ws_pane_initial_paint(client, mocker):
