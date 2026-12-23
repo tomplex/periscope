@@ -2394,7 +2394,7 @@ body.col-resizing iframe { pointer-events: none; }
    the icon column. */
 .rail-meta {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 6px;
-  margin-left: 21px;  /* icon 14px + 7px gap — align with the label */
+  margin-left: 36px;  /* blip 11px + 4px gap + icon 14px + 7px gap — align with the label */
   min-width: 0;
 }
 .rail-meta.stale { opacity: .5; }
@@ -2881,10 +2881,10 @@ body.col-resizing iframe { pointer-events: none; }
 }
 
 /* Expanded footer: PR/Linear/git on the left, context + age on the right.
-   Aligned under the name (icon 14px + 7px gap). */
+   Aligned under the name (blip 11px + 4px gap + icon 14px + 7px gap). */
 .pane-foot {
   display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
-  margin: 7px 0 1px 21px;
+  margin: 7px 0 1px 36px;
 }
 .pane-foot-spacer { flex: 1; }
 /* The selected pane's branch (a tab alone on its branch has no cluster head
@@ -3044,6 +3044,12 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 .blip-shell::after { width: 7px; height: 2px; border-radius: 1px; background: var(--s-shell); }
 .sonar-legend .blip { width: 11px; height: 11px; }
 .sonar-legend .blip::after { animation: none; }
+/* Inline state shape on classic tree PaneRow: carries state by shape as well
+   as colour (not only the 2px stripe). Tighter 11px non-button box with -3px
+   right margin so blip + agent icon read as a pair; no pulse here since the
+   row's own .pane-stripe already pulses. */
+.pane-row-main .blip { width: 11px; height: 11px; margin-right: -3px; }
+.pane-row-main .blip::after { animation: none; }
 #rail .attn-pinned .blip { margin-left: -3px; }
 
 /* ───────────────────────────────────────────────────────────────────────

@@ -1003,3 +1003,44 @@ describe("<Rail> shows each session once (THI-423)", () => {
     expect(collapsedHtml).not.toContain('class="rail-row repo-row rail-dim"');
   });
 });
+
+describe("<Rail> non-color state shapes on PaneRow", () => {
+  const paneWin = (over = {}) => ({
+    pid: "p1", session: "managed", index: 0, target: "managed:0", name: "worker",
+    agent: "claude", state: "idle", track_id: "t1", track_name: "fdy",
+    repo_key: "/dev/fdy", repo_label: "fdy", branch: "master", cwd: "/dev/fdy",
+    worktree_affiliation: aff("at-pin"), pane_id: "%1", focused_at: 0, acted_at: 0, ...over,
+  });
+
+  const cases = [
+    ["asks", { state: "needs-input", waiting_for: "permission prompt", needs_since: 1000,
+      pending_permission: { request_id: "r1", tool: "Bash", summary: "ls" } }, "needs approval", false],
+    ["working", { state: "working" }, "working", false],
+    ["broken", { state: "idle", api_error: true }, "API error", true],
+    ["done", { state: "done", completed_at: 9900 }, "done", true],
+    ["done-old", { state: "done", completed_at: 1000 }, "done", true],
+    ["unknown", { state: "unknown" }, "state unknown", true],
+    ["idle", { state: "idle" }, "idle", false],
+    ["shell", { agent: null, state: "shell" }, "shell", false],
+  ];
+
+  it.each(cases)(
+    "renders geometric .blip.blip-%s inside .pane-row-main without duplicating visible state text",
+    (blip, over, label, hasVisibleWhy) => {
+      vi.setSystemTime(10000 * 1000);
+      projects.value = [];
+      tracks.value = [];
+      alerts.value = [];
+      prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
+      windows.value = [paneWin(over)];
+
+      const html = render(<Rail />);
+      const mainMatch = html.match(/<div class="pane-row-main">([\s\S]*?)<\/div>/);
+      expect(mainMatch).not.toBeNull();
+      const expected = hasVisibleWhy
+        ? `<span class="blip blip-${blip}" title="${label}" aria-hidden="true"></span>`
+        : `<span class="blip blip-${blip}" title="${label}" role="img" aria-label="${label}"></span>`;
+      expect(mainMatch[1]).toContain(expected);
+    }
+  );
+});
