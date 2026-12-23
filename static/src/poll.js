@@ -34,6 +34,8 @@ import {
   spawnModel,
   stateSeq,
   syncTabsFromWindows,
+  tmuxLastSaveAt,
+  tmuxRunning,
   tracks,
   updateInfo,
   usage,
@@ -57,7 +59,7 @@ function bannerEl() {
   return document.getElementById("connection-banner");
 }
 
-function applyState(data) {
+export function applyState(data) {
   // finally bumps stateSeq after every applied state, including the early
   // returns below (mid-rename / mid-drag): a consumer that must see one
   // consistent snapshot per pass (the notify feed) watches only stateSeq and
@@ -72,6 +74,8 @@ function applyState(data) {
     if (editingTarget.value) return;
     if (dragState.value) return;
     windows.value = data.windows || [];
+    tmuxRunning.value = data.tmux_running !== false;
+    tmuxLastSaveAt.value = data.tmux_last_save_at ?? null;
     projects.value = data.projects || [];
     workspaces.value = data.workspaces || [];
     tracks.value = data.tracks || [];

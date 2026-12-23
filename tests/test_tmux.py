@@ -6,6 +6,7 @@ the wrappers compose argv correctly and return what they claim to return.
 
 import logging
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -22,6 +23,7 @@ from periscope.tmux import (
     env_args,
     tmux,
 )
+from tests.conftest import needs_tmux
 
 
 def test_ansi_sgr_re_strips_color_codes():
@@ -476,3 +478,201 @@ def test_pinned_rows_outlive_the_ttl_for_their_block_only(monkeypatch):
     clock[0] += 5
     assert tmux_mod.panes_snapshot() is not rows
     assert len(calls) == 3
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (subprocess.CompletedProcess([], 0, "periscope: 1 windows\n", ""), "running"),
+        (subprocess.CompletedProcess([], 1, "", "no sessions\n"), "running"),
+        (subprocess.CompletedProcess([], 1, "", "no server running on /tmp/tmux-501/default\n"), "stopped"),
+        (subprocess.CompletedProcess([], 1, "", "failed to connect to server: No such file or directory\n"), "stopped"),
+        (
+            subprocess.CompletedProcess(
+                [], 1, "", "error connecting to /private/tmp/tmux-501/default (No such file or directory)\n"
+            ),
+            "stopped",
+        ),
+        (
+            subprocess.CompletedProcess(
+                [], 1, "", "error connecting to /private/tmp/tmux-501/default (Connection refused)\n"
+            ),
+            "stopped",
+        ),
+        (
+            subprocess.CompletedProcess(
+                [], 1, "", "error connecting to /private/tmp/tmux-501/default (Operation not permitted)\n"
+            ),
+            "unknown",
+        ),
+        (subprocess.CompletedProcess([], 1, "", "unexpected tmux error\n"), "unknown"),
+    ],
+    ids=[
+        "exit-0",
+        "no-sessions",
+        "no-server-running",
+        "failed-to-connect",
+        "enoent",
+        "econnrefused",
+        "eperm",
+        "other-error",
+    ],
+)
+def test_server_status_distinguishes_running_stopped_and_unknown(mocker, result, expected):
+    mocker.patch("subprocess.run", return_value=result)
+    assert tmux_mod.server_status() == expected
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [FileNotFoundError("tmux"), subprocess.TimeoutExpired(["tmux", "list-sessions"], 5)],
+    ids=["missing-binary", "timeout"],
+)
+def test_server_status_returns_unknown_on_missing_binary_or_timeout(mocker, exc):
+    mocker.patch("subprocess.run", side_effect=exc)
+    assert tmux_mod.server_status() == "unknown"
+
+
+def test_server_status_respects_periscope_tmux_socket(mocker, monkeypatch):
+    monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", "periscope-iso")
+    mock_run = mocker.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "", ""))
+    assert tmux_mod.server_status() == "running"
+    assert mock_run.call_args.args[0] == ["tmux", "-L", "periscope-iso", "list-sessions"]
+
+
+def test_start_server_is_noop_when_already_running(mocker):
+    mock_run = mocker.patch(
+        "subprocess.run",
+        return_value=subprocess.CompletedProcess([], 0, "periscope: 1 windows\n", ""),
+    )
+    kick = mocker.patch("periscope.state_hub.kick")
+    assert tmux_mod.start_server() == "already_running"
+    # Only the list-sessions probe ran — never spawns a stray new-session.
+    assert [c.args[0] for c in mock_run.call_args_list] == [["tmux", "list-sessions"]]
+    kick.assert_not_called()
+
+
+def test_start_server_refuses_when_status_unknown(mocker):
+    mock_run = mocker.patch("subprocess.run", side_effect=FileNotFoundError("tmux"))
+    kick = mocker.patch("periscope.state_hub.kick")
+    with pytest.raises(RuntimeError, match="could not check tmux server status"):
+        tmux_mod.start_server()
+    assert mock_run.call_count == 1
+    kick.assert_not_called()
+
+
+def test_start_server_starts_detached_default_session_and_kicks_hub(mocker, monkeypatch, tmp_path):
+    monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", "periscope-restore-test")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("TMUX", "/tmp/tmux-501/stale,999,0")
+    monkeypatch.setenv("TMUX_PANE", "%9")
+    mock_run = mocker.patch(
+        "subprocess.run",
+        side_effect=[
+            subprocess.CompletedProcess(
+                [], 1, "", "error connecting to /tmp/tmux-501/periscope-restore-test (No such file or directory)\n"
+            ),
+            subprocess.CompletedProcess([], 0, "", ""),
+        ],
+    )
+    kick = mocker.patch("periscope.state_hub.kick")
+
+    assert tmux_mod.start_server() == "started"
+
+    assert len(mock_run.call_args_list) == 2
+    probe_call, start_call = mock_run.call_args_list
+    assert probe_call.args[0] == ["tmux", "-L", "periscope-restore-test", "list-sessions"]
+    # Plain `new-session -d` (no `-s`): session 0 lets tmux-resurrect's
+    # handle_session_0 clean up the scratch session after restoring.
+    assert start_call.args[0] == ["tmux", "-L", "periscope-restore-test", "new-session", "-d", "-c", str(tmp_path)]
+    assert start_call.kwargs["stdin"] is subprocess.DEVNULL
+    assert start_call.kwargs["start_new_session"] is True
+    assert "TMUX" not in start_call.kwargs["env"]
+    assert "TMUX_PANE" not in start_call.kwargs["env"]
+    kick.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("start_outcome", "match"),
+    [
+        (subprocess.CompletedProcess([], 1, "", "boom\n"), "tmux new-session failed: boom"),
+        (subprocess.TimeoutExpired(["tmux", "new-session"], 15), "timed out after 15 s"),
+        (FileNotFoundError("tmux"), "tmux new-session failed"),
+    ],
+    ids=["nonzero", "timeout", "oserror"],
+)
+def test_start_server_raises_and_does_not_kick_on_failure(mocker, start_outcome, match):
+    mocker.patch(
+        "subprocess.run",
+        side_effect=[
+            subprocess.CompletedProcess([], 1, "", "no server running on /tmp/tmux-501/default\n"),
+            start_outcome,
+        ],
+    )
+    kick = mocker.patch("periscope.state_hub.kick")
+    with pytest.raises(RuntimeError, match=match):
+        tmux_mod.start_server()
+    kick.assert_not_called()
+
+
+def test_start_server_serializes_concurrent_calls(mocker):
+    # Two overlapping POST /api/tmux/restore calls must not both see "stopped"
+    # and spawn a duplicate session.
+    started = threading.Event()
+    release = threading.Event()
+    running = False
+    new_session_calls = 0
+
+    def fake_run(argv, **kwargs):
+        nonlocal running, new_session_calls
+        if "list-sessions" in argv:
+            if running:
+                return subprocess.CompletedProcess(argv, 0, "0: 1 windows\n", "")
+            return subprocess.CompletedProcess(argv, 1, "", "no server running on /tmp/tmux-501/default\n")
+        if "new-session" in argv:
+            new_session_calls += 1
+            started.set()
+            assert release.wait(timeout=5)
+            running = True
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        raise AssertionError(f"unexpected argv: {argv}")
+
+    mocker.patch("subprocess.run", side_effect=fake_run)
+    kick = mocker.patch("periscope.state_hub.kick")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(tmux_mod.start_server)
+        assert started.wait(timeout=5)
+        second = pool.submit(tmux_mod.start_server)
+        # Second caller blocks on _start_lock until first finishes.
+        assert not second.done()
+        release.set()
+        results = [first.result(timeout=5), second.result(timeout=5)]
+
+    assert sorted(results) == ["already_running", "started"]
+    assert new_session_calls == 1
+    kick.assert_called_once()
+
+
+@needs_tmux
+def test_server_status_and_start_server_against_real_tmux(tmux_test_server, monkeypatch, tmp_path, mocker):
+    # Isolate HOME and unset XDG/TPM env so the test tmux server never reads
+    # the host's ~/.tmux.conf or triggers a real tmux-continuum restore.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("TMUX_PLUGIN_MANAGER_PATH", raising=False)
+    kick = mocker.patch("periscope.state_hub.kick")
+
+    assert tmux_mod.server_status() == "stopped"
+    assert tmux_mod.start_server() == "started"
+    assert tmux_mod.server_status() == "running"
+    assert tmux_mod.tmux("list-sessions", "-F", "#{session_name}").splitlines() == ["0"]
+    kick.assert_called_once()
+
+    # Second call is a no-op and never spawns a second session.
+    assert tmux_mod.start_server() == "already_running"
+    assert tmux_mod.tmux("list-sessions", "-F", "#{session_name}").splitlines() == ["0"]
+    kick.assert_called_once()
+
+    subprocess.run(["tmux", "-L", tmux_test_server, "kill-server"], check=True, capture_output=True)
+    assert tmux_mod.server_status() == "stopped"

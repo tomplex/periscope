@@ -49,6 +49,8 @@ export const launchDefault = signal(null);    // /api/state launch_default: { ac
 export const installedAgents = signal(null);  // /api/state installed_agents: the agents a pane can run; null before the first poll
 export const linearTeamKeys = signal([]);     // /api/state settings.linear_team_keys; [] => git_pr's shape rule
 export const editor = signal("");              // /api/state preferred editor display name; "" => action hidden
+export const tmuxRunning = signal(true);       // /api/state tmux_running; false only when tmux reports no server running
+export const tmuxLastSaveAt = signal(null);    // /api/state tmux_last_save_at (epoch sec) while tmux is stopped, else null
 
 // Bumped once per applied /api/state (poll.js applyState), after every
 // signal it writes: a consumer that must act once per snapshot (the

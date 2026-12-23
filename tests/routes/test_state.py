@@ -2,6 +2,8 @@
 
 import time
 
+import pytest
+
 
 def _patch(mocker, name, **kwargs):
     for prefix in (f"periscope.routes.state.{name}", f"server.{name}"):
@@ -541,3 +543,66 @@ def test_a_select_request_rides_the_state_blob(client, mocker, clean_state):
 
 def test_select_needs_a_pid(client):
     assert client.post("/api/select", json={"pid": ""}).status_code == 422
+
+
+def test_state_reports_tmux_not_running_with_last_save(client, mocker, clean_state):
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "cached_claude_usage", return_value={})
+    _patch(mocker, "cached_plan_usage", return_value={})
+    _patch(mocker, "tmux_server_status", return_value="stopped")
+    mocker.patch("periscope.tmux_persist.last_save_at", return_value=1717240000)
+
+    r = client.get("/api/state")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["windows"] == []
+    assert body["tmux_running"] is False
+    assert body["tmux_last_save_at"] == 1717240000
+
+
+@pytest.mark.parametrize("probe", ["running", "unknown"])
+def test_state_reports_tmux_running_when_empty_windows_not_stopped(client, mocker, clean_state, probe):
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "cached_claude_usage", return_value={})
+    _patch(mocker, "cached_plan_usage", return_value={})
+    _patch(mocker, "tmux_server_status", return_value=probe)
+    last_save = mocker.patch("periscope.tmux_persist.last_save_at", return_value=1717240000)
+
+    body = client.get("/api/state").json()
+    assert body["tmux_running"] is True
+    assert body["tmux_last_save_at"] is None
+    last_save.assert_not_called()
+
+
+def test_state_skips_tmux_probe_when_windows_are_present(client, mocker, clean_state):
+    fake_windows = [
+        {
+            "session": "main",
+            "index": 0,
+            "name": "x",
+            "active": True,
+            "cwd": "/tmp",
+            "pid_raw": "",
+            "pane_id": "%7",
+            "pid": "abc123",
+        },
+    ]
+    _patch(mocker, "list_windows", return_value=fake_windows)
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "capture", return_value="$ ls\n")
+    _patch(mocker, "parse_pane", return_value={"agent": None, "spinner": None, "state": "shell"})
+    _patch(mocker, "cached_git_state", return_value={"branch": "main"})
+    _patch(mocker, "cached_pr_state", return_value={"pr": None})
+    _patch(mocker, "cached_claude_usage", return_value={})
+    _patch(mocker, "cached_plan_usage", return_value={})
+    probe = _patch(mocker, "tmux_server_status", return_value="stopped")
+
+    body = client.get("/api/state").json()
+    assert body["tmux_running"] is True
+    assert body["tmux_last_save_at"] is None
+    probe.assert_not_called()

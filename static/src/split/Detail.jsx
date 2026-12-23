@@ -21,6 +21,8 @@ import { accountLabel, multiAccount } from "../accounts.js";
 import { fmtCpu, fmtMem } from "../chrome/resources.js";
 import { ChangesTab } from "../diff/ChangesTab.jsx";
 import { Inspector } from "../inspector/Inspector.jsx";
+import { showToast } from "../overlays/Toast.jsx";
+import { poll } from "../poll.js";
 import { getDetailMode, setDetailMode, setLastSelected } from "../prefs.js";
 import { PreviewTab } from "../preview/PreviewTab.jsx";
 import { ReviewsQueue } from "../review/ReviewsQueue.jsx";
@@ -28,7 +30,7 @@ import { Walkthrough } from "../review/Walkthrough.jsx";
 import {
   accounts, activeTarget, closeFileTab, moveTargets, openFileTab, paneActiveTab,
   paneTabs, paneTranscript, railSelection, reviews, setActiveTab,
-  windows,
+  tmuxLastSaveAt, tmuxRunning, windows,
 } from "../store.js";
 import { Terminal } from "../terminal/Terminal.jsx";
 import { TerminalSearch } from "../terminal/TerminalSearch.jsx";
@@ -590,7 +592,73 @@ function PaneRecoveryBar({ w }) {
   );
 }
 
+export async function restoreTmuxSessions() {
+  const res = await apiCall("restore sessions", "/api/tmux/restore", { method: "POST" });
+  if (!res) return null;
+  if (res.status === "started") {
+    showToast("tmux started — restoring sessions…", "good", 4000);
+  }
+  await poll();
+  return res;
+}
+
+function RestoreTmuxButton({ id, className = "" }) {
+  const [busy, setBusy] = useState(false);
+  async function onRestore() {
+    setBusy(true);
+    try {
+      await restoreTmuxSessions();
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button
+      type="button"
+      id={id}
+      class={`detail-recovery-btn is-primary${className ? ` ${className}` : ""}`}
+      disabled={busy}
+      onClick={onRestore}
+    >
+      {busy ? "Restoring…" : "Restore sessions"}
+    </button>
+  );
+}
+
+function TmuxStoppedBanner() {
+  const savedAt = tmuxLastSaveAt.value;
+  return (
+    <div class="detail-recovery-bar is-warn detail-tmux-banner">
+      <span class="detail-recovery-msg">
+        {/* role="alert" sits on the static headline only so the ticking
+            relTime(savedAt) and button label don't re-announce every poll. */}
+        <strong role="alert">tmux is not running</strong>
+        {savedAt ? ` — last save ${relTime(savedAt)} ago` : ""}
+      </span>
+      <span class="detail-recovery-actions">
+        <RestoreTmuxButton />
+      </span>
+    </div>
+  );
+}
+
 function EmptyDetail() {
+  if (!tmuxRunning.value) {
+    const savedAt = tmuxLastSaveAt.value;
+    return (
+      <div id="detail-empty" class="detail-empty">
+        <div class="detail-empty-card detail-tmux-stopped">
+          <p class="detail-tmux-title" role="alert">tmux is not running</p>
+          <p class="detail-tmux-sub">
+            {savedAt
+              ? `Last save ${relTime(savedAt)} ago. Start tmux to restore your sessions.`
+              : "Start tmux to restore saved sessions or open new ones."}
+          </p>
+          <RestoreTmuxButton id="tmux-restore-btn" className="detail-tmux-restore-btn" />
+        </div>
+      </div>
+    );
+  }
   // Markup matches vanilla detail.js:showEmpty verbatim, incl. the
   // #detail-empty-add button. It opens the unified open omnibox via the same
   // window bridge the +new header button uses (registered by OpenOmnibox when
@@ -648,15 +716,25 @@ export function Detail() {
   }
   const trPids = [...openedTr.current];
 
+  const showingEmpty = !sel || (isPane && !paneW) || (isReview && reviews.value !== null && !reviewRow);
+
   return (
     <section id="detail">
-      {!sel && <EmptyDetail />}
-      {isPane && (paneW ? <PaneDetail w={paneW} /> : <EmptyDetail />)}
-      {isQueue && <ReviewsQueue />}
-      {isReview && (reviews.value === null ? <div class="wt-empty">loading…</div>
-        : reviewRow ? <Walkthrough key={`${reviewRow.repo}/${reviewRow.branch}`} repo={reviewRow.repo} branch={reviewRow.branch} pr={reviewRow.pr}
+      {!tmuxRunning.value && !showingEmpty && <TmuxStoppedBanner />}
+      {showingEmpty ? (
+        <EmptyDetail />
+      ) : isPane ? (
+        <PaneDetail w={paneW} />
+      ) : isQueue ? (
+        <ReviewsQueue />
+      ) : isReview ? (
+        reviews.value === null ? (
+          <div class="wt-empty">loading…</div>
+        ) : (
+          <Walkthrough key={`${reviewRow.repo}/${reviewRow.branch}`} repo={reviewRow.repo} branch={reviewRow.branch} pr={reviewRow.pr}
             sig={`${reviewRow.walkthrough?.head}|${reviewRow.walkthrough?.stale_by}|${reviewRow.unresolved}|${reviewRow.comments}`} />
-        : <EmptyDetail />)}
+        )
+      ) : null}
       {trPids.map((pid) => {
         const tw = lookupWindow(pid);
         const isSelected = isPane && paneW?.pid === pid;

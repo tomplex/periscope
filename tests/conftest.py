@@ -118,6 +118,14 @@ def _no_gh_token(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_tmux_probe(monkeypatch):
+    """Keep /api/state's empty-window tmux liveness probe off the real server."""
+    from periscope.routes import state as state_route
+
+    monkeypatch.setattr(state_route, "tmux_server_status", lambda: "running")
+
+
+@pytest.fixture(autouse=True)
 def _no_live_resources(monkeypatch):
     """Keep resources.measure off the real machine: no `ps` snapshot, no
     rusage reads, no sysctl. Every /api/state build takes a snapshot and

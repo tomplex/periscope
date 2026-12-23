@@ -807,6 +807,24 @@ def _resurrect_dir(live_override: str | None) -> Path:
     return Path(base) / "tmux/resurrect"
 
 
+def last_save_at(live_override: str | None = None) -> int | None:
+    """Epoch seconds of the most recent resurrect save, or None if none exists.
+
+    A save writes its file, then deletes it when it matches `last` (save.sh
+    files_differ), so `last` dates the last layout CHANGE: an idle night read
+    as a stalled save. Kept or deleted, the save changed the directory; the
+    newer of the two dates the last save that ran.
+    """
+    rdir = _resurrect_dir(live_override)
+    last = rdir / "last"
+    if not last.exists():
+        return None
+    try:
+        return int(max(last.stat().st_mtime, rdir.stat().st_mtime))
+    except OSError:
+        return None
+
+
 def status(repo: Path) -> dict:
     plugins = {p: (plugins_dir() / p).is_dir() for p in REQUIRED_PLUGINS}
     conf_sourced = is_sourced(user_conf())
@@ -825,16 +843,8 @@ def status(repo: Path) -> dict:
     except ValueError:
         interval_min = _DEFAULT_SAVE_INTERVAL_MIN
 
-    rdir = _resurrect_dir(_live_option("@resurrect-dir") if live else None)
-    last = rdir / "last"
-    last_save_at: int | None = None
-    # A save writes its file, then deletes it when it matches `last` (save.sh
-    # files_differ), so `last` dates the last layout CHANGE: an idle night read
-    # as a stalled save. Kept or deleted, the save changed the directory; the
-    # newer of the two dates the last save that ran.
-    if last.exists():
-        last_save_at = int(max(last.stat().st_mtime, rdir.stat().st_mtime))
-    stale = last_save_at is not None and time.time() - last_save_at > 2 * interval_min * 60
+    saved_at = last_save_at(_live_option("@resurrect-dir") if live else None)
+    stale = saved_at is not None and time.time() - saved_at > 2 * interval_min * 60
 
     checks = {
         "restore_on": restore == "on",
@@ -855,7 +865,7 @@ def status(repo: Path) -> dict:
         "plugin_declarations": declarations,
         "tpm_runs": runs,
         **checks,
-        "last_save_at": last_save_at,
+        "last_save_at": saved_at,
         "last_save_stale": stale,
     }
 

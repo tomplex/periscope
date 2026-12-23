@@ -50,6 +50,7 @@ from periscope.routes import open as open_route
 from periscope.routes import projects as projects_routes
 from periscope.routes import reviews as reviews_route
 from periscope.routes import settings as settings_routes
+from periscope.routes import tmux as tmux_routes
 from periscope.routes import workspaces as workspaces_routes
 from periscope.usage import cached_plan_usage
 
@@ -259,6 +260,7 @@ for r in (
     sessions,
     settings_routes,
     state,
+    tmux_routes,
     tracks,
     update,
     ws,

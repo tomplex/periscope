@@ -16,7 +16,18 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from periscope import agent_processes, forks, resources, session_status, state_hub, store, tmux, updater, usage
+from periscope import (
+    agent_processes,
+    forks,
+    resources,
+    session_status,
+    state_hub,
+    store,
+    tmux,
+    tmux_persist,
+    updater,
+    usage,
+)
 from periscope.activity import pane_status_lines
 from periscope.agent_processes import process_snapshot
 from periscope.channels import _channel_gc
@@ -30,6 +41,7 @@ from periscope.panes import (
 from periscope.pids import _attach_git_then_resolve_pids
 from periscope.projects import all_projects
 from periscope.store import get_settings, set_window_fields_bulk
+from periscope.tmux import server_status as tmux_server_status
 from periscope.usage import (
     annotate_cost_pressure,
     cached_antigravity_usage,
@@ -84,6 +96,10 @@ def build_state() -> dict:
     # before the poll's pinned pane rows are read must not look older than it is.
     poll_started_at = int(time.time())
     windows = list_windows()
+    # Skip the extra fork on normal polls: any live window already proves the
+    # server is up. Only an empty list probes whether the server actually died
+    # (versus 0 user windows or a transient tmux/binary error).
+    tmux_running = bool(windows) or tmux_server_status() != "stopped"
     update_focus_from_windows(windows)
     _attach_git_then_resolve_pids(windows, full_roster=True)
     now_ts = int(time.time())
@@ -238,6 +254,10 @@ def build_state() -> dict:
         "resources": measured.totals if measured else None,
         # A pane another app asked the UI to select ({pid, at} in epoch ms), or None.
         "select": _select,
+        # False only when tmux explicitly reports no server running; lets the
+        # dashboard offer one-click restore after a server death.
+        "tmux_running": tmux_running,
+        "tmux_last_save_at": tmux_persist.last_save_at() if not tmux_running else None,
     }
     forks.record_build(time.monotonic() - started)
     # What this poll cost and how often the hub pushes one (forks.py) — the

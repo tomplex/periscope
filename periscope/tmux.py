@@ -20,11 +20,26 @@ import threading
 import time
 import uuid
 from contextvars import ContextVar
+from typing import Literal
 
 from periscope import config
 
 # Strip SGR escape sequences from captured pane text before parsing.
 _ANSI_SGR_RE = re.compile(r"\x1b\[[\d;]*m")
+
+# tmux prints "no server running on ..." (older) or
+# "error connecting to ... (No such file or directory|Connection refused)" (3.x+;
+# Connection refused happens when a stale socket survives a SIGKILL / coalition kill).
+_NO_SERVER_RE = re.compile(
+    r"no server running|"
+    r"failed to connect to server|"
+    r"error connecting to .*\((?:No such file or directory|Connection refused)\)",
+    re.IGNORECASE,
+)
+
+# Serializes start_server() so double-clicks or racing browser tabs can't both
+# pass server_status() == "stopped" and spawn duplicate sessions.
+_start_lock = threading.Lock()
 
 
 def _tmux_argv(*args: str) -> list[str]:
@@ -35,6 +50,80 @@ def _tmux_argv(*args: str) -> list[str]:
 def tmux(*args: str) -> str:
     r = subprocess.run(_tmux_argv(*args), capture_output=True, text=True, timeout=5)
     return r.stdout
+
+
+def server_status() -> Literal["running", "stopped", "unknown"]:
+    """Whether the target tmux server is accepting connections.
+
+    Distinguishes a genuinely stopped server from a missing tmux binary,
+    timeout, or permission error so callers never flash "tmux is not running"
+    or try to spawn a server over a transient failure.
+    """
+    try:
+        r = subprocess.run(_tmux_argv("list-sessions"), capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    if r.returncode == 0 or "no sessions" in r.stderr.lower():
+        return "running"
+    if _NO_SERVER_RE.search(r.stderr):
+        return "stopped"
+    return "unknown"
+
+
+def start_server() -> Literal["started", "already_running"]:
+    """Start the tmux server with a detached default session if none runs.
+
+    No-op when a server is already running (returns "already_running"), never
+    spawning a stray session on a live server. Uses plain `new-session -d` (no
+    `-s`) so tmux creates session `0` with one pane — the shape tmux-resurrect's
+    `restore.sh` expects for `detect_if_restoring_from_scratch` and
+    `handle_session_0` cleanup when tmux-continuum's `@continuum-restore` fires
+    on server start.
+
+    Raises RuntimeError if tmux cannot be checked or fails to start.
+    """
+    with _start_lock:
+        st = server_status()
+        if st == "running":
+            return "already_running"
+        from periscope.log import log
+
+        if st == "unknown":
+            log.warning("tmux start_server refused: could not check tmux server status")
+            raise RuntimeError("could not check tmux server status")
+        # Strip TMUX/TMUX_PANE so a dev server launched from inside a pane
+        # never leaks parent-pane env into the freshly started server.
+        env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+        home = os.path.expanduser("~")
+        extra = ("-c", home) if os.path.isdir(home) else ()
+        try:
+            r = subprocess.run(
+                _tmux_argv("new-session", "-d", *extra),
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=15,
+                env=env,
+                start_new_session=True,
+            )
+        except subprocess.TimeoutExpired as e:
+            msg = f"tmux new-session failed: timed out after {e.timeout:g} s"
+            log.warning(msg)
+            raise RuntimeError(msg) from e
+        except OSError as e:
+            msg = f"tmux new-session failed: {e}"
+            log.warning(msg)
+            raise RuntimeError(msg) from e
+        if r.returncode != 0:
+            detail = r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}"
+            msg = f"tmux new-session failed: {detail}"
+            log.warning(msg)
+            raise RuntimeError(msg)
+        log.info("started tmux server via new-session -d")
+        from periscope import state_hub
+
+        state_hub.kick()
+        return "started"
 
 
 # Fields of every `list-panes -a` row. window_* and the @periscope_* window
