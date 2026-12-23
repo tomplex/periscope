@@ -8,7 +8,7 @@ import { blipReason } from "../notify/copy.js";
 import { paneLabel, relTime } from "../util.js";
 import { useFrozenRows } from "./layoutFreeze.js";
 
-const LEGEND = ["asks", "broken", "done", "working", "idle", "shell"];
+const LEGEND = ["asks", "broken", "done", "working", "idle", "unknown", "shell"];
 
 // A blip's words, for its label and the blip column's flyout: the pane's
 // reason, and how long ago a finished or idle pane last finished. `doneAt`

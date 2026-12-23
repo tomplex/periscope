@@ -754,3 +754,72 @@ def test_a_permission_send_that_fails_after_marking_is_logged(client, pane, fres
     with caplog.at_level("WARNING", logger="periscope"):
         assert _permission(client, choice="allow").status_code == 500
     assert any(r.levelname == "WARNING" and _REQUEST in r.getMessage() for r in caplog.records)
+
+
+def test_back_to_back_permissions_within_5s_answered_via_endpoint_both_succeed(client, pane, fresh_activity_db, mocker):
+    """Allowing prompt 1 via POST /api/pane/permission retires its row so a
+    second prompt <5 s later (e.g. Write then Edit) gets published and can also
+    be allowed after the next wait begins."""
+    from periscope.window_view import pending_permission_row
+
+    # Prompt 1: Write at t=999.4 (needs_since=1000).
+    _row(fresh_activity_db, request_id=_REQUEST, tool="Write", key=_NOTES, summary=_NOTES, created_at=999.4)
+    mocker.patch.object(pane_actions, "capture", return_value=_screen("write.txt"))
+    assert _permission(client, choice="allow").status_code == 200
+
+    # Prompt 2: Edit at t=1001.2 (<5 s later), after a poll saw working and started needs_since=1002.
+    req2 = "b2b2b2b2b2b2b2b2"
+    _row(fresh_activity_db, request_id=req2, tool="Edit", key=_NOTES, summary=_NOTES, created_at=1001.2)
+    assert pending_permission_row("%9", "needs-input", "permission prompt", 1002)["request_id"] == req2
+    mocker.patch.object(pane_actions, "needs_since_for", return_value=1002)
+    mocker.patch.object(pane_actions, "capture", return_value=_screen("edit.txt"))
+    r = client.post("/api/pane/permission", json={"pid": "ab12cd34", "request_id": req2, "choice": "allow"})
+    assert r.status_code == 200, r.text
+    assert pane.call_args_list == [
+        call("s:4", None, ["1"], address="%9"),
+        call("s:4", None, ["1"], address="%9"),
+    ]
+
+
+def test_back_to_back_permission_after_endpoint_answer_works_even_without_working_poll(
+    client, pane, fresh_activity_db, mocker
+):
+    """If prompt 2 arrives so quickly after POST /api/pane/permission that no
+    poll observes working in between (needs_since stays 1000), prompt 1 is
+    already retired so prompt 2 is still published and answerable."""
+    from periscope.window_view import pending_permission_row
+
+    _row(fresh_activity_db, request_id=_REQUEST, tool="Write", key=_NOTES, summary=_NOTES, created_at=999.4)
+    mocker.patch.object(pane_actions, "capture", return_value=_screen("write.txt"))
+    assert _permission(client, choice="allow").status_code == 200
+
+    req2 = "b2b2b2b2b2b2b2b2"
+    _row(fresh_activity_db, request_id=req2, tool="Edit", key=_NOTES, summary=_NOTES, created_at=1001.2)
+    assert pending_permission_row("%9", "needs-input", "permission prompt", 1000)["request_id"] == req2
+    mocker.patch.object(pane_actions, "capture", return_value=_screen("edit.txt"))
+    r = client.post("/api/pane/permission", json={"pid": "ab12cd34", "request_id": req2, "choice": "allow"})
+    assert r.status_code == 200, r.text
+    assert pane.call_args_list == [
+        call("s:4", None, ["1"], address="%9"),
+        call("s:4", None, ["1"], address="%9"),
+    ]
+
+
+def test_failed_endpoint_send_does_not_retire_row(client, pane, fresh_activity_db, mocker):
+    """If sending the key fails (500), dialog 1 may still be on screen: its row
+    must NOT be retired, so a second row arriving right after still fails
+    closed (None / 409) instead of publishing dialog 2 over dialog 1."""
+    from periscope.window_view import pending_permission_row
+
+    _row(fresh_activity_db, request_id=_REQUEST, tool="Write", key=_NOTES, summary=_NOTES, created_at=999.4)
+    mocker.patch.object(pane_actions, "capture", return_value=_screen("write.txt"))
+    pane.side_effect = HTTPException(500, "tmux: no such pane")
+    assert _permission(client, choice="allow").status_code == 500
+
+    req2 = "b2b2b2b2b2b2b2b2"
+    _row(fresh_activity_db, request_id=req2, tool="Edit", key=_NOTES, summary=_NOTES, created_at=1001.2)
+    assert pending_permission_row("%9", "needs-input", "permission prompt", 1000) is None
+    pane.side_effect = None
+    mocker.patch.object(pane_actions, "capture", return_value=_screen("edit.txt"))
+    r = client.post("/api/pane/permission", json={"pid": "ab12cd34", "request_id": req2, "choice": "allow"})
+    assert r.status_code == 409

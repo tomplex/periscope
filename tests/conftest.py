@@ -184,13 +184,15 @@ def _isolate_activity_db(tmp_path, monkeypatch):
     it. This autouse guard redirects every test to a per-test temp DB and resets
     the cached connection unconditionally. `fresh_activity_db` still layers its
     own redirect on top for tests that want the module handle."""
-    from periscope import activity, config
+    from periscope import activity, config, window_view
 
     monkeypatch.setattr(config, "ACTIVITY_DB", tmp_path / "autouse-activity.db")
     activity._CONN = None
     activity._git_cache.clear()
     activity._git_fetching.clear()
+    window_view._reset_permission_state()
     yield
+    window_view._reset_permission_state()
     # Close under _LOCK so a leaked in-flight write doesn't use-after-free the
     # connection mid-close (the documented CPython 3.14 sqlite segfault).
     with activity._LOCK:
@@ -331,6 +333,13 @@ def clean_state(tmp_xdg_home, monkeypatch):
     return fresh
 
 
+def kill_tmux_test_server(sock):
+    # In an agent's sandbox that denies socket connections, `new-session` still
+    # starts a server, but `kill-server` cannot reach it.
+    if subprocess.run(["tmux", "-L", sock, "kill-server"], capture_output=True).returncode:
+        subprocess.run(["pkill", "-f", f"tmux -L {sock}"])
+
+
 @pytest.fixture
 def tmux_test_server(monkeypatch):
     """Isolated tmux server (-L) + a harmless CLAUDE_EXEC stub, so spawns
@@ -339,7 +348,7 @@ def tmux_test_server(monkeypatch):
     monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", sock)
     monkeypatch.setenv("PERISCOPE_CLAUDE_EXEC", "cat")  # sits on stdin; window stays alive
     yield sock
-    subprocess.run(["tmux", "-L", sock, "kill-server"], capture_output=True)
+    kill_tmux_test_server(sock)
 
 
 @pytest.fixture

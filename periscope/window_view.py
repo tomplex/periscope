@@ -259,23 +259,87 @@ _PERMISSION_WINDOW_S = 5
 # an info line (prod's level, so a hand check sees it), once per wait, to
 # calibrate _PERMISSION_WINDOW_S.
 _PERMISSION_MISS_LOOKBACK_S = 15
+_NON_WAITING_STATES = frozenset({"working", "idle", "done", "shell"})
+_permission_lock = threading.Lock()
 _permission_miss_checked: set[tuple[str, int]] = set()
+# pane_id -> (max_created_at, observed_at) of pane_permissions rows observed
+# during the pane's current permission wait, where observed_at is the
+# time.monotonic() stamp taken before the poll read the pane. Retired into
+# _permission_retired_at only when a strictly newer poll observes this same
+# pane_id in _NON_WAITING_STATES (never on window-level needs_since changes,
+# which also fire when focus moves to a sibling pane in a split window).
+_permission_wait_seen: dict[str, tuple[float, float]] = {}
+# pane_id -> max created_at of rows already accounted for (their wait ended,
+# or POST /api/pane/permission sent its key). Excluding created_at <= this
+# lets back-to-back prompts (<5 s apart) still match without tightening
+# _PERMISSION_WINDOW_S or trusting the poll's wall-clock `now_ts` (which can
+# trail a cached session-file read and drop the new prompt's own row).
+_permission_retired_at: dict[str, float] = {}
 # A periscope.db error makes banners Open-only; say so, but not every tick.
 _PERMISSION_ERROR_LOG_EVERY_S = 60.0
 _permission_error_logged_at = 0.0
 
 
-def _log_permission_miss(pane_id: str, needs_since: int) -> None:
+def _reset_permission_state() -> None:
+    """Clear in-memory permission-wait tracking (tests)."""
+    with _permission_lock:
+        _permission_miss_checked.clear()
+        _permission_wait_seen.clear()
+        _permission_retired_at.clear()
+
+
+def _advance_retired_at_locked(pane_id: str, created_at: float) -> None:
+    """Advance `pane_id`'s retired watermark monotonically. Caller holds _permission_lock."""
+    if created_at > _permission_retired_at.get(pane_id, 0.0):
+        _permission_retired_at[pane_id] = created_at
+
+
+def _retire_permission_wait(pane_id: str, *, observed_at: float) -> None:
+    """Promote rows seen during `pane_id`'s ended wait into
+    `_permission_retired_at`, skipping waits observed at or after `observed_at`
+    so a stale concurrent poll cannot retire a newer wait."""
+    if not pane_id:
+        return
+    with _permission_lock:
+        seen = _permission_wait_seen.get(pane_id)
+        if seen is None or observed_at <= seen[1]:
+            return
+        _permission_wait_seen.pop(pane_id, None)
+        _advance_retired_at_locked(pane_id, seen[0])
+
+
+def note_permission_answered(pane_id: str, created_at: float) -> None:
+    """Retire a permission row after POST /api/pane/permission has sent its
+    key, so a prompt that follows <5 s later (even before a poll sees working)
+    doesn't collide with the row we just answered."""
+    if not pane_id or not created_at:
+        return
+    with _permission_lock:
+        _advance_retired_at_locked(pane_id, created_at)
+        seen = _permission_wait_seen.get(pane_id)
+        if seen is not None and seen[0] <= created_at:
+            _permission_wait_seen.pop(pane_id, None)
+
+
+def _log_permission_miss(pane_id: str, needs_since: int, *, retired_at: float = 0.0) -> None:
     """Log, once per (pane, wait), a request that fell just outside the
     window: the evidence _PERMISSION_WINDOW_S is too narrow."""
-    key = (pane_id, needs_since)
-    if key in _permission_miss_checked:
-        return
-    if len(_permission_miss_checked) > 1024:  # one entry per wait; never needs to be long
-        _permission_miss_checked.clear()
-    _permission_miss_checked.add(key)
     start = needs_since - _PERMISSION_WINDOW_S
-    missed = activity.pane_permissions_between(pane_id, needs_since - _PERMISSION_MISS_LOOKBACK_S, start)
+    if retired_at >= start:
+        return
+    key = (pane_id, needs_since)
+    with _permission_lock:
+        if key in _permission_miss_checked:
+            return
+        if len(_permission_miss_checked) > 1024:  # one entry per wait; never needs to be long
+            _permission_miss_checked.clear()
+        _permission_miss_checked.add(key)
+    missed = activity.pane_permissions_between(
+        pane_id,
+        needs_since - _PERMISSION_MISS_LOOKBACK_S,
+        start,
+        after=retired_at if retired_at > 0.0 else None,
+    )
     if missed:
         log.info(
             "pending_permission: %s waits since %d with no request in the last %ds, but %d in the %ds before — "
@@ -288,54 +352,113 @@ def _log_permission_miss(pane_id: str, needs_since: int) -> None:
         )
 
 
-def pending_permission_row(pane_id: str, state: str | None, waiting_for: str | None, needs_since: int) -> dict | None:
-    """The permission request a pane's dialog is asking, as the hook's full
-    row {request_id, tool, summary, match_key}, or None unless it can be told
-    for sure AND checked on screen: the pane waits on a permission prompt,
-    exactly one pane_permissions row (pane_permission_hook.py) falls in this
-    wait, and that row has a match_key. Two or more — parallel tool calls each
-    asking, or back-to-back prompts inside one poll so needs_since never
-    moved — can't be told apart; a row without a key is a tool whose dialog
-    panes.dialog_matches can't verify. Either way a banner offers Open only:
-    the cost is a button, never a wrong approval. Unkeyed rows still count
-    toward "exactly one", since the dialog on screen may be theirs.
+def _query_pending_permission(
+    pane_id: str,
+    state: str | None,
+    waiting_for: str | None,
+    needs_since: int,
+    *,
+    observe_at: float | None = None,
+) -> dict | None:
+    """Read `pane_permissions` for `pane_id`'s current permission wait.
 
-    match_key is server-only (POST /api/pane/permission hands it to
-    dialog_matches, recomputing this rather than trusting the banner's copy);
-    pending_permission_for is what /api/state publishes. A periscope.db error
-    is None too: the banner degrades to Open only rather than the pane card
-    turning into an error view."""
+    Read-only when `observe_at` is None (used by `pending_permission_row` and
+    `POST /api/pane/permission`). When `observe_at` is given (dashboard poll in
+    `build_window_view`), records the newest matching row's `created_at` in
+    `_permission_wait_seen` so it can be retired once this pane leaves
+    needs-input; aborts if `_permission_retired_at` moved mid-query."""
     global _permission_error_logged_at
     if state != "needs-input" or (waiting_for or "").lower() != "permission prompt":
         return None
     if not pane_id or not needs_since:
         return None
+    with _permission_lock:
+        retired = _permission_retired_at.get(pane_id, 0.0)
     try:
-        rows = activity.pane_permissions_since(pane_id, needs_since - _PERMISSION_WINDOW_S)
+        rows = activity.pane_permissions_since(
+            pane_id,
+            needs_since - _PERMISSION_WINDOW_S,
+            after=retired if retired > 0.0 else None,
+        )
         if not rows:
-            _log_permission_miss(pane_id, needs_since)
+            _log_permission_miss(pane_id, needs_since, retired_at=retired)
     except sqlite3.Error:
         now = time.monotonic()
         if now - _permission_error_logged_at >= _PERMISSION_ERROR_LOG_EVERY_S:
             _permission_error_logged_at = now
             log.warning("pending_permission: reading pane_permissions failed; banners are Open only", exc_info=True)
         return None
+    if not rows:
+        return None
+    # Newest row first (ORDER BY created_at DESC LIMIT 2): rows[0][4] is the
+    # true max created_at across ALL matching rows, even on 3+ parallel calls.
+    # Recorded before the len==1 / match_key gates so unkeyed or multi-row
+    # waits still retire completely once answered.
+    newest_at = rows[0][4]
+    if observe_at is not None:
+        with _permission_lock:
+            # If retirement advanced while the SQLite read ran (e.g. a working
+            # poll or POST /api/pane/permission retired an earlier row), `rows`
+            # was queried with a stale `after` bound — drop it instead of
+            # recording or publishing stale results.
+            if _permission_retired_at.get(pane_id, 0.0) != retired:
+                return None
+            cur = _permission_wait_seen.get(pane_id)
+            if cur is None:
+                _permission_wait_seen[pane_id] = (newest_at, observe_at)
+            else:
+                _permission_wait_seen[pane_id] = (max(cur[0], newest_at), max(cur[1], observe_at))
     if len(rows) != 1:
         return None
-    request_id, tool, summary, match_key = rows[0]
+    request_id, tool, summary, match_key, created_at = rows[0]
     if not match_key:
         return None
-    return {"request_id": request_id, "tool": tool, "summary": summary, "match_key": match_key}
+    return {
+        "request_id": request_id,
+        "tool": tool,
+        "summary": summary,
+        "match_key": match_key,
+        "created_at": created_at,
+    }
+
+
+def pending_permission_row(pane_id: str, state: str | None, waiting_for: str | None, needs_since: int) -> dict | None:
+    """The permission request a pane's dialog is asking, as the hook's full
+    row {request_id, tool, summary, match_key, created_at}, or None unless it
+    can be told for sure AND checked on screen: the pane waits on a permission
+    prompt, exactly one unretired pane_permissions row (pane_permission_hook.py)
+    falls in this wait, and that row has a match_key. Two or more — parallel
+    tool calls each asking, or back-to-back prompts inside one poll so
+    needs_since never moved — can't be told apart; a row without a key is a
+    tool whose dialog panes.dialog_matches can't verify. Either way a banner
+    offers Open only: the cost is a button, never a wrong approval. Unkeyed
+    rows still count toward "exactly one", since the dialog on screen may be
+    theirs.
+
+    Read-only: rows seen during a wait are tracked and retired by
+    `build_window_view` when this pane leaves needs-input, and by
+    `note_permission_answered` after `POST /api/pane/permission` sends its key.
+
+    match_key and created_at are server-only (POST /api/pane/permission hands
+    match_key to dialog_matches and retires created_at on send, recomputing
+    this rather than trusting the banner's copy); pending_permission_for is
+    what /api/state publishes. A periscope.db error is None too: the banner
+    degrades to Open only rather than the pane card turning into an error
+    view."""
+    return _query_pending_permission(pane_id, state, waiting_for, needs_since)
+
+
+def _publish_permission(row: dict | None) -> dict | None:
+    if row is None:
+        return None
+    return {"request_id": row["request_id"], "tool": row["tool"], "summary": row["summary"]}
 
 
 def pending_permission_for(pane_id: str, state: str | None, waiting_for: str | None, needs_since: int) -> dict | None:
     """pending_permission_row as the banner sees it: {request_id, tool,
     summary}, never the match_key — a Bash key is a digest of the whole
     command, and the client has no use for either kind."""
-    row = pending_permission_row(pane_id, state, waiting_for, needs_since)
-    if row is None:
-        return None
-    return {"request_id": row["request_id"], "tool": row["tool"], "summary": row["summary"]}
+    return _publish_permission(pending_permission_row(pane_id, state, waiting_for, needs_since))
 
 
 def build_window_view(
@@ -353,6 +476,10 @@ def build_window_view(
     """
     target = f"{w['session']}:{w['index']}"
     pid = w.get("pid") or ""
+    # Monotonic stamp taken before reading capture or session state so a
+    # delayed concurrent poll can never retire a permission wait observed by a
+    # later poll (even within the same integer second).
+    observed_at = time.monotonic()
 
     # The kind of agent process alive under the pane: "codex", "antigravity",
     # False for none, None when ps has no opinion.
@@ -394,10 +521,12 @@ def build_window_view(
         # capture and a quiet pane's cached parse carries it. The fields
         # parse_pane read as Claude's are cleared: on an agy screen its
         # last_line is the footer row, which the done banner would quote.
-        if live == "antigravity" and content is not None and screen_agent != "claude":
+        # When capture() failed (content is None), mark unknown rather than
+        # letting the process fallback below fabricate "idle".
+        if live == "antigravity" and screen_agent != "claude":
             parsed.update(
                 agent="antigravity",
-                state=antigravity_state(content),
+                state=antigravity_state(content) if content is not None else "unknown",
                 needs_input=False,
                 asked_question=False,
                 waiting_for=None,
@@ -418,8 +547,6 @@ def build_window_view(
     # synthetic content; otherwise the live executable names the agent.
     if live and parsed.get("agent") != "claude":
         parsed["agent"] = live
-        if parsed.get("state") == "shell":
-            parsed["state"] = "idle"
     elif live is False and parsed.get("agent") in ("codex", "antigravity"):
         forget_agent(w.get("pane_id", ""), "codex")
         clear_agent_state_transition(pid)
@@ -460,9 +587,9 @@ def build_window_view(
     cur = parsed.get("state")
     persisted = get_window(pid) if pid else {}
     persisted_needs = int(persisted.get("needs_since") or 0)
-    # Unknown (an Antigravity footer with no reading) is no evidence, so it
-    # moves no baseline: working → unknown → idle still completes.
-    if parsed.get("agent") != "codex" and cur != "unknown":
+    # Unknown / capture-error carry no transition evidence, so they move no
+    # baseline: working → unknown/error → idle still completes.
+    if parsed.get("agent") != "codex" and cur not in ("unknown", "error"):
         record_state_transition(pid, target, cur, now_ts, persisted_since=persisted_needs)
 
     # Pull persisted stamps; in-memory may be ahead (just bumped) or
@@ -484,8 +611,15 @@ def build_window_view(
         stamp_update = (pid, completed, acked, needs_since)
 
     # One indexed read (plus one per wait on a miss), only for a pane waiting on a permission prompt.
-    pending_permission = pending_permission_for(
-        w.get("pane_id") or "", parsed.get("state"), parsed.get("waiting_for"), needs_since
+    # Retire this pane's observed wait only on positive evidence it left
+    # needs-input (an authoritative live session or a non-error screen parse).
+    pane_id = w.get("pane_id") or ""
+    if parsed.get("state") in _NON_WAITING_STATES and (sess or not parsed.get("error")):
+        _retire_permission_wait(pane_id, observed_at=observed_at)
+    pending_permission = _publish_permission(
+        _query_pending_permission(
+            pane_id, parsed.get("state"), parsed.get("waiting_for"), needs_since, observe_at=observed_at
+        )
     )
 
     git = cached_git_state(w.get("cwd", "")) or {}

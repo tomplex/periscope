@@ -7,7 +7,10 @@ the wrappers compose argv correctly and return what they claim to return.
 import logging
 import subprocess
 import threading
+import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -23,7 +26,7 @@ from periscope.tmux import (
     env_args,
     tmux,
 )
-from tests.conftest import needs_tmux
+from tests.conftest import kill_tmux_test_server, needs_tmux
 
 
 def test_ansi_sgr_re_strips_color_codes():
@@ -676,3 +679,24 @@ def test_server_status_and_start_server_against_real_tmux(tmux_test_server, monk
 
     subprocess.run(["tmux", "-L", tmux_test_server, "kill-server"], check=True, capture_output=True)
     assert tmux_mod.server_status() == "stopped"
+
+
+@needs_tmux
+def test_the_test_cleanup_stops_a_server_that_tmux_cannot_reach():
+    sock = f"periscope-open-test-{uuid.uuid4().hex[:8]}"
+
+    def is_alive():
+        return subprocess.run(["pgrep", "-f", f"tmux -L {sock}"], capture_output=True).returncode == 0
+
+    # The server ends with its only pane, so a failure here leaves nothing behind.
+    new_session = ["new-session", "-d", "-P", "-F", "#{socket_path}", "sleep 30"]
+    r = subprocess.run(
+        ["tmux", "-L", sock, "-f", "/dev/null", *new_session], check=True, capture_output=True, text=True
+    )
+    Path(r.stdout.strip()).unlink()
+    assert is_alive()
+    kill_tmux_test_server(sock)
+    deadline = time.monotonic() + 5
+    while is_alive() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not is_alive()

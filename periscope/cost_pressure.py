@@ -13,10 +13,13 @@ subsequent call cheap, so the question "should this be cleared" reduces to "how
 many calls until that write pays for itself".
 """
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
+
+from periscope.launch_policy import model_family
 
 Band = Literal["none", "warn", "hot"]
 
@@ -43,6 +46,27 @@ _ACTIVE_WITHIN_S = 300
 _CACHE_READ_MULT = 0.1  # re-reading the whole context, once per API call
 _CACHE_WRITE_MULT = 2.0  # re-writing base_ctx on the 1h TTL a subscription gets
 
+_CTX_200K = 200_000
+_CTX_1M = 1_000_000
+_1M_SUFFIX_RE = re.compile(r"\[1m\]", re.IGNORECASE)
+_BRACKET_SUFFIX_RE = re.compile(r"\[[^\]]*\]$")
+
+# Claude 4+ API ids: claude-opus-4-7, claude-sonnet-4-5-20250929, claude-opus-5,
+# claude-fable-5-1, plus Bedrock (us.anthropic.…-v1:0) and Vertex (…@YYYYMMDD).
+_MODEL_V4_RE = re.compile(
+    r"^(?:[a-z0-9-]+\.)?(?:anthropic\.)?claude-(?P<family>[a-z]+)-(?P<major>\d{1,2})"
+    r"(?:-(?P<minor>\d{1,2})(?=[-@:\[]|$))?"
+    r"(?:(?:-\d{8}|@\d{8}|-latest)?(?:-v\d+(?::\d+)?)?(?:\[[^\]]*\])?)?$",
+    re.IGNORECASE,
+)
+# Claude 3.x API ids: claude-3-5-sonnet-20241022, claude-3-opus-20240229.
+_MODEL_V3_RE = re.compile(
+    r"^(?:[a-z0-9-]+\.)?(?:anthropic\.)?claude-(?P<major>\d{1,2})"
+    r"(?:-(?P<minor>\d{1,2}))?-(?P<family>[a-z]+)"
+    r"(?:(?:-\d{8}|@\d{8}|-latest)?(?:-v\d+(?::\d+)?)?(?:\[[^\]]*\])?)?$",
+    re.IGNORECASE,
+)
+
 
 @dataclass(frozen=True)
 class UsageRecord:
@@ -50,6 +74,7 @@ class UsageRecord:
 
     ts: float
     ctx_tokens: int  # input + cache_creation + cache_read
+    model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -59,6 +84,7 @@ class TailSummary:
     cur_ctx: int | None  # last record's context, IGNORING the cutoff
     last_ts: float | None
     calls: int  # records at/after the cutoff — API calls, not prompts
+    model: str | None = None  # last non-empty model, IGNORING the cutoff
 
 
 @dataclass(frozen=True)
@@ -69,6 +95,7 @@ class CostSample:
     base_ctx: int
     pace: float  # calls per minute over the pace-measurement window
     last_ts: float
+    model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,7 +132,8 @@ def parse_usage_record(rec: dict) -> UsageRecord | None:
     if rec.get("type") != "assistant":
         return None
     message = rec.get("message") or {}
-    if message.get("model") == "<synthetic>":
+    raw_model = message.get("model")
+    if raw_model == "<synthetic>":
         return None
     usage = message.get("usage") or {}
     if not usage:
@@ -128,27 +156,31 @@ def parse_usage_record(rec: dict) -> UsageRecord | None:
     if fresh + written + read + out == 0:
         return None
 
-    return UsageRecord(ts=ts, ctx_tokens=fresh + written + read)
+    model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else None
+    return UsageRecord(ts=ts, ctx_tokens=fresh + written + read, model=model)
 
 
 def summarize_tail(records: Iterable[UsageRecord], *, cutoff: float) -> TailSummary:
     """Reduce one pass over a transcript tail.
 
-    `cur_ctx` and `last_ts` IGNORE the cutoff; `calls` respects it. That
-    asymmetry is the parked case: a pane idle longer than the pace window has no
-    records inside it, but its context debt is real and is owed the moment it
-    resumes. Filtering everything by the cutoff would silence exactly the panes
-    the parked remedy exists for.
+    `cur_ctx`, `last_ts`, and `model` IGNORE the cutoff; `calls` respects it.
+    That asymmetry is the parked case: a pane idle longer than the pace window
+    has no records inside it, but its context debt is real and is owed the
+    moment it resumes. Filtering everything by the cutoff would silence exactly
+    the panes the parked remedy exists for.
     """
     cur_ctx: int | None = None
     last_ts: float | None = None
+    model: str | None = None
     calls = 0
     for rec in records:
         cur_ctx = rec.ctx_tokens
         last_ts = rec.ts
+        if rec.model:
+            model = rec.model
         if rec.ts >= cutoff:
             calls += 1
-    return TailSummary(cur_ctx=cur_ctx, last_ts=last_ts, calls=calls)
+    return TailSummary(cur_ctx=cur_ctx, last_ts=last_ts, calls=calls, model=model)
 
 
 def score(sample: CostSample, *, now: float) -> Pressure | None:
@@ -218,3 +250,84 @@ def hint(p: Pressure) -> str:
         calls = max(1, round(p.payback_calls))
         return f"carrying {ctx} of context; clearing pays back in ~{calls} call{'' if calls == 1 else 's'}"
     return f"context window used — clearing this wouldn't pay off yet ({ctx})"
+
+
+def _parse_model_id(model_id: str) -> tuple[str, int, int | None] | None:
+    """Parse an Anthropic model id into (family, major, minor), or None."""
+    m = _MODEL_V4_RE.match(model_id) or _MODEL_V3_RE.match(model_id)
+    if not m:
+        return None
+    family = m.group("family").lower()
+    major = int(m.group("major"))
+    minor = int(m.group("minor")) if m.group("minor") is not None else None
+    return family, major, minor
+
+
+def context_window_for(
+    model_id: str | None,
+    cur_ctx: int,
+    *,
+    configured_model: str | None = None,
+) -> int:
+    """Infer the session's context window size (200k vs 1M) for transcript
+    fallback percentages (THI-437).
+
+    Anthropic's Messages API logs bare model ids (`claude-opus-4-6`,
+    `claude-sonnet-4-6`) without Claude Code's `[1m]` suffix, so we combine
+    explicit `[1m]` hints (on the model id or a matching-family pane config),
+    observed usage (`cur_ctx > 200k` proves a 1M window), and native 1M models
+    (Opus 4.6+, Fable)."""
+    if model_id and _1M_SUFFIX_RE.search(model_id):
+        return _CTX_1M
+    if configured_model and _1M_SUFFIX_RE.search(configured_model):
+        if not model_id:
+            return _CTX_1M
+        cfg_fam = model_family(configured_model)
+        mod_fam = model_family(model_id)
+        if (cfg_fam is not None and cfg_fam == mod_fam) or _BRACKET_SUFFIX_RE.sub(
+            "", configured_model
+        ).lower() == model_id.lower():
+            return _CTX_1M
+    if cur_ctx > _CTX_200K:
+        return _CTX_1M
+    parsed = _parse_model_id(model_id) if model_id else None
+    if parsed is not None:
+        family, major, minor = parsed
+        if family == "fable":
+            return _CTX_1M
+        if family == "opus" and (major, minor or 0) >= (4, 6):
+            return _CTX_1M
+    return _CTX_200K
+
+
+def format_model(model_id: str, *, context_window: int | None = None) -> str:
+    """Format a transcript model id to match Claude's status-line display
+    shape (e.g. 'claude-opus-4-7' -> 'Opus 4.7 (1M context)').
+
+    RailRows.jsx (`shortModel`) and sessionPickers.js (`modelShown`) both strip
+    trailing `(...)` for compact display while keeping the full string in the
+    hover tooltip, so matching STATUS_RE's format lights up every UI surface
+    with no frontend changes."""
+    raw = model_id.strip()
+    is_1m = context_window == _CTX_1M or bool(_1M_SUFFIX_RE.search(raw))
+    parsed = _parse_model_id(raw)
+    if parsed is not None:
+        family, major, minor = parsed
+        ver = f"{major}.{minor}" if minor is not None else str(major)
+        base = f"{family.capitalize()} {ver}"
+    else:
+        base = _BRACKET_SUFFIX_RE.sub("", raw).strip() if is_1m else raw
+    return f"{base} (1M context)" if is_1m else base
+
+
+def fallback_context_and_model(
+    sample: CostSample,
+    *,
+    configured_model: str | None = None,
+) -> tuple[int | None, str | None]:
+    """Derive (context_pct, model) from a cached transcript sample when
+    STATUS_RE did not parse the pane's status line."""
+    window = context_window_for(sample.model, sample.cur_ctx, configured_model=configured_model)
+    pct = min(100, round(sample.cur_ctx * 100 / window)) if sample.cur_ctx > 0 else None
+    model = format_model(sample.model, context_window=window) if sample.model else None
+    return pct, model

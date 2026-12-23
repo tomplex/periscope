@@ -462,6 +462,23 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
 }
 .meta b { color: var(--fg-1); font-weight: 500; }
 #counts { white-space: nowrap; }
+.count-unknown { color: var(--fg-2); }
+.conn-cue {
+  font-size: 11px;
+  color: var(--fg-2);
+  white-space: nowrap;
+  cursor: help;
+}
+/* Kept mounted while empty so live-region announcements fire reliably; taken
+   out of flow so .meta / .blip-col keep zero stray gap when healthy. */
+.conn-cue:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  margin: 0;
+  pointer-events: none;
+}
 
 /* Claude tamagotchi (chrome/Tamagotchi.jsx): the easter egg in the header's
    top-right corner, a 34×24 pixel scene at 4×. CSS transforms on SVG groups
@@ -1833,6 +1850,7 @@ body.modal-open { overflow: hidden; }
     font-size: 13px;
     font-weight: 500;
 }
+#connection-banner[title] { cursor: help; }
 
 
 /* ─── Attention rows (PINNED / ACTIVITY) ────────── */
@@ -2510,6 +2528,11 @@ body.col-resizing iframe { pointer-events: none; }
 /* Grey, not Ping Orange: uncommitted changes are not "needs you". */
 .detail-pane-header .header-git { color: var(--fg-2); font-family: var(--mono); }
 .detail-pane-header .header-api-error { color: var(--s-danger); }
+.detail-pane-header .header-state-unknown {
+  color: var(--fg-2); font-size: 11px;
+  border: 1px dashed var(--line-strong); border-radius: 3px;
+  padding: 0 5px; cursor: help;
+}
 /* Fixed box so crossing 10% CPU or 1 GB (fmtCpu/fmtMem's format breaks)
    can't wrap the header and resize the terminal. Sized to the widest form,
    "1023M mem · 100% cpu". */
@@ -2810,6 +2833,10 @@ body.col-resizing iframe { pointer-events: none; }
 .pane-blip-done .pane-stripe { background: var(--s-done); }
 .pane-blip-done-old .pane-stripe { background: var(--s-done); opacity: .45; }
 .pane-blip-idle .pane-stripe { background: var(--s-idle); opacity: .5; }
+.pane-blip-unknown .pane-stripe {
+  background: repeating-linear-gradient(to bottom, var(--fg-2) 0 3px, transparent 3px 6px);
+  opacity: .7;
+}
 .pane-blip-shell .pane-stripe { background: var(--s-shell); opacity: .5; }
 @keyframes rail-pulse { 50% { box-shadow: 0 0 0 4px var(--s-needs-bg); } }
 
@@ -2817,6 +2844,8 @@ body.col-resizing iframe { pointer-events: none; }
    (RailRows blipWhy). */
 .rail-why.why-broken { color: var(--s-danger); }
 .rail-why.why-done { color: var(--s-done); }
+.rail-why.why-unknown { color: var(--fg-2); }
+.pane-row:is(:hover, .selected, .tab-colour) .rail-why.why-unknown { color: var(--fg-1); }
 
 /* Compact context (line 1, right of the name), only once it's in a warning
    band: amber >60%, red >80% — the pane about to compact is the one worth
@@ -3007,6 +3036,11 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
    otherwise be the same filled circle. */
 .blip-working::after { background: conic-gradient(var(--s-working) 0 75%, transparent 0); }
 .blip-idle::after { width: 5px; height: 5px; background: var(--s-idle); }
+.blip-unknown::after {
+  width: 6px; height: 6px; border-radius: 1px;
+  box-shadow: inset 0 0 0 1.5px var(--fg-2);
+  transform: rotate(45deg);
+}
 .blip-shell::after { width: 7px; height: 2px; border-radius: 1px; background: var(--s-shell); }
 .sonar-legend .blip { width: 11px; height: 11px; }
 .sonar-legend .blip::after { animation: none; }
@@ -4544,6 +4578,15 @@ body[data-layout="lean"] .detail-pane-body { grid-area: 2 / 1 / 3 / 3; }
 .blip-col-home .brand-cursor { margin: 0; vertical-align: 0; }
 /* Next is paused: the cursor stops and turns into a pause mark. */
 .blip-col-home.is-paused .brand-cursor { animation: none; background: none; border-inline: 2px solid var(--accent); }
+.blip-col .conn-cue {
+  flex: none;
+  writing-mode: vertical-rl; transform: rotate(180deg);
+  margin: 4px 0 6px; font-size: 10px; letter-spacing: 0.04em;
+}
+.blip-col.is-wide .conn-cue {
+  writing-mode: horizontal-tb; transform: none;
+  margin: 4px 16px 6px; font-size: 11px; letter-spacing: 0;
+}
 /* A thin scrollbar, so a list taller than the window shows there is more below. */
 .blip-col-groups {
   flex: 1; min-height: 0; width: 100%; overflow-y: auto; margin-top: 4px;
@@ -4673,7 +4716,7 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
   grid-template-columns: 13px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px;
   justify-items: stretch; align-items: center;
 }
-.blip-col.is-wide .blip-col-tile > :is(.blip-col-dir, .blip-col-git) { grid-column: 2 / 4; }
+.blip-col.is-wide .blip-col-tile > :is(.blip-col-dir, .blip-col-git, .blip-col-unknown) { grid-column: 2 / 4; }
 .blip-col.is-wide .blip-col-tile > .blip { justify-self: center; }
 /* Wide tiles sit 2px apart: the focus ring stays inside its own tile. */
 .blip-col.is-wide .blip-col-tile:focus-visible { outline-offset: 0; }
@@ -4682,13 +4725,13 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
   box-shadow: 0 1px 8px oklch(0 0 0 / .3), inset 0 0 0 1px color-mix(in oklch, var(--accent) 45%, transparent);
 }
 /* fg-2 is 4.1:1 on bg-1-hi; fg-1 keeps the lit tile's lines above 4.5:1. */
-.blip-col.is-wide .blip-col-tile:is(:hover, .is-selected) :is(.blip-col-dir, .blip-col-git) { color: var(--fg-1); }
+.blip-col.is-wide .blip-col-tile:is(:hover, .is-selected) :is(.blip-col-dir, .blip-col-git, .blip-col-unknown) { color: var(--fg-1); }
 /* A tab colour tints the tile, as it tints the rail's card, and never its
    blip; its lines start from fg-1, as on a tinted card. */
 .blip-col-tile.tab-colour { background: var(--tab-bg-0); }
 .blip-col-tile.tab-colour:hover,
 .blip-col.is-wide .blip-col-tile.tab-colour.is-selected { background: var(--tab-bg-1-hi); }
-.blip-col.is-wide .blip-col-tile.tab-colour :is(.blip-col-dir, .blip-col-git) { color: color-mix(in srgb, var(--tab-colour) 20%, var(--fg-1)); }
+.blip-col.is-wide .blip-col-tile.tab-colour :is(.blip-col-dir, .blip-col-git, .blip-col-unknown) { color: color-mix(in srgb, var(--tab-colour) 20%, var(--fg-1)); }
 /* The × shows on the tile's hover or focus, over the tile's top-right corner. */
 .blip-col-tile-wrap { position: relative; }
 .blip-col-close {
@@ -4722,6 +4765,7 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 .blip-col-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .blip-col.is-wide .blip-col-add { margin-left: 5px; }
 .blip-col-tile-name { color: var(--fg-0); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blip-col-unknown { color: var(--fg-2); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Clipped at the start, so a long worktree path keeps its folder; <bdi>
    stops the rtl box from moving the "~/" to the end. */
 .blip-col-dir { color: var(--fg-2); font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }

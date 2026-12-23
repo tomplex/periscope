@@ -57,6 +57,13 @@ export const tmuxLastSaveAt = signal(null);    // /api/state tmux_last_save_at (
 // notify feed) tracks this and peeks at the rest.
 export const stateSeq = signal(0);
 
+// State transport health, written by poll.js: "ok" | "reconnecting" (after 1
+// failed poll — quiet inline cue) | "disconnected" (≥2 — #connection-banner).
+export const connectionState = signal("ok");
+// Epoch ms when the last valid state payload landed (WS push or REST poll),
+// or null before the first payload arrives. Feeds the "updated Xs ago" tooltip.
+export const lastStateAt = signal(null);
+
 // poll-pause flags (replace state.editingTarget / state.dragging guards):
 export const editingTarget = signal(null);
 

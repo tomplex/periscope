@@ -259,3 +259,125 @@ def test_fmt_tokens_rounds_to_k():
     assert cp.fmt_tokens(600_000) == "600k"
     assert cp.fmt_tokens(1_500) == "2k"
     assert cp.fmt_tokens(0) == "0k"
+
+
+# --- THI-437: transcript fallback for model and context_pct ----------------
+
+
+def test_parse_captures_trimmed_model_id():
+    got = cp.parse_usage_record(_rec())
+    assert got is not None
+    assert got.model == "claude-opus-5"
+
+    rec = _rec()
+    rec["message"]["model"] = "  claude-opus-4-7  "
+    got2 = cp.parse_usage_record(rec)
+    assert got2 is not None and got2.model == "claude-opus-4-7"
+
+    rec3 = _rec()
+    rec3["message"]["model"] = ""
+    got3 = cp.parse_usage_record(rec3)
+    assert got3 is not None and got3.model is None
+
+
+def test_summarize_tail_tracks_latest_non_empty_model_ignoring_cutoff():
+    records = [
+        cp.UsageRecord(ts=100.0, ctx_tokens=1000, model="claude-opus-4-7"),
+        cp.UsageRecord(ts=200.0, ctx_tokens=2000, model="claude-sonnet-4-6"),
+        cp.UsageRecord(ts=300.0, ctx_tokens=3000, model=None),
+    ]
+    got = cp.summarize_tail(records, cutoff=99_999.0)
+    assert got.model == "claude-sonnet-4-6"
+    assert got.calls == 0
+
+
+@pytest.mark.parametrize(
+    ("model_id", "cur_ctx", "configured", "expected"),
+    [
+        # Explicit [1m] suffix on transcript model id always wins
+        ("claude-sonnet-4-6[1m]", 50_000, None, 1_000_000),
+        ("claude-sonnet-4-5[1M]", 50_000, None, 1_000_000),
+        # Matching-family [1m] on session_model / ANTHROPIC_MODEL enables 1M
+        ("claude-sonnet-4-6", 50_000, "sonnet[1m]", 1_000_000),
+        ("claude-opus-4-5-20251101", 50_000, "opus[1m]", 1_000_000),
+        # Mismatched-family [1m] (e.g. stale launch env after /model haiku) is ignored
+        ("claude-haiku-4-5-20251001", 50_000, "opus[1m]", 200_000),
+        ("claude-sonnet-4-6", 50_000, "opus[1m]", 200_000),
+        # Observed context above 200k proves a 1M window regardless of model id
+        ("claude-sonnet-4-5-20250929", 250_000, None, 1_000_000),
+        ("unknown-model", 300_000, None, 1_000_000),
+        (None, 200_001, None, 1_000_000),
+        # Native 1M models
+        ("claude-opus-4-7", 50_000, None, 1_000_000),
+        ("claude-opus-4-6", 50_000, None, 1_000_000),
+        ("claude-opus-5", 50_000, None, 1_000_000),
+        ("claude-opus-5-5", 50_000, None, 1_000_000),
+        ("claude-fable-5", 50_000, None, 1_000_000),
+        ("claude-fable-5-1", 50_000, None, 1_000_000),
+        # Standard 200k models
+        ("claude-opus-4-5-20251101", 50_000, None, 200_000),
+        ("claude-opus-4-1-20250805", 50_000, None, 200_000),
+        ("claude-opus-4-20250514", 50_000, None, 200_000),
+        ("claude-sonnet-4-6", 50_000, None, 200_000),
+        ("claude-sonnet-4-5-20250929", 50_000, None, 200_000),
+        ("claude-haiku-4-5-20251001", 50_000, None, 200_000),
+        ("claude-haiku-5-5", 50_000, None, 200_000),
+        ("claude-3-5-sonnet-20241022", 50_000, None, 200_000),
+        ("claude-3-opus-20240229", 50_000, None, 200_000),
+        ("custom-model", 50_000, None, 200_000),
+        (None, 50_000, None, 200_000),
+    ],
+)
+def test_context_window_for(model_id, cur_ctx, configured, expected):
+    assert cp.context_window_for(model_id, cur_ctx, configured_model=configured) == expected
+
+
+@pytest.mark.parametrize(
+    ("model_id", "window", "expected"),
+    [
+        ("claude-opus-4-7", 1_000_000, "Opus 4.7 (1M context)"),
+        ("claude-opus-4-6", 1_000_000, "Opus 4.6 (1M context)"),
+        ("claude-opus-4-6[1m]", None, "Opus 4.6 (1M context)"),
+        ("claude-opus-4-5-20251101", 200_000, "Opus 4.5"),
+        ("claude-opus-4-20250514", 200_000, "Opus 4"),
+        ("claude-sonnet-4-6", 200_000, "Sonnet 4.6"),
+        ("claude-sonnet-4-6", 1_000_000, "Sonnet 4.6 (1M context)"),
+        ("claude-sonnet-4-5-20250929", 200_000, "Sonnet 4.5"),
+        ("claude-haiku-4-5-20251001", 200_000, "Haiku 4.5"),
+        ("claude-opus-5", 1_000_000, "Opus 5 (1M context)"),
+        ("claude-opus-5-5", 1_000_000, "Opus 5.5 (1M context)"),
+        ("claude-fable-5", 1_000_000, "Fable 5 (1M context)"),
+        ("claude-3-7-sonnet-20250219", 200_000, "Sonnet 3.7"),
+        ("claude-3-5-sonnet-20241022", 200_000, "Sonnet 3.5"),
+        ("claude-3-opus-20240229", 200_000, "Opus 3"),
+        ("us.anthropic.claude-sonnet-4-5-20250929-v1:0", 200_000, "Sonnet 4.5"),
+        ("claude-sonnet-4-5@20250929", 200_000, "Sonnet 4.5"),
+        ("custom-model", 200_000, "custom-model"),
+        ("custom-model[1m]", 1_000_000, "custom-model (1M context)"),
+    ],
+)
+def test_format_model(model_id, window, expected):
+    assert cp.format_model(model_id, context_window=window) == expected
+
+
+def test_fallback_context_and_model_rounds_clamps_and_handles_missing():
+    s = _sample(cur_ctx=235_000, model="claude-opus-4-7")
+    assert cp.fallback_context_and_model(s) == (24, "Opus 4.7 (1M context)")
+
+    over = _sample(cur_ctx=1_200_000, model="claude-opus-4-7")
+    assert cp.fallback_context_and_model(over) == (100, "Opus 4.7 (1M context)")
+
+    sonnet_200k = _sample(cur_ctx=170_000, model="claude-sonnet-4-6")
+    assert cp.fallback_context_and_model(sonnet_200k) == (85, "Sonnet 4.6")
+    assert cp.fallback_context_and_model(sonnet_200k, configured_model="sonnet[1m]") == (
+        17,
+        "Sonnet 4.6 (1M context)",
+    )
+
+    # Output-only record (cur_ctx == 0) produces no misleading 0%, still formats model
+    zero = _sample(cur_ctx=0, model="claude-opus-4-7")
+    assert cp.fallback_context_and_model(zero) == (None, "Opus 4.7 (1M context)")
+
+    # Missing model still produces context_pct
+    no_model = _sample(cur_ctx=100_000, model=None)
+    assert cp.fallback_context_and_model(no_model) == (50, None)

@@ -18,7 +18,7 @@ import time
 from itertools import dropwhile
 
 from periscope import tmux
-from periscope.config import INPUT_CTL_SESSION
+from periscope.config import AGY_EFFORT_LEVELS, INPUT_CTL_SESSION
 from periscope.tmux import _ANSI_SGR_RE
 
 # Server-tracked "last user-focused" per target.
@@ -128,7 +128,14 @@ def smooth_parsed(*, pane_id: str, parsed: dict) -> dict:
     parsed["spinner"] = smooth_spinner(pane_id, parsed.get("spinner"))
     parsed["agent"] = smooth_agent(pane_id, parsed.get("agent"))
     if not parsed["agent"]:
-        parsed["state"] = "shell"
+        # Preserve capture errors so _view_cache never freezes a failed capture
+        # as a quiet shell and the frontend can label it unknown with w.error.
+        if parsed.get("state") != "error":
+            parsed["state"] = "shell"
+    elif parsed.get("state") in ("shell", "error"):
+        # Sticky agent identity survived a capture error or an unrecognized
+        # screen (no composer/status): state is unknown, never shell/idle.
+        parsed["state"] = "unknown"
     if parsed.get("agent") and parsed.get("spinner") and parsed.get("state") not in ("working", "needs-input"):
         parsed["state"] = "working"
     return parsed
@@ -238,8 +245,10 @@ def recency_stamps_for(target: str) -> dict:
     }
 
 
-# One statusLine script's output, the only one context % and model are read
-# from. Other scripts' (or none) fall back to the composer (THI-434):
+# One statusLine script's output — primary source for context % and model when
+# present. Other scripts' (or none) fall back to the composer for Claude
+# detection (THI-434) and to the cached transcript for context % and model
+# (usage.annotate_cost_pressure / activity._worker_tick, THI-437):
 #   "  24% | ↑235k ↓479 | $17.04 | Opus 4.7 (1M context)"
 STATUS_RE = re.compile(r"^\s*(?P<context>\d+)%\s*\|\s*↑\S+\s+↓\S+\s*\|\s*\$[\d.,]+\s*\|\s*(?P<model>.+?)\s*$")
 
@@ -1053,6 +1062,9 @@ def _detect_api_error(lines: list[str]) -> bool:
 # The gaps in Antigravity's footer row: a hint, a gap, then a right-aligned
 # `mode · model · effort`. An indented hint has a gap before it too.
 _AGY_GAP_RE = re.compile(r"\s{2,}")
+# That footer's last part, which a statusLine script's row does not have.
+# ` · 1 task(s) · /tasks` follows the effort while a background task runs.
+_AGY_FOOTER_RE = re.compile(rf"^[^·]+ · [^·]+ · (?:{'|'.join(AGY_EFFORT_LEVELS)})(?: · |$)")
 # A braille spinner frame, two spaces, then the step text: the progress row
 # above the composer (`⣽  Running command... 1s`, `⡿  2/4 steps · …`).
 _AGY_SPINNER_RE = re.compile(r"^[⠁-⣿]\s{2}\S")
@@ -1106,17 +1118,19 @@ def antigravity_state(content: str) -> str:
 
       working  a progress row (spinner) above the composer
       idle     no progress row, and the footer hint "? for shortcuts" or
-               none (typing)
+               none (typing, or a statusLine script's row in place of the
+               footer)
 
     The screen is the source because Antigravity's own conversation index
     trails it by ~30 s in both directions. The hint cannot say working: "esc
     to cancel" showed for 2 s over an idle composer with no progress row
     (read as working, a false done), and a turn with a queued message shows
     "Press up to edit queued messages" instead. Every other screen is
-    "unknown", never a guess: window_view records no transition for it, so
-    chrome Antigravity redraws costs the state, not a false done."""
+    "unknown": window_view records no transition for it, so chrome
+    Antigravity redraws costs the state, not a false done. A script's row
+    weakens that: it hides the hint, so an overlay reads as idle."""
     layout = _agy_layout(content)
-    return "unknown" if layout is None else _agy_state(layout[0], layout[2])
+    return "unknown" if layout is None else _agy_state(*layout)
 
 
 def antigravity_composer_shown(content: str) -> bool:
@@ -1125,14 +1139,20 @@ def antigravity_composer_shown(content: str) -> bool:
     return _agy_layout(content) is not None
 
 
-def _agy_state(rows: list[str], progress: int | None) -> str:
+def _agy_state(rows: list[str], top: int, progress: int | None) -> str:
     parts = _AGY_GAP_RE.split(rows[-1].strip())
-    if " · " not in parts[-1]:
-        return "unknown"
-    hint = parts[0] if len(parts) > 1 else ""
+    hint = parts[0] if len(parts) > 1 and _AGY_FOOTER_RE.match(parts[-1]) else ""
     if progress is not None:
         return "unknown" if hint == "? for shortcuts" else "working"
-    return "idle" if hint in ("? for shortcuts", "") else "unknown"
+    if hint:
+        return "idle" if hint == "? for shortcuts" else "unknown"
+    # No hint to contradict it: a progress row that _agy_layout could not reach is not idle.
+    for row in reversed(rows[:top]):
+        if _AGY_SPINNER_RE.match(row):
+            return "unknown"
+        if _AGY_WORK_ROW_RE.match(row):
+            break
+    return "idle"
 
 
 # The banner agy prints when it starts: a logo beside this line, the account
@@ -1148,7 +1168,8 @@ def antigravity_screen(content: str) -> tuple[list[str], list[str]] | None:
     """What a running Antigravity shows of its work, as (conversation rows,
     progress block), or None when the screen holds none that can be told
     apart: a state antigravity_state reads as unknown (no composer, an
-    overlay, a progress row it cannot find), or no work yet.
+    overlay over agy's own footer, a progress row it cannot find), or no work
+    yet.
 
     The conversation starts under the last banner in the capture: above it is
     the shell's output from before agy ran, or an earlier agy's last screen,
@@ -1164,7 +1185,7 @@ def antigravity_screen(content: str) -> tuple[list[str], list[str]] | None:
     if layout is None:
         return None
     rows, top, progress = layout
-    if _agy_state(rows, progress) == "unknown":
+    if _agy_state(*layout) == "unknown":
         return None
     end = top if progress is None else progress
     start = max((i + 1 for i in range(end) if _AGY_BANNER_RE.search(rows[i])), default=0)

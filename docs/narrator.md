@@ -20,10 +20,15 @@ screen above the composer, split by `panes.antigravity_screen`:
   it moves every second of a turn and would regenerate a pane every interval
   whether or not the work moved. It is still sent to the model.
 - **No composer on screen, no narration**: a login menu or an overlay says
-  nothing about the work, and the previous line stays.
+  nothing about the work, and the previous line stays. Under a `statusLine`
+  script, an overlay that leaves the composer on screen reads as idle and is
+  narrated.
 
 Invariants worth knowing before touching it:
 
+- **A rejected API key turns the narrator off until a restart.** The key is
+  read once at start, so after one 401 each later call would fail too. Without
+  the stop, 5 panes retry every 30s and each one logs a traceback.
 - **Regeneration is session-id-first, size-second.** `/clear` mints a new
   smaller JSONL; a pure "grew" check would freeze the pre-clear status
   forever. Placeholder rows (`session_id` NULL, written by rename-route

@@ -10,7 +10,7 @@ import asyncio
 import os
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -280,6 +280,13 @@ class _RevalidateStaticFiles(StaticFiles):
         resp = await super().get_response(path, scope)
         resp.headers["Cache-Control"] = "no-cache"
         return resp
+
+
+# The mount below takes every path left, and StaticFiles fails an assertion on
+# a WebSocket: one traceback for each try of a client that reconnects.
+@app.websocket("/{path:path}")
+async def refuse_unknown_websocket(websocket: WebSocket) -> None:
+    await websocket.close()
 
 
 # Mounted last so the API/WS routes above take precedence. `html=True`

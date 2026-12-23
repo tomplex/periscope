@@ -67,7 +67,15 @@ export function blipReason(w, blip) {
   }
   if (blip === "broken") return BROKEN_REASON[brokenCause(w)];
   if (blip === "done" || blip === "done-old") return "done";
+  if (blip === "unknown") return "state unknown";
   return blip;
+}
+
+// Tooltip explanation when a pane's agent cannot be observed (unknown / error).
+export function unknownReason(w) {
+  return w?.error
+    ? `dashboard can't observe this pane (${w.error})`
+    : "dashboard can't observe this agent right now";
 }
 
 // A Next card's words (attention.buildNext's entry): `lead` is what the agent

@@ -30,6 +30,7 @@ from periscope.tmux_mirror import (
     decode_octal,
     snapshot_from_replies,
 )
+from tests.conftest import kill_tmux_test_server
 
 # --- ControlParser ---
 
@@ -502,7 +503,7 @@ def test_oracle_mirror_matches_tmux_grid(monkeypatch):
     try:
         asyncio.run(drive())
     finally:
-        _t("kill-server")
+        kill_tmux_test_server(TEST_SOCKET)
 
 
 @needs_tmux
@@ -545,7 +546,7 @@ def test_thesis_byte_drops_converge_after_reconcile(monkeypatch):
     try:
         asyncio.run(drive())
     finally:
-        _t("kill-server")
+        kill_tmux_test_server(TEST_SOCKET)
 
 
 @needs_tmux
@@ -568,7 +569,7 @@ def test_two_subscribers_multiplex(monkeypatch):
     try:
         asyncio.run(drive())
     finally:
-        _t("kill-server")
+        kill_tmux_test_server(TEST_SOCKET)
 
 
 @needs_tmux
@@ -603,7 +604,7 @@ def test_split_under_an_open_pane_announces_its_size_before_the_frame(monkeypatc
     try:
         asyncio.run(drive())
     finally:
-        _t("kill-server")
+        kill_tmux_test_server(TEST_SOCKET)
 
 
 def test_capture_preserves_trailing_spaces():

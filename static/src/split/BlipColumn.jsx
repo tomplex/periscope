@@ -8,6 +8,7 @@
 // settings and commands; the state filter and the counts are not in lean.
 import { effect } from "@preact/signals";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
+import { ConnectionCue } from "../chrome/ConnectionCue.jsx";
 import { PanelIcon } from "../chrome/PanelToggles.jsx";
 import { Tamagotchi } from "../chrome/Tamagotchi.jsx";
 import { TopbarPills } from "../chrome/TopbarPills.jsx";
@@ -16,8 +17,8 @@ import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { useEscape } from "../hooks/useEscape.js";
 import * as prefs from "../prefs.js";
 import { unresolvedTotal } from "../review/walkthrough.js";
-import { projects, railSelection, reviews, tmuxRunning, tracks, windows, workspaces } from "../store.js";
-import { paneLabel, prStateMeta, prUrl } from "../util.js";
+import { lastStateAt, projects, railSelection, reviews, tmuxRunning, tracks, windows, workspaces } from "../store.js";
+import { formatFreshness, paneLabel, prStateMeta, prUrl } from "../util.js";
 import { nextEntries, openNextEntry, selectPane, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
 import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
@@ -83,6 +84,7 @@ function Tile({ tile, isSel, wide, fly }) {
           {renaming
             ? <RenameInput label={paneLabel(w)} onCommit={(next) => renamePane(w, next)} onDone={doneRenaming} />
             : <span class="blip-col-tile-name" onDblClick={() => setRenaming(true)}>{paneLabel(w)}</span>}
+          {blip === "unknown" && <span class="blip-col-unknown">state unknown</span>}
           {fields.directory && w.cwd && <span class="blip-col-dir"><bdi>{tildify(w.cwd)}</bdi></span>}
           <GitLine w={w} fields={prHref ? { ...fields, pr: false } : fields} />
         </>
@@ -245,6 +247,9 @@ export function BlipColumn() {
   useEffect(() => effect(() => { if (updatePopoverOpen.value) setMore(true); }), []);
   const unresolved = unresolvedTotal(reviews.value);
   const moreHint = "Usage, new sessions, settings";
+  const buildHomeTitle = () =>
+    `${railOpen ? "Hide" : "Show"} every pane (⌘B)${nextStale ? ". Next is paused: move the pointer or focus out of the column to update it" : ""}${lastStateAt.value ? ` · ${formatFreshness(lastStateAt.value)}` : ""}`;
+  const refreshHomeTitle = (e) => { e.currentTarget.title = buildHomeTitle(); };
 
   return (
     <nav class={`blip-col${wide ? " is-wide" : ""}`} aria-label="Panes"
@@ -253,7 +258,7 @@ export function BlipColumn() {
           Next's label, so it shows when Next was empty and moves no tile. */}
       <button type="button" class={`blip-col-home${nextStale ? " is-paused" : ""}`} aria-pressed={railOpen}
               aria-label="periscope: every pane (⌘B)" onClick={() => togglePanel("rail")}
-              title={`${railOpen ? "Hide" : "Show"} every pane (⌘B)${nextStale ? ". Next is paused: move the pointer or focus out of the column to update it" : ""}`}>
+              title={buildHomeTitle()} onPointerEnter={refreshHomeTitle} onFocus={refreshHomeTitle}>
         {wide && <span class="brand">periscope</span>}
         <i class="brand-cursor"></i>
       </button>
@@ -272,6 +277,10 @@ export function BlipColumn() {
           <div class="blip-col-empty">tmux is not running</div>
         )}
       </div>
+      {/* Below .blip-col-groups (above .blip-col-foot) so a transient poll
+          failure shrinks the scroll region from the bottom without shifting
+          any pane tile under the user's pointer. */}
+      <ConnectionCue />
       <div class="blip-col-foot">
         <button type="button" class="blip-col-btn" aria-pressed={wide} aria-label="Wide column"
                 title={wide ? "Narrow the column to blips" : "Widen the column: names, paths, branches and a bigger Clawd"}

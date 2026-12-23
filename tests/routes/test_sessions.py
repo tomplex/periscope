@@ -771,6 +771,64 @@ def test_window_new_resume_scrubs_new_session_env(mocker, tmp_path):
     )
 
 
+@pytest.mark.parametrize("has_session", [0, 1], ids=["new-window", "new-session"])
+def test_window_new_resume_passes_profile_env_and_scrubs_new_session(mocker, tmp_path, has_session):
+    """Explicit `profile` binds CLAUDE_WRAPPER_PROFILE on both branches and
+    scrubs the sentinel session env on `new-session` even on the default account."""
+    from periscope.routes import sessions
+
+    calls: list[tuple] = []
+    _patch_resume_path(mocker, calls, tmp_path, has_session=has_session)
+
+    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", profile="full")
+
+    spawn = _spawn(calls)
+    assert spawn[0] == ("new-window" if has_session == 0 else "new-session")
+    assert "CLAUDE_WRAPPER_PROFILE=full" in spawn
+    assert not any(a.startswith("ANTHROPIC_MODEL=") for a in spawn)
+    scrubbed = any(c[0] == "set-environment" and "-u" in c and "CLAUDE_WRAPPER_PROFILE" in c for c in calls)
+    assert scrubbed == (has_session == 1)
+
+
+@pytest.mark.parametrize("profile", [None, "", "default", "nonsense"])
+def test_window_new_resume_default_or_unknown_profile_sends_no_env(mocker, tmp_path, profile):
+    from periscope.routes import sessions
+
+    calls: list[tuple] = []
+    _patch_resume_path(mocker, calls, tmp_path, has_session=0)
+
+    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", profile=profile)
+
+    assert "-e" not in _spawn(calls)
+
+
+@pytest.mark.parametrize(
+    ("passed", "recorded", "expect_full"),
+    [
+        ("", "full", True),
+        ("default", "full", False),
+        ("full", None, True),
+    ],
+)
+def test_window_new_resume_profile_precedence_over_closed_record(
+    mocker, tmp_path, closed_pane, passed, recorded, expect_full
+):
+    """Unset (`""`) falls back to the closed record's profile; explicit
+    `"default"` or `"full"` wins over the record."""
+    from periscope.routes import sessions
+
+    closed_pane(profile=recorded)
+    calls: list[tuple] = []
+    _patch_resume_path(mocker, calls, tmp_path, has_session=0)
+    _patch(mocker, "list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+
+    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", profile=passed)
+
+    spawn = _spawn(calls)
+    assert ("CLAUDE_WRAPPER_PROFILE=full" in spawn) is expect_full
+
+
 def test_window_new_resume_starts_in_the_transcripts_first_cwd(mocker, tmp_path):
     """The cwd comes from Claude's transcript, never the history index: a LIVE
     session — exactly what move-account resumes — has no history row until
@@ -907,8 +965,46 @@ def test_move_account_spawns_resume_on_target_account(client, mocker):
     assert r.status_code == 200, r.text
     assert r.json()["pid"] == "bb22"
     assert resume.call_args.kwargs["account"] == "b"
+    assert resume.call_args.kwargs["profile"] is None
     assert resume.call_args.kwargs["moving"] is True  # its own pane still runs the session
     assert "--resume sess-abc" in resume.call_args[0][1]
+
+
+def test_move_account_preserves_the_panes_wrapper_profile(client, mocker):
+    resume, _move = _patch_move_account(mocker)
+    profiles = mocker.patch("periscope.session_status.pane_profiles", return_value={"%7": "full", "%8": "default"})
+
+    r = client.post("/api/pane/move-account?pid=aa11&account=b")
+
+    assert r.status_code == 200, r.text
+    profiles.assert_called_once_with(fresh=True)
+    assert resume.call_args.kwargs["account"] == "b"
+    assert resume.call_args.kwargs["profile"] == "full"
+
+
+@pytest.mark.parametrize("has_session", [0, 1], ids=["new-window", "new-session"])
+def test_move_account_passes_account_and_profile_env_without_model_to_tmux(client, mocker, tmp_path, has_session):
+    """End-to-end route → `_window_new_resume` → tmux: a `full` pane moved onto
+    another account carries both env bindings and never sets ANTHROPIC_MODEL."""
+    calls: list[tuple] = []
+    _patch_resume_path(mocker, calls, tmp_path, has_session=has_session)
+    _patch(mocker, "_resolve_window_by_pid", return_value=("aa11", "%7", {"pane_id": "%7", "cwd": str(tmp_path)}))
+    _patch(mocker, "session_id_for_pane", return_value="abc")
+    _patch(mocker, "tmux", return_value="%99")
+    _patch(mocker, "stamp_new_window", return_value="bb22")
+    mocker.patch("periscope.tracks.resolve_track_for_window", return_value="tk_1")
+    mocker.patch("periscope.tracks.move_pane")
+    mocker.patch("periscope.session_status.pane_profiles", return_value={"%7": "full"})
+
+    r = client.post("/api/pane/move-account?pid=aa11&account=b")
+
+    assert r.status_code == 200, r.text
+    spawn = _spawn(calls)
+    assert any(a.startswith("CLAUDE_CONFIG_DIR=") and a.endswith("/.claude-b") for a in spawn)
+    assert "CLAUDE_WRAPPER_PROFILE=full" in spawn
+    assert not any(a.startswith("ANTHROPIC_MODEL=") for a in spawn)
+    scrubbed = any(c[0] == "set-environment" and "-u" in c and "CLAUDE_WRAPPER_PROFILE" in c for c in calls)
+    assert scrubbed == (has_session == 1)
 
 
 def test_move_account_lands_in_the_original_track(client, mocker):

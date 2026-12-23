@@ -30,7 +30,8 @@ Consequences worth knowing:
 - **The account and the profile are orthogonal.** Account = which subscription
   bills (`CLAUDE_CONFIG_DIR`); profile = which plugin set runs. Both ride
   `tmux.env_args`, both get scrubbed off the session by `scrub_session_env`,
-  both get re-emitted by resurrect. A full pane on account B is normal.
+  both get re-emitted by resurrect, and move-account carries the pane's profile
+  onto the replacement pane. A full pane on account B is normal.
 - **`session_status` caches the raw env TAIL, not parsed values**
   (`_pane_claude_envs`). One `ps eww` fork serves every per-pane variable; a
   per-variable cache would fork once per variable on the `/api/state` hot path.

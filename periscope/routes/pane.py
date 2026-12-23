@@ -345,5 +345,10 @@ def pane_session_setting(pid: str, setting: Literal["model", "effort"], value: s
         # can never match it and the pick would show as applied but never land.
         claude_pid = pane_claude_pids().get(pane_id)
         if rpid and claude_pid:
-            set_window_fields(rpid, **{f"session_{setting}": {"value": value.strip(), "claude_pid": claude_pid}})
+            entry: dict = {"value": value.strip(), "claude_pid": claude_pid}
+            if setting == "model":
+                # Lets usage.annotate_cost_pressure avoid snapping SessionPickers
+                # back to a pre-switch transcript model until a post-switch turn lands.
+                entry["set_at"] = time.time()
+            set_window_fields(rpid, **{f"session_{setting}": entry})
     return {"ok": True, "pid": rpid or pid, "sent": command, "result": outcome, "message": message}

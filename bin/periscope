@@ -494,6 +494,12 @@ PY
   serve)
     # What launchd runs (see write_plist for why it is this script). exec, so
     # the job's process is uv itself: no sh left in between to swallow signals.
+    # launchd never trims its logs. It opens them for append, so the server
+    # writes on from the start of an emptied one.
+    # shortcut: checked at start only, add rotation if one run can fill the disk
+    for f in "$CONFIG_DIR/launchd-stdout.log" "$CONFIG_DIR/launchd-stderr.log"; do
+      [ "$(stat -f %z "$f" 2>/dev/null || echo 0)" -gt 50000000 ] && : > "$f"
+    done
     cd "$REPO" && exec uv run server.py
     ;;
   start)

@@ -3,7 +3,7 @@
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prefsSignal } from "../../prefs.js";
-import { alerts, dismissedAlertIds, projects, railSelection, tracks, windows } from "../../store.js";
+import { alerts, connectionState, dismissedAlertIds, lastStateAt, projects, railSelection, tracks, windows } from "../../store.js";
 import { BlipColumn } from "../BlipColumn.jsx";
 import { freezeReleases } from "../layoutFreeze.js";
 import { closePane } from "../Rail.jsx";
@@ -26,6 +26,8 @@ afterEach(() => {
   confirmDialog.mockReset();
   alerts.value = [];
   windows.value = [];
+  connectionState.value = "ok";
+  lastStateAt.value = null;
   dismissedAlertIds.value = new Set();
   railSelection.value = null;
   prefsSignal.value = { ...prefsSignal.value, windows: {}, ui: {} };
@@ -159,6 +161,49 @@ describe("<BlipColumn> tiles", () => {
     expect(html).toContain('<span class="blip-col-dir"><bdi>/dev/myproj/api</bdi></span>');
     expect(html).toContain("<span>+3 -1</span>");
     expect(html).toContain('class="pane-ci pane-ci-bad"');
+  });
+
+  it("shows the quiet reconnecting cue below the tiles (no tile shift) with freshness tooltip in lean layout and clears on recovery", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_700_000_010_000);
+      projects.value = [];
+      tracks.value = [];
+      windows.value = [paneWin()];
+      lastStateAt.value = 1_700_000_007_000;
+
+      const okHtml = render(<BlipColumn />);
+      expect(okHtml).not.toContain("reconnecting…");
+      expect(okHtml).toContain("updated 3s ago");
+
+      connectionState.value = "reconnecting";
+      const reconnHtml = render(<BlipColumn />);
+      expect(reconnHtml).toContain('<span class="conn-cue" role="status" aria-live="polite" title="updated 3s ago">reconnecting…</span>');
+      // Mounted after .blip-col-groups (above .blip-col-foot) so tiles never shift downward.
+      expect(reconnHtml.indexOf('class="blip-col-groups"')).toBeLessThan(reconnHtml.indexOf('class="conn-cue"'));
+      expect(reconnHtml.indexOf('class="conn-cue"')).toBeLessThan(reconnHtml.indexOf('class="blip-col-foot"'));
+
+      connectionState.value = "ok";
+      expect(render(<BlipColumn />)).not.toContain("reconnecting…");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("labels an unobservable pane as state unknown in both narrow and wide lean modes", () => {
+    projects.value = [];
+    tracks.value = [];
+    windows.value = [paneWin({ name: "agy-pane", agent: "antigravity", state: "unknown" })];
+
+    const narrow = render(<BlipColumn />);
+    expect(narrow).toContain("blip blip-unknown");
+    expect(narrow).not.toContain("blip blip-idle");
+    expect(labels(narrow)).toEqual(["agy-pane: state unknown, /dev/myproj, master"]);
+
+    prefsSignal.value = { ...prefsSignal.value, ui: { blip_column_wide: true } };
+    const wide = render(<BlipColumn />);
+    expect(wide).toContain('<span class="blip-col-unknown">state unknown</span>');
+    expect(labels(wide)).toEqual(["agy-pane: state unknown, /dev/myproj, master"]);
   });
 });
 

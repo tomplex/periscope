@@ -935,6 +935,200 @@ def test_annotate_ignores_shell_panes(monkeypatch):
     assert "ctx_class" not in views[0]
 
 
+def test_refresh_cost_into_cache_records_latest_model(tmp_path, monkeypatch):
+    from periscope import turns
+
+    now = time.time()
+    jsonl = tmp_path / "sess.jsonl"
+    jsonl.write_text(
+        "\n".join(
+            [
+                _assistant_line(_iso(now - 600), {"cache_creation_input_tokens": 50_000}, model="claude-opus-4-7"),
+                _assistant_line(_iso(now - 60), {"cache_read_input_tokens": 120_000}, model="claude-sonnet-4-6"),
+            ]
+        )
+        + "\n"
+    )
+    monkeypatch.setattr(turns, "session_id_for_pane", lambda pid: "sess")
+    monkeypatch.setattr(turns, "jsonl_for_session", lambda sid: jsonl)
+    monkeypatch.setattr(usage, "_base_ctx_cache", {})
+    monkeypatch.setattr(usage, "_cost_in_flight", True)
+
+    usage._refresh_cost_into_cache(["%1"])
+
+    assert usage._cost_cache[1]["%1"].model == "claude-sonnet-4-6"
+
+
+def test_annotate_fills_missing_context_pct_and_model_even_on_fresh_session(monkeypatch):
+    """THI-437: a fresh session has debt == 0 so score() returns None, yet
+    context_pct and model must still populate when STATUS_RE left them None."""
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=50_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-opus-4-7"
+            ),
+        },
+    )
+    views = [{"pane_id": "%1", "agent": "claude", "context_pct": None, "model": None}]
+    usage.annotate_cost_pressure(views)
+    assert views[0]["context_pct"] == 5
+    assert views[0]["model"] == "Opus 4.7 (1M context)"
+    assert "ctx_class" not in views[0]
+
+
+def test_annotate_preserves_status_line_context_pct_and_model(monkeypatch):
+    """STATUS_RE always wins when present; transcript is fallback only."""
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=500_000, base_ctx=50_000, pace=2.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+        },
+    )
+    views = [
+        {
+            "pane_id": "%1",
+            "agent": "claude",
+            "context_pct": 24,
+            "model": "Opus 4.7 (1M context)",
+        }
+    ]
+    usage.annotate_cost_pressure(views)
+    assert views[0]["context_pct"] == 24
+    assert views[0]["model"] == "Opus 4.7 (1M context)"
+    assert views[0]["ctx_tokens"] == 500_000
+
+
+def test_annotate_uses_session_model_then_launch_env_for_1m_window(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%2": cost_pressure.CostSample(
+                cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+        },
+    )
+    monkeypatch.setattr(usage.session_status, "pane_models", lambda: {"%1": "sonnet[1m]", "%2": "sonnet[1m]"})
+    views = [
+        # %1 switched away from [1m] via session_model; session_model takes precedence over ANTHROPIC_MODEL
+        {"pane_id": "%1", "agent": "claude", "context_pct": None, "model": None, "session_model": "sonnet"},
+        # %2 has no session_model, so ANTHROPIC_MODEL=sonnet[1m] applies
+        {"pane_id": "%2", "agent": "claude", "context_pct": None, "model": None, "session_model": None},
+    ]
+    usage.annotate_cost_pressure(views)
+    assert (views[0]["context_pct"], views[0]["model"]) == (50, "Sonnet 4.6")
+    assert (views[1]["context_pct"], views[1]["model"]) == (10, "Sonnet 4.6 (1M context)")
+
+
+def test_annotate_never_stamps_non_claude_panes_even_with_stale_cache(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=400_000, base_ctx=50_000, pace=4.0, last_ts=now, model="claude-opus-4-7"
+            ),
+            "%2": cost_pressure.CostSample(
+                cur_ctx=400_000, base_ctx=50_000, pace=4.0, last_ts=now, model="claude-opus-4-7"
+            ),
+            "%3": cost_pressure.CostSample(
+                cur_ctx=400_000, base_ctx=50_000, pace=4.0, last_ts=now, model="claude-opus-4-7"
+            ),
+        },
+    )
+    views = [
+        {"pane_id": "%1", "agent": "claude", "context_pct": None, "model": None},
+        {"pane_id": "%2", "agent": "codex", "context_pct": None, "model": None},
+        {"pane_id": "%3", "agent": None, "context_pct": None, "model": None},
+    ]
+    usage.annotate_cost_pressure(views)
+    assert views[0]["context_pct"] == 40
+    assert views[1]["context_pct"] is None and views[1]["model"] is None and "ctx_class" not in views[1]
+    assert views[2]["context_pct"] is None and views[2]["model"] is None and "ctx_class" not in views[2]
+
+
+def test_refresh_cost_into_cache_keeps_live_claude_panes_missed_by_caller(tmp_path, monkeypatch):
+    """If activity._worker_tick triggers a refresh without a pane whose screen
+    was momentarily obscured, _refresh_cost_into_cache still unions in live
+    Claude panes from pane_claude_pids so it never evicts them for 60s."""
+    from periscope import turns
+
+    now = time.time()
+    jsonl1 = tmp_path / "s1.jsonl"
+    jsonl2 = tmp_path / "s2.jsonl"
+    jsonl1.write_text(
+        _assistant_line(_iso(now - 60), {"cache_read_input_tokens": 120_000}, model="claude-opus-4-7") + "\n"
+    )
+    jsonl2.write_text(
+        _assistant_line(_iso(now - 60), {"cache_read_input_tokens": 250_000}, model="claude-sonnet-4-6") + "\n"
+    )
+    sids = {"%1": "s1", "%2": "s2"}
+    files = {"s1": jsonl1, "s2": jsonl2}
+    monkeypatch.setattr(turns, "session_id_for_pane", sids.get)
+    monkeypatch.setattr(turns, "jsonl_for_session", files.get)
+    monkeypatch.setattr(usage.session_status, "pane_claude_pids", lambda: {"%1": 100, "%2": 200})
+    monkeypatch.setattr(usage, "_base_ctx_cache", {})
+    monkeypatch.setattr(usage, "_cost_in_flight", True)
+
+    # Caller only passed %1 (e.g. %2 was showing a dialog or scrollback)
+    usage._refresh_cost_into_cache(["%1"])
+
+    assert set(usage._cost_cache[1]) == {"%1", "%2"}
+    assert usage._cost_cache[1]["%2"].cur_ctx == 250_000
+
+
+def test_annotate_respects_fresh_session_model_until_post_switch_turn(monkeypatch, clean_state):
+    """Switching models via SessionPickers records set_at; while that switch is
+    newer than the cached transcript's last_ts, v['model'] stays None so
+    modelShown(w) displays session_model instead of snapping back."""
+    sample = cost_pressure.CostSample(
+        cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=1000.0, model="claude-opus-4-7"
+    )
+    monkeypatch.setattr(usage, "pane_cost_pressure", lambda ids: {"%1": sample})
+    clean_state["windows"]["pid1"] = {"session_model": {"value": "sonnet", "claude_pid": 42, "set_at": 1010.0}}
+    view = {
+        "pane_id": "%1",
+        "pid": "pid1",
+        "agent": "claude",
+        "context_pct": None,
+        "model": None,
+        "session_model": "sonnet",
+    }
+
+    usage.annotate_cost_pressure([view])
+    assert view["context_pct"] == 10  # context % still populates
+    assert view["model"] is None  # picker keeps showing session_model="sonnet"
+
+    # Once a post-switch turn lands (last_ts > set_at), transcript model resumes.
+    newer = cost_pressure.CostSample(
+        cur_ctx=110_000, base_ctx=50_000, pace=1.0, last_ts=1020.0, model="claude-sonnet-4-6"
+    )
+    monkeypatch.setattr(usage, "pane_cost_pressure", lambda ids: {"%1": newer})
+    view2 = {
+        "pane_id": "%1",
+        "pid": "pid1",
+        "agent": "claude",
+        "context_pct": None,
+        "model": None,
+        "session_model": "sonnet",
+    }
+    usage.annotate_cost_pressure([view2])
+    assert view2["context_pct"] == 55
+    assert view2["model"] == "Sonnet 4.6"
+
+
 # --- Antigravity (Google) usage: shown, not routed -----------------------------
 
 # `agy --log-file /dev/null usage --json` on agy 1.5.24, with the prose fields cut.

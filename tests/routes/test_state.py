@@ -606,3 +606,67 @@ def test_state_skips_tmux_probe_when_windows_are_present(client, mocker, clean_s
     assert body["tmux_running"] is True
     assert body["tmux_last_save_at"] is None
     probe.assert_not_called()
+
+
+def test_state_populates_context_pct_and_model_from_transcript_fallback(client, mocker, clean_state):
+    """THI-437: a Claude pane whose statusLine doesn't match STATUS_RE still
+    gets context_pct and model from the cached transcript sample; a shell pane
+    gets neither."""
+    from periscope import cost_pressure, usage
+
+    fake_windows = [
+        {
+            "session": "main",
+            "index": 0,
+            "name": "claude-no-status",
+            "active": True,
+            "cwd": "/tmp",
+            "pid_raw": "",
+            "pane_id": "%7",
+            "pid": "abc123",
+        },
+        {
+            "session": "main",
+            "index": 1,
+            "name": "zsh",
+            "active": False,
+            "cwd": "/tmp",
+            "pid_raw": "",
+            "pane_id": "%8",
+            "pid": "def456",
+        },
+    ]
+    _patch(mocker, "list_windows", return_value=fake_windows)
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "cached_claude_usage", return_value={})
+    _patch(mocker, "cached_plan_usage", return_value={})
+    _patch(mocker, "all_pane_ids", return_value={"%7", "%8"})
+    _patch(mocker, "_channel_gc")
+    _patch(
+        mocker,
+        "build_window_view",
+        side_effect=[
+            ({"pane_id": "%7", "agent": "claude", "context_pct": None, "model": None}, None),
+            ({"pane_id": "%8", "agent": None, "context_pct": None, "model": None}, None),
+        ],
+    )
+    mocker.patch.object(
+        usage,
+        "pane_cost_pressure",
+        return_value={
+            "%7": cost_pressure.CostSample(
+                cur_ctx=235_000, base_ctx=50_000, pace=1.0, last_ts=time.time(), model="claude-opus-4-7"
+            ),
+            "%8": cost_pressure.CostSample(
+                cur_ctx=235_000, base_ctx=50_000, pace=1.0, last_ts=time.time(), model="claude-opus-4-7"
+            ),
+        },
+    )
+
+    body = client.get("/api/state").json()
+    by_pane = {w["pane_id"]: w for w in body["windows"]}
+    assert by_pane["%7"]["context_pct"] == 24
+    assert by_pane["%7"]["model"] == "Opus 4.7 (1M context)"
+    assert by_pane["%8"]["context_pct"] is None
+    assert by_pane["%8"]["model"] is None

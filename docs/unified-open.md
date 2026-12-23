@@ -96,6 +96,16 @@ Invariants worth knowing before touching it:
   fails outright on a branch git already knows, so a branch that exists with no
   worktree used to be unreachable from BOTH surfaces. `_branch_exists` picks
   `worktree add <path> <branch>` (checkout) vs `-b` (fork) accordingly.
+- **`spawn_worktree` fetches origin's branch too** (with `fetch=True`). A
+  branch only origin has used to fork from `origin/<default>`, so a start on a
+  teammate's PR branch had none of its commits, and a stale local branch opened
+  behind origin. Now it fetches origin's `<branch>` first (skipping the
+  `<base>` fetch when `<branch>` is on origin or already local): a remote-only
+  branch tracks `origin/<branch>`, and a behind local branch fast-forwards via
+  a local fast-forward-only `git fetch` (except the default branch `branch ==
+  base`, whose local ref is never moved). A local branch with commits of its
+  own stays; divergence and fetch failures log a warning and return it in
+  `result["warning"]` (surfaced by `/api/linear/start`).
 - **`spawn_worktree` is idempotent, and that check is the only trustworthy
   one.** git allows a branch in exactly one worktree, so a spawn for a branch
   already checked out returns THAT worktree (`reused: True`) instead of adding.
