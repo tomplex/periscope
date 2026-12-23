@@ -1112,7 +1112,8 @@ def antigravity_state(content: str) -> str:
     trails it by ~30 s in both directions. The hint cannot say working: "esc
     to cancel" showed for 2 s over an idle composer with no progress row
     (read as working, a false done), and a turn with a queued message shows
-    "Press up to edit queued messages" instead. Every other screen is
+    "Press up to edit queued messages" instead. A statusLine script hides
+    the hint, so the progress row alone decides. Every other screen is
     "unknown", never a guess: window_view records no transition for it, so
     chrome Antigravity redraws costs the state, not a false done."""
     layout = _agy_layout(content)
@@ -1128,7 +1129,8 @@ def antigravity_composer_shown(content: str) -> bool:
 def _agy_state(rows: list[str], progress: int | None) -> str:
     parts = _AGY_GAP_RE.split(rows[-1].strip())
     if " · " not in parts[-1]:
-        return "unknown"
+        # The user's own statusLine script, which agy draws in place of its footer.
+        return "idle" if progress is None else "working"
     hint = parts[0] if len(parts) > 1 else ""
     if progress is not None:
         return "unknown" if hint == "? for shortcuts" else "working"

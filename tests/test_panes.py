@@ -2172,6 +2172,43 @@ def test_antigravity_state_reads_the_composer_chrome(screen, state):
     assert antigravity_state((_AGY_FIXTURES / f"{screen}.txt").read_text()) == state
 
 
+def _under_own_status_line(content: str) -> str:
+    """The screen with a statusLine script's output in place of agy's footer."""
+    return "\n".join([*content.rstrip().splitlines()[:-1], "✦ Gemini Neon·High │ ⎇ main* │ ▓▓░░░░░░░░ 15% (75k/1.0M)"])
+
+
+@pytest.mark.parametrize(
+    ("screen", "state"),
+    [
+        ("working", "working"),
+        ("working_tip", "working"),
+        ("working_tasks", "working"),
+        ("working_queued", "working"),
+        ("working_panel", "working"),
+        ("idle_panel", "idle"),
+        ("idle", "idle"),
+        ("composing", "idle"),
+        # Its "esc to cancel" is hidden, so nothing tells it from an idle composer.
+        ("overlay", "idle"),
+    ],
+)
+def test_antigravity_state_reads_the_progress_row_under_the_users_own_status_line(screen, state):
+    assert antigravity_state(_under_own_status_line((_AGY_FIXTURES / f"{screen}.txt").read_text())) == state
+
+
+@pytest.mark.parametrize(
+    ("screen", "state"),
+    [
+        # Transcribed from a live pane's plain capture, its text replaced.
+        ("working_panel", "working"),
+        ("idle", "idle"),
+        ("trust", "unknown"),
+    ],
+)
+def test_antigravity_state_reads_live_screens_with_a_status_line(screen, state):
+    assert antigravity_state((_AGY_FIXTURES.parent / "1.6.1" / f"{screen}.txt").read_text()) == state
+
+
 def test_antigravity_state_is_unknown_for_a_hint_it_has_not_seen():
     content = (_AGY_FIXTURES / "idle.txt").read_text().replace("? for shortcuts", "enter to approve")
     assert antigravity_state(content) == "unknown"
@@ -2237,6 +2274,14 @@ def test_antigravity_screen_has_no_progress_block_when_idle():
     conversation, progress = antigravity_screen((_AGY_FIXTURES / "idle.txt").read_text())
     assert conversation == ["● Edited 1 file (plugin.json) (ctrl+o to expand)"]
     assert progress == []
+
+
+def test_antigravity_screen_reads_the_work_under_the_users_own_status_line():
+    # With no screen to read, the narrator skips the pane and its window keeps the name `agy`.
+    conversation, progress = antigravity_screen((_AGY_FIXTURES.parent / "1.6.1" / "working_panel.txt").read_text())
+    assert conversation[0] == "● Spawned 2 subagents"
+    assert progress[0] == "0/2 steps · Generating..."
+    assert "✦" not in "\n".join([*conversation, *progress])
 
 
 # The banner as the live pane printed it at start, with the account replaced.
