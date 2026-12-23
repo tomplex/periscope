@@ -35,7 +35,7 @@ import { modalRequest } from "../overlays/modalRequest.js";
 import { showToast } from "../overlays/Toast.jsx";
 import * as prefs from "../prefs.js";
 import {
-  alerts, currentFilter, dragState, projects, railSelection, reviews, tracks, windows, workspaces,
+  alerts, currentFilter, dragState, projects, railSelection, reviews, tmuxRunning, tracks, windows, workspaces,
 } from "../store.js";
 import { track } from "../track.js";
 import { apiCall, paneLabel, targetQuery } from "../util.js";
@@ -505,14 +505,18 @@ export function Rail() {
   }
 
   // --- Empty state ---------------------------------------------------------
-  if (trackOrder.length === 0) {
+  if (trackOrder.length === 0 || (!tmuxRunning.value && live.length === 0)) {
     const loading = alerts.value === null && live.length === 0;
     return (
       <aside id="rail" aria-label="tracks rail">
         <div class="rail-scroll">
           <div class="rail-head"><span>Tracks</span></div>
           <div class="rail-empty">
-            {loading ? "Loading sessions…" : <>No tmux windows found. Press <code>⌘K</code> to start one.</>}
+            {loading
+              ? "Loading sessions…"
+              : !tmuxRunning.value
+                ? "tmux is not running"
+                : <>No tmux windows found. Press <code>⌘K</code> to start one.</>}
           </div>
         </div>
         {!LEAN && (

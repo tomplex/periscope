@@ -17,7 +17,7 @@ import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { useEscape } from "../hooks/useEscape.js";
 import * as prefs from "../prefs.js";
 import { unresolvedTotal } from "../review/walkthrough.js";
-import { lastStateAt, projects, railSelection, reviews, tracks, windows, workspaces } from "../store.js";
+import { lastStateAt, projects, railSelection, reviews, tmuxRunning, tracks, windows, workspaces } from "../store.js";
 import { formatFreshness, paneLabel, prStateMeta, prUrl } from "../util.js";
 import { nextEntries, openNextEntry, selectPane, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { paneBlip } from "./attention.js";
@@ -273,6 +273,9 @@ export function BlipColumn() {
             {g.tiles.map((t) => <Tile key={t.key} tile={t} isSel={selected === t.key} wide={wide} fly={fly} />)}
           </Group>
         ))}
+        {wide && !tmuxRunning.value && nextTiles.length === 0 && groups.length === 0 && (
+          <div class="blip-col-empty">tmux is not running</div>
+        )}
       </div>
       {/* Below .blip-col-groups (above .blip-col-foot) so a transient poll
           failure shrinks the scroll region from the bottom without shifting
