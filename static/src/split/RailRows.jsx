@@ -17,12 +17,12 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { accountLabel, multiAccount } from "../accounts.js";
 import { doubleClickWait } from "../doubleClick.js";
 import { useEscape } from "../hooks/useEscape.js";
-import { blipReason, unknownReason } from "../notify/copy.js";
+import { ageTitle, blipReason, unknownReason } from "../notify/copy.js";
 import { getTabColourName } from "../prefs.js";
 import { profileLabel } from "../profiles.js";
 import { AGENT_META, memHint, paneLabel, prStateMeta, prUrl, relTime } from "../util.js";
 import { waitTier } from "./attention.js";
-import { ctxClass } from "./ctxBand.js";
+import { ctxChipText, ctxClass, ctxTitle } from "./ctxBand.js";
 import { linearTicket } from "./linearTicket.js";
 import { LEAN } from "./panels.js";
 import { isPaneMenuOpen, openPaneMenu, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
@@ -52,18 +52,7 @@ function shortModel(m) {
   return m.replace(/\s*\(.*$/, "").trim();
 }
 
-function fmtCtxTokens(n) {
-  return `${Math.round(n / 1000)}k ctx`;
-}
-
-// The chip shows the percentage when Claude's status line parsed, and the
-// context's size otherwise — so a pane whose status line is unreadable still
-// paints.
-export function ctxChipText(w) {
-  if (w.context_pct != null) return `${w.context_pct}%`;
-  if (w.ctx_tokens != null) return fmtCtxTokens(w.ctx_tokens);
-  return null;
-}
+export { ctxChipText };
 // The inline rename field, for a rail row and a lean tile. Enter or a blur
 // saves a changed name with `onCommit(next)`; Escape cancels. `onDone` ends
 // the edit either way.
@@ -143,14 +132,14 @@ function RailLabel({ label, kind, renameable, onCommit }) {
 // "now"; a shell or unobservable pane has none.
 function rowAge(w, blip, waitingSince) {
   if (blip === "shell" || blip === "unknown") return null;
-  if (blip === "working") return { text: "now", cls: "", title: "working now" };
+  if (blip === "working") return { text: "now", cls: "", title: ageTitle("working") };
   if (blip === "asks") {
     return {
       text: relTime(waitingSince), cls: ` wait-${waitTier(waitingSince, Math.floor(Date.now() / 1000))}`,
-      title: "how long it has waited for you",
+      title: ageTitle("asks"),
     };
   }
-  return w.completed_at ? { text: relTime(w.completed_at), cls: "", title: "since its last turn finished" } : null;
+  return w.completed_at ? { text: relTime(w.completed_at), cls: "", title: ageTitle("done") } : null;
 }
 
 // What the narrator line leads with when the blip alone doesn't say why.
@@ -200,6 +189,7 @@ export function PaneRow({
   const why = blipWhy(w, blip);
   // A compact row shows context only once it's in a warning band.
   const ctxCls = ctxClass(w);
+  const ctxChip = ctxChipText(w);
   const menuActions = { onTogglePin, onMoveAccount, onToggleNamePin, onOpenInEditor, onClose };
   const menuOpen = isPaneMenuOpen(w.pid);
   const [nameWait] = useState(doubleClickWait);
@@ -285,11 +275,11 @@ export function PaneRow({
         {pinned && <span class="pane-pin-flag" title="pinned">★</span>}
         {expanded && model && <span class="pane-model" title={w.model}>{model}</span>}
         {mh && <span class={`rail-mem ${mh.cls}`} title={mh.title}>↻{mh.label}</span>}
-        {!expanded && ctxCls && ctxChipText(w) != null && (
+        {!expanded && ctxCls && ctxChip != null && (
           <span
             class={`pane-mini-ctx${ctxCls}`}
-            title={w.ctx_hint || "context window used"}
-          >{ctxChipText(w)}</span>
+            title={ctxTitle(w)}
+          >{ctxChip}</span>
         )}
         <div class="pane-row-end">
           {/* Hover actions: pin, ⋯ (the pane menu) and kill. They take room
@@ -346,7 +336,7 @@ export function PaneRow({
           )}
         </div>
       )}
-      {expanded && (colourChip || branchRef || w.pr || lin || ctxChipText(w) != null || acctChip || profChip) && (
+      {expanded && (colourChip || branchRef || w.pr || lin || ctxChip != null || acctChip || profChip) && (
         <div class="pane-foot">
           {colourChip}
           {branchRef}
@@ -355,11 +345,11 @@ export function PaneRow({
           <span class="pane-foot-spacer"></span>
           {acctChip}
           {profChip}
-          {ctxChipText(w) != null && (
+          {ctxChip != null && (
             <span
               class={`pane-pill pane-pill-ctx${ctxCls}`}
-              title={w.ctx_hint || "context window used"}
-            >{ctxChipText(w)}</span>
+              title={ctxTitle(w)}
+            >{ctxChip}</span>
           )}
         </div>
       )}

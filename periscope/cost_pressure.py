@@ -50,6 +50,12 @@ _CTX_200K = 200_000
 _CTX_1M = 1_000_000
 _1M_SUFFIX_RE = re.compile(r"\[1m\]", re.IGNORECASE)
 _BRACKET_SUFFIX_RE = re.compile(r"\[[^\]]*\]$")
+_DISPLAY_1M_RE = re.compile(r"\(\s*1m\b", re.IGNORECASE)
+_DISPLAY_200K_RE = re.compile(r"\(\s*200k\b", re.IGNORECASE)
+_DISPLAY_MODEL_RE = re.compile(
+    r"^(?P<family>opus|sonnet|haiku|fable)\s+(?P<major>\d{1,2})(?:\.(?P<minor>\d{1,2}))?\b",
+    re.IGNORECASE,
+)
 
 # Claude 4+ API ids: claude-opus-4-7, claude-sonnet-4-5-20250929, claude-opus-5,
 # claude-fable-5-1, plus Bedrock (us.anthropic.…-v1:0) and Vertex (…@YYYYMMDD).
@@ -229,7 +235,14 @@ def fmt_tokens(n: int) -> str:
     return f"{round(n / 1000)}k"
 
 
-def hint(p: Pressure) -> str:
+def fmt_window(n: int) -> str:
+    """Format a context window size for display: 200_000 -> '200k', 1_000_000 -> '1M'."""
+    if n >= 1_000_000 and n % 1_000_000 == 0:
+        return f"{n // 1_000_000}M"
+    return f"{round(n / 1000)}k"
+
+
+def hint(p: Pressure, *, context_window: int | None = None) -> str:
     """The tooltip sentence. Separate from score() on purpose: copy churns and
     banding does not, so editing a sentence must not touch an arithmetic test.
 
@@ -237,19 +250,23 @@ def hint(p: Pressure) -> str:
     string from here — in that case the server sends nothing at all.
     """
     ctx = fmt_tokens(p.cur_ctx)
+    win = fmt_window(context_window) if context_window else None
+    span = f"{ctx} of a {win} context" if win else f"{ctx} of context"
     if p.band == "hot" and p.payback_mins is not None:
         if p.payback_mins < 1:
-            return f"each call re-reads {ctx} of context; clearing pays for itself almost immediately at this pace"
-        return (
-            f"each call re-reads {ctx} of context; clearing pays for itself "
-            f"in ~{round(p.payback_mins)} min at this pace"
-        )
+            return f"each call re-reads {span}; clearing pays for itself almost immediately at this pace"
+        return f"each call re-reads {span}; clearing pays for itself in ~{round(p.payback_mins)} min at this pace"
     if p.band == "warn" and not p.active:
-        return f"carrying {ctx} of context — write a handoff before resuming rather than picking this up as-is"
+        return f"carrying {span} — write a handoff before resuming rather than picking this up as-is"
     if p.band == "warn":
         calls = max(1, round(p.payback_calls))
-        return f"carrying {ctx} of context; clearing pays back in ~{calls} call{'' if calls == 1 else 's'}"
-    return f"context window used — clearing this wouldn't pay off yet ({ctx})"
+        return f"carrying {span}; clearing pays back in ~{calls} call{'' if calls == 1 else 's'}"
+    detail = f"{ctx} of {win}" if win else ctx
+    return f"context window used — clearing this wouldn't pay off yet ({detail})"
+
+
+def _is_native_1m(family: str, major: int, minor: int | None) -> bool:
+    return family == "fable" or (family == "opus" and (major, minor or 0) >= (4, 6))
 
 
 def _parse_model_id(model_id: str) -> tuple[str, int, int | None] | None:
@@ -263,40 +280,88 @@ def _parse_model_id(model_id: str) -> tuple[str, int, int | None] | None:
     return family, major, minor
 
 
+def explicit_context_window(model: str | None) -> int | None:
+    """Return an explicitly tagged context window (`(1M context)`, `[1m]`,
+    `(200k context)`) on a model string, or None when the string carries no
+    explicit window annotation."""
+    if not model or not isinstance(model, str):
+        return None
+    raw = model.strip()
+    if not raw:
+        return None
+    if _DISPLAY_1M_RE.search(raw) or _1M_SUFFIX_RE.search(raw):
+        return _CTX_1M
+    if _DISPLAY_200K_RE.search(raw):
+        return _CTX_200K
+    return None
+
+
+def context_window_for_display_model(model: str | None) -> int | None:
+    """Infer context window size (200k vs 1M) from a status-line display label
+    like 'Opus 4.7 (1M context)' or 'Sonnet 4.6', or None when unrecognized."""
+    explicit = explicit_context_window(model)
+    if explicit is not None:
+        return explicit
+    if not model or not isinstance(model, str):
+        return None
+    raw = model.strip()
+    if not raw:
+        return None
+    m = _DISPLAY_MODEL_RE.match(raw)
+    if m:
+        family = m.group("family").lower()
+        major = int(m.group("major"))
+        minor = int(m.group("minor")) if m.group("minor") is not None else None
+        return _CTX_1M if _is_native_1m(family, major, minor) else _CTX_200K
+    parsed = _parse_model_id(raw)
+    if parsed is not None:
+        return _CTX_1M if _is_native_1m(*parsed) else _CTX_200K
+    return None
+
+
 def context_window_for(
     model_id: str | None,
     cur_ctx: int,
     *,
     configured_model: str | None = None,
+    display_model: str | None = None,
 ) -> int:
-    """Infer the session's context window size (200k vs 1M) for transcript
-    fallback percentages (THI-437).
+    """Infer the session's context window size (200k vs 1M) combining all
+    available evidence (THI-437, THI-427):
 
-    Anthropic's Messages API logs bare model ids (`claude-opus-4-6`,
-    `claude-sonnet-4-6`) without Claude Code's `[1m]` suffix, so we combine
-    explicit `[1m]` hints (on the model id or a matching-family pane config),
-    observed usage (`cur_ctx > 200k` proves a 1M window), and native 1M models
-    (Opus 4.6+, Fable)."""
+    1. Observed usage (`cur_ctx > 200k`) always proves a 1M window, so a pane
+       can never report e.g. '350k of a 200k context'.
+    2. An explicit window tag on `display_model` (`(1M context)`, `[1m]`,
+       `(200k context)`) or `[1m]` on `model_id` is authoritative.
+    3. A matching-family `[1m]` `configured_model` (`session_model` / launch
+       env) upgrades a bare model label (like 'Sonnet 4.6' or
+       'claude-sonnet-4-6') to 1M.
+    4. Otherwise fall back to the recognized `display_model` family default,
+       then `model_id` native 1M rules (Opus 4.6+, Fable), else 200k."""
+    if cur_ctx > _CTX_200K:
+        return _CTX_1M
+    explicit = explicit_context_window(display_model)
+    if explicit is not None:
+        return explicit
     if model_id and _1M_SUFFIX_RE.search(model_id):
         return _CTX_1M
     if configured_model and _1M_SUFFIX_RE.search(configured_model):
-        if not model_id:
+        ref_model = display_model if (display_model and model_family(display_model) is not None) else model_id
+        if not ref_model:
             return _CTX_1M
         cfg_fam = model_family(configured_model)
-        mod_fam = model_family(model_id)
+        mod_fam = model_family(ref_model)
         if (cfg_fam is not None and cfg_fam == mod_fam) or _BRACKET_SUFFIX_RE.sub(
             "", configured_model
-        ).lower() == model_id.lower():
+        ).lower() == ref_model.lower():
             return _CTX_1M
-    if cur_ctx > _CTX_200K:
-        return _CTX_1M
+    if display_model:
+        inferred = context_window_for_display_model(display_model)
+        if inferred is not None:
+            return inferred
     parsed = _parse_model_id(model_id) if model_id else None
-    if parsed is not None:
-        family, major, minor = parsed
-        if family == "fable":
-            return _CTX_1M
-        if family == "opus" and (major, minor or 0) >= (4, 6):
-            return _CTX_1M
+    if parsed is not None and _is_native_1m(*parsed):
+        return _CTX_1M
     return _CTX_200K
 
 
@@ -324,10 +389,15 @@ def fallback_context_and_model(
     sample: CostSample,
     *,
     configured_model: str | None = None,
+    context_window: int | None = None,
 ) -> tuple[int | None, str | None]:
     """Derive (context_pct, model) from a cached transcript sample when
     STATUS_RE did not parse the pane's status line."""
-    window = context_window_for(sample.model, sample.cur_ctx, configured_model=configured_model)
+    window = (
+        context_window
+        if context_window is not None
+        else context_window_for(sample.model, sample.cur_ctx, configured_model=configured_model)
+    )
     pct = min(100, round(sample.cur_ctx * 100 / window)) if sample.cur_ctx > 0 else None
     model = format_model(sample.model, context_window=window) if sample.model else None
     return pct, model

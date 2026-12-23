@@ -6,7 +6,7 @@
 // attention.js. Out-of-tree rows use `attn-row` classes (NOT child-row) so they
 // never enter the tree's connector-adjacency CSS.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { nextWords } from "../notify/copy.js";
+import { ageTitle, nextWords } from "../notify/copy.js";
 import * as prefs from "../prefs.js";
 import { dismissedNeedsPids, dismissedReadyPids, windows } from "../store.js";
 import { AGENT_META, paneLabel, relTime, shortestUniqueSuffix } from "../util.js";
@@ -36,16 +36,23 @@ function entryName(e) {
 function NextCard({ e, blip, track, nowS, onOpen, onDismiss }) {
   const { lead, code, reason } = nextWords(e);
   const meta = AGENT_META[e.w?.agent] || AGENT_META.claude;
+  const age = e.since ? relTime(e.since) : null;
+  const ageAria = age
+    ? `, ${e.kind === "asks" ? `waiting ${age}` : `finished ${age} ago`}`
+    : "";
   return (
     <div class={`next-card pane-blip-${blip}${tabColourClass(e.w && shownTabColour(e.w.pid))}`} onClick={onOpen}>
       <span class="pane-stripe" aria-hidden="true"></span>
       <div class="next-head">
         <span class={`rail-icon ${meta.className}`} title={meta.label}>{meta.glyph}</span>
-        <button class="next-name" aria-label={`${entryName(e)}, ${reason}: ${lead}${code ? ` ${code}` : ""}`}>
+        <button class="next-name" aria-label={`${entryName(e)}, ${reason}: ${lead}${code ? ` ${code}` : ""}${ageAria}`}>
           {entryName(e)}
         </button>
-        {e.since ? (
-          <span class={`rail-age${e.kind === "asks" ? ` wait-${waitTier(e.since, nowS)}` : ""}`}>{relTime(e.since)}</span>
+        {age ? (
+          <span
+            class={`rail-age${e.kind === "asks" ? ` wait-${waitTier(e.since, nowS)}` : ""}`}
+            title={ageTitle(e.kind)}
+          >{age}</span>
         ) : null}
         {onDismiss && (
           <button

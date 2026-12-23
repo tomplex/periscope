@@ -381,3 +381,124 @@ def test_fallback_context_and_model_rounds_clamps_and_handles_missing():
     # Missing model still produces context_pct
     no_model = _sample(cur_ctx=100_000, model=None)
     assert cp.fallback_context_and_model(no_model) == (50, None)
+
+
+# --- THI-427: context window denominator & hints ---------------------------
+
+
+@pytest.mark.parametrize(
+    ("window", "expected"),
+    [
+        (200_000, "200k"),
+        (1_000_000, "1M"),
+        (2_000_000, "2M"),
+        (128_000, "128k"),
+    ],
+)
+def test_fmt_window(window, expected):
+    assert cp.fmt_window(window) == expected
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("Opus 4.7 (1M context)", 1_000_000),
+        ("Sonnet 4.6 (1M context)", 1_000_000),
+        ("Sonnet 4.6 (200k context)", 200_000),
+        ("claude-sonnet-4-6[1m]", 1_000_000),
+        ("Opus 4.6", 1_000_000),
+        ("Opus 4.7", 1_000_000),
+        ("Fable 5", 1_000_000),
+        ("Sonnet 4.6", 200_000),
+        ("Sonnet 4.5", 200_000),
+        ("Haiku 4.5", 200_000),
+        ("Opus 4.5", 200_000),
+        ("Opus 4", 200_000),
+        ("claude-opus-4-7", 1_000_000),
+        ("claude-sonnet-4-6", 200_000),
+        ("gpt-5.4", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_context_window_for_display_model(model, expected):
+    assert cp.context_window_for_display_model(model) == expected
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("Opus 4.7 (1M context)", 1_000_000),
+        ("Sonnet 4.6 (200k context)", 200_000),
+        ("claude-sonnet-4-6[1m]", 1_000_000),
+        ("Sonnet 4.6", None),
+        ("Opus 4.7", None),
+        ("custom-proxy", None),
+        (None, None),
+    ],
+)
+def test_explicit_context_window(model, expected):
+    assert cp.explicit_context_window(model) == expected
+
+
+def test_context_window_for_combines_display_model_observed_usage_and_config():
+    # Observed cur_ctx > 200k always proves 1M even against bare/200k labels
+    assert cp.context_window_for("claude-sonnet-4-6", 350_000, display_model="Sonnet 4.6") == 1_000_000
+    assert cp.context_window_for("claude-sonnet-4-6", 350_000, display_model="Sonnet 4.6 (200k context)") == 1_000_000
+    # Explicit (200k context) beats a stale pre-switch 1M sample when cur_ctx <= 200k
+    assert (
+        cp.context_window_for(
+            "claude-opus-4-7",
+            100_000,
+            configured_model="opus[1m]",
+            display_model="Sonnet 4.6 (200k context)",
+        )
+        == 200_000
+    )
+    # Bare display label consults matching configured_model [1m]
+    assert (
+        cp.context_window_for(
+            "claude-sonnet-4-6",
+            150_000,
+            configured_model="sonnet[1m]",
+            display_model="Sonnet 4.6",
+        )
+        == 1_000_000
+    )
+    # Mismatched configured_model [1m] is ignored on a bare display label
+    assert (
+        cp.context_window_for(
+            "claude-sonnet-4-6",
+            150_000,
+            configured_model="opus[1m]",
+            display_model="Sonnet 4.6",
+        )
+        == 200_000
+    )
+    # Unrecognized display model falls back to sample.model + configured_model
+    assert (
+        cp.context_window_for(
+            "claude-sonnet-4-6",
+            100_000,
+            configured_model="sonnet[1m]",
+            display_model="custom-proxy",
+        )
+        == 1_000_000
+    )
+
+
+def test_hint_includes_context_window_denominator_when_provided():
+    hot = cp.Pressure(band="hot", active=True, cur_ctx=600_000, payback_calls=4.0, payback_mins=2.0)
+    assert "600k of a 1M context" in cp.hint(hot, context_window=1_000_000)
+
+    hot_fast = cp.Pressure(band="hot", active=True, cur_ctx=150_000, payback_calls=2.0, payback_mins=0.3)
+    assert "150k of a 200k context" in cp.hint(hot_fast, context_window=200_000)
+
+    parked = cp.Pressure(band="warn", active=False, cur_ctx=600_000, payback_calls=4.0, payback_mins=None)
+    assert "600k of a 1M context" in cp.hint(parked, context_window=1_000_000)
+
+    warn = cp.Pressure(band="warn", active=True, cur_ctx=120_000, payback_calls=3.0, payback_mins=30.0)
+    assert "120k of a 200k context" in cp.hint(warn, context_window=200_000)
+
+    plain = cp.Pressure(band="none", active=True, cur_ctx=90_000, payback_calls=20.0, payback_mins=10.0)
+    assert "(90k of 200k)" in cp.hint(plain, context_window=200_000)
