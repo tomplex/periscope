@@ -1,9 +1,11 @@
-// Render smoke test for the lean layout's <BlipColumn>. A pane that wants you
-// shows twice, in Next and in its track; both tiles must say the same words.
+// Render smoke test for the lean layout's <BlipColumn>. Each pane renders once:
+// in Next while Next is expanded, or in its track group when Next is collapsed;
+// both views must say the same words.
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prefsSignal } from "../../prefs.js";
-import { alerts, connectionState, dismissedAlertIds, lastStateAt, projects, railSelection, tracks, windows } from "../../store.js";
+import { alerts, connectionState, dismissedAlertIds, dismissedReadyPids, lastStateAt, projects, railSelection, tracks, windows } from "../../store.js";
+import { markReadySeen, nextEntries, openNextEntry } from "../alertFeed.js";
 import { BlipColumn } from "../BlipColumn.jsx";
 import { freezeReleases } from "../layoutFreeze.js";
 import { closePane } from "../Rail.jsx";
@@ -29,6 +31,7 @@ afterEach(() => {
   connectionState.value = "ok";
   lastStateAt.value = null;
   dismissedAlertIds.value = new Set();
+  dismissedReadyPids.value = new Set();
   railSelection.value = null;
   prefsSignal.value = { ...prefsSignal.value, windows: {}, ui: {} };
 });
@@ -40,21 +43,27 @@ describe("<BlipColumn> tiles", () => {
     alerts.value = [{ id: "q1", kind: "need_human", target: "managed:0", ts: 1, session: "managed", name: "weighting", message: "may I run the tests?" }];
     windows.value = [paneWin({ state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
       pending_permission: { request_id: "r1", tool: "Bash", summary: "uv run pytest -x" } })];
-    const html = render(<BlipColumn />);
-    const [next, track] = labels(html);
-    expect(next).toBe("weighting: needs approval, /dev/myproj, master");
-    expect(track).toBe(next);
-    const described = attr(tileTags(html)[0], "aria-describedby");
-    expect(html).toContain(`<span id="${described}" hidden>may I run the tests?</span>`);
+    const expanded = render(<BlipColumn />);
+    const expandedLabels = labels(expanded);
+    expect(expandedLabels).toEqual(["weighting: needs approval, /dev/myproj, master"]);
+    const described = attr(tileTags(expanded)[0], "aria-describedby");
+    expect(expanded).toContain(`<span id="${described}" hidden>may I run the tests?</span>`);
+
+    // Collapsing Next returns the pane to its track with the same words.
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
+    expect(labels(render(<BlipColumn />))).toEqual(expandedLabels);
   });
 
   it("names a broken pane the same in Next and in its track", () => {
     projects.value = [];
     tracks.value = [];
     windows.value = [paneWin({ name: "gcp", api_error: true })];
-    const [next, track] = labels(render(<BlipColumn />));
-    expect(next).toMatch(/^gcp: API error/);
-    expect(track).toBe(next);
+    const expandedLabels = labels(render(<BlipColumn />));
+    expect(expandedLabels).toHaveLength(1);
+    expect(expandedLabels[0]).toMatch(/^gcp: API error/);
+
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
+    expect(labels(render(<BlipColumn />))).toEqual(expandedLabels);
   });
 
   it("dates a notify(done) Next tile by the event, as the rail's Next card does", () => {
@@ -63,8 +72,9 @@ describe("<BlipColumn> tiles", () => {
     const now = Math.floor(Date.now() / 1000);
     alerts.value = [{ id: "d1", kind: "done", target: "managed:0", ts: now - 120, session: "managed", name: "weighting", message: "tests pass" }];
     windows.value = [paneWin({ state: "working", completed_at: now - 3600 })];
-    const [next] = labels(render(<BlipColumn />));
-    expect(next).toMatch(/^weighting: done 2m ago,/);
+    const tileLabels = labels(render(<BlipColumn />));
+    expect(tileLabels).toHaveLength(1);
+    expect(tileLabels[0]).toMatch(/^weighting: done 2m ago,/);
   });
 
   it("puts a + under each track's tiles and none under Next", () => {
@@ -125,12 +135,22 @@ describe("<BlipColumn> tiles", () => {
     ];
     prefsSignal.value = { ...prefsSignal.value, windows: { p1: { colour: "iris" } }, ui: { tab_colour_names: { iris: "ci" } } };
     const html = render(<BlipColumn />);
-    const [next, track, plain] = tileTags(html);
+    const [next, plain] = tileTags(html);
+    expect(tileTags(html)).toHaveLength(2);
     expect(attr(next, "class")).toContain("tab-colour tab-colour-iris");
-    expect(attr(track, "class")).toContain("tab-colour tab-colour-iris");
     expect(attr(plain, "class")).not.toContain("tab-colour");
-    expect(attr(track, "aria-label")).toMatch(/, color ci$/);
+    expect(attr(next, "aria-label")).toMatch(/, color ci$/);
     expect(html).not.toMatch(/class="blip [^"]*tab-colour/);
+
+    // Collapsing Next shows the same tint on its track tile.
+    prefsSignal.value = {
+      ...prefsSignal.value,
+      windows: { p1: { colour: "iris" } },
+      ui: { tab_colour_names: { iris: "ci" }, rail_collapsed: { "sec:next": true } },
+    };
+    const [track] = tileTags(render(<BlipColumn />));
+    expect(attr(track, "class")).toContain("tab-colour tab-colour-iris");
+    expect(attr(track, "aria-label")).toMatch(/, color ci$/);
   });
 
   it("collapses Next to its label with the rail's Next, and keeps the track tiles", () => {
@@ -138,7 +158,9 @@ describe("<BlipColumn> tiles", () => {
     tracks.value = [];
     alerts.value = [{ id: "q1", kind: "need_human", target: "managed:0", ts: 1, session: "managed", name: "weighting", message: "?" }];
     windows.value = [paneWin({ state: "needs-input", needs_since: 1 })];
-    expect(render(<BlipColumn />)).toContain('aria-expanded="true" title="hide next">next</button>');
+    const expanded = render(<BlipColumn />);
+    expect(expanded).toContain('aria-expanded="true" title="hide next">next</button>');
+    expect(tileTags(expanded)).toHaveLength(1);  // in Next only, not duplicated in its track
     prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
     const html = render(<BlipColumn />);
     expect(html).toContain('aria-expanded="false" title="show next">next</button>');
@@ -150,17 +172,61 @@ describe("<BlipColumn> tiles", () => {
     tracks.value = [];
     prefsSignal.value = { ...prefsSignal.value, ui: { blip_column_wide: true } };
     railSelection.value = "pane:p1";
-    // A CI-broken pane also shows in Next; only its track tile is the selected one.
+    // A CI-broken pane shows once (in Next), carrying selection there.
     windows.value = [paneWin({ cwd: "/dev/myproj/api", git: "+3 -1", pr: 42, pr_state: "open", ci: "✗" })];
     const html = render(<BlipColumn />);
     const tiles = tileTags(html);
-    expect(tiles).toHaveLength(2);
+    expect(tiles).toHaveLength(1);
     const current = tiles.filter((t) => attr(t, "aria-current") === "true");
     expect(current).toHaveLength(1);
     expect(attr(current[0], "class")).toContain("is-selected");
     expect(html).toContain('<span class="blip-col-dir"><bdi>/dev/myproj/api</bdi></span>');
     expect(html).toContain("<span>+3 -1</span>");
     expect(html).toContain('class="pane-ci pane-ci-bad"');
+  });
+
+  it("lists each pane once when a track has both Next and idle panes", () => {
+    projects.value = [];
+    tracks.value = [];
+    windows.value = [
+      paneWin({ pid: "p1", index: 0, target: "managed:0", pane_id: "%1", name: "broken", api_error: true }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", pane_id: "%2", name: "quiet" }),
+    ];
+    expect(labels(render(<BlipColumn />))).toEqual([
+      "broken: API error, /dev/myproj, master",
+      "quiet: idle, /dev/myproj, master",
+    ]);
+  });
+
+  it("returns an acked or opened Next tile once to its track group with selection intact", () => {
+    projects.value = [];
+    tracks.value = [];
+    const now = Math.floor(Date.now() / 1000);
+    const done1 = paneWin({ pid: "p1", index: 0, target: "managed:0", pane_id: "%1", name: "first",
+      state: "done", completed_at: now - 60 });
+    const done2 = paneWin({ pid: "p2", index: 1, target: "managed:1", pane_id: "%2", name: "second",
+      state: "done", completed_at: now - 30 });
+    windows.value = [done1, done2];
+
+    // Both start in Next (two tiles total, not four).
+    expect(tileTags(render(<BlipColumn />))).toHaveLength(2);
+
+    // Acking done1 with markReadySeen returns it once to its track without selecting it.
+    markReadySeen(done1);
+    const afterSeen = render(<BlipColumn />);
+    expect(tileTags(afterSeen)).toHaveLength(2);
+    expect(tileTags(afterSeen).filter((t) => attr(t, "aria-current") === "true")).toHaveLength(0);
+
+    // Opening done2 with openNextEntry acks and selects it; Next disappears and both render once in their track.
+    openNextEntry(nextEntries.value[0]);
+    const afterOpen = render(<BlipColumn />);
+    expect(afterOpen).not.toContain('title="hide next"');
+    const tiles = tileTags(afterOpen);
+    expect(tiles).toHaveLength(2);
+    const current = tiles.filter((t) => attr(t, "aria-current") === "true");
+    expect(current).toHaveLength(1);
+    expect(attr(current[0], "class")).toContain("is-selected");
+    expect(attr(current[0], "aria-label")).toMatch(/^second: done/);
   });
 
   it("shows the quiet reconnecting cue below the tiles (no tile shift) with freshness tooltip in lean layout and clears on recovery", () => {

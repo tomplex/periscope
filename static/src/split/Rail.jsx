@@ -40,12 +40,13 @@ import {
 import { track } from "../track.js";
 import { apiCall, paneLabel, targetQuery } from "../util.js";
 import { ActivitySection, NextQueue, PinnedSection } from "./AttentionSections.jsx";
-import { selectReview, selectReviewsQueue, waitingSince } from "./alertFeed.js";
-import { paneBlip } from "./attention.js";
-import { freezeLatch, releaseFreeze } from "./layoutFreeze.js";
+import { nextEntries, selectReview, selectReviewsQueue, waitingSince } from "./alertFeed.js";
+import { paneBlip, resolvePinned } from "./attention.js";
+import { freezeLatch, releaseFreeze, useFrozenRows } from "./layoutFreeze.js";
 import { closeLeanRail, LEAN } from "./panels.js";
+import { openPaneMenu, openPaneMenuAtEvent } from "./PaneMenu.jsx";
 import { BranchRow, PaneRow, ReviewRow, TrackRow } from "./RailRows.jsx";
-import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, sonarRows, trackKind, trackLabel } from "./railTree.js";
+import { mergeLiveAndPrefs, paneChip, reorderTrackTabs, reviewRowsByTrack, sonarRows, trackKind, trackLabel, visibleTrackRows } from "./railTree.js";
 import { SectionHeader } from "./SectionHeader.jsx";
 import { SonarStrip } from "./SonarStrip.jsx";
 
@@ -120,15 +121,23 @@ async function reorderTracks(draggedKey, targetKey, insertAfter) {
 }
 
 // Reorder a tab within its track's flat tab order. Identity from the drag
-// descriptor (childKey = pid; trackKey = the owning track id).
-async function reorderTabs(dragChildKey, targetChildKey, trackKey, insertAfter) {
+// descriptor (childKey = pid; trackKey = the owning track id). `hoistedPids`
+// lets reorderTrackTabs carry hoisted branch-mates with a dragged flat pane
+// and land outside a target's hoisted branch-mates so the next merge keeps
+// the drop position.
+async function reorderTabs(dragChildKey, targetChildKey, trackKey, insertAfter, hoistedPids) {
   if (!trackKey) return;
   const { tabsByTrack } = currentMergedOrder();
-  const list = [...(tabsByTrack[trackKey] || [])];
-  const from = list.indexOf(dragChildKey);
-  const to = list.indexOf(targetChildKey);
-  if (from < 0 || to < 0) return;
-  spliceMove(list, from, to, insertAfter);
+  const branchOf = {};
+  for (const w of windows.value || []) branchOf[w.pid] = w.branch || "";
+  const list = reorderTrackTabs(
+    tabsByTrack[trackKey] || [],
+    dragChildKey,
+    targetChildKey,
+    insertAfter,
+    branchOf,
+    hoistedPids,
+  );
   const next = { ...prefs.getTabsByTrack(), [trackKey]: list };
   await prefs.setTabsByTrack(next);
 }
@@ -257,6 +266,14 @@ export function paneMenuActions(w) {
   };
 }
 
+function openRowMenu(w, e) {
+  openPaneMenuAtEvent(w, e, paneMenuActions(w));
+}
+
+function openRowMenuAt(w, rect) {
+  openPaneMenu(w, rect, paneMenuActions(w));
+}
+
 export function Rail() {
   // Drag descriptor (kind/key/trackKey/childKey) — captured on dragStart, read
   // on dragOver/drop. A ref, not state: it must not trigger re-renders mid-drag.
@@ -273,11 +290,17 @@ export function Rail() {
   const selectedKey = railSelection.value;
   // Subscribe to prefs so collapse/order changes re-render.
   const _prefsBlob = prefs.prefsSignal.value;
+  // Hold Next's membership still while the pointer or keyboard focus is in the
+  // rail (layoutFreeze.js). Owned here rather than inside <NextQueue> so the
+  // deduplication mask for PINNED and TRACKS reads the exact same frozen set.
+  const { rows: nextRows, stale: nextStale } = useFrozenRows(nextEntries.value);
 
   // Reconcile prefs ⇄ live (throttled). Side-effecting read; fine here.
   syncRailPrefs();
 
   const collapsed = prefs.getRailCollapsed();
+  const nextCollapsed = collapsed["sec:next"] === true;
+  const pinnedCollapsed = collapsed["sec:pinned"] === true;
   const tracksCollapsed = collapsed["sec:projects"] === true;
   // Across-all-windows pid → window map (the flat per-track tab lists).
   const windowsByPid = {};
@@ -288,7 +311,7 @@ export function Rail() {
   // Registry rows feed EMPTY goal tracks into the tree.
   const allTracks = tracks.value;
   const trackOf = (w) => trackLabel(w.track_id, live, allTracks);
-  const { trackOrder, tabsByTrack, rowsByTrack } = mergeLiveAndPrefs(
+  const { trackOrder, tabsByTrack } = mergeLiveAndPrefs(
     live, projects.value, workspaces.value, {
       trackOrder: prefs.getTrackOrder(),
       tabsByTrack: prefs.getTabsByTrack(),
@@ -303,6 +326,22 @@ export function Rail() {
     if (!scoped && trackScope !== "all") setTrackScope("all");
   }, [scoped, trackScope]);
   const treeOrder = scoped ? [trackScope] : trackOrder;
+
+  // Priority order: Next > PINNED > TRACKS. Each live pane renders once in the
+  // rail's list (SonarStrip still shows every pane as an overview blip). When a
+  // higher section is collapsed its panes fall through so nothing vanishes.
+  const nextPids = new Set();
+  if (!nextCollapsed) {
+    for (const e of nextRows) {
+      if (e.w?.pid != null) nextPids.add(e.w.pid);
+    }
+  }
+  const pinnedWindows = resolvePinned(prefs.getPinnedPids(), live)
+    .filter((w) => !nextPids.has(w.pid));
+  const hoistedPids = new Set(nextPids);
+  if (!pinnedCollapsed) {
+    for (const w of pinnedWindows) hoistedPids.add(w.pid);
+  }
 
   // Review rows by track → branch (placement rules in railTree).
   const reviewRows = reviewRowsByTrack(trackOrder, tabsByTrack, windowsByPid, reviews.value || []);
@@ -411,7 +450,7 @@ export function Rail() {
           // header) → move (re-tag into the destination track).
           const targetTrack = desc.kind === "track" ? desc.key.slice("track:".length) : desc.trackKey;
           if (desc.kind === "pane" && d.trackKey === targetTrack) {
-            await reorderTabs(d.childKey, desc.childKey, d.trackKey, insertAfter);
+            await reorderTabs(d.childKey, desc.childKey, d.trackKey, insertAfter, hoistedPids);
           } else {
             const w = windowsByPid[d.childKey];
             if (w && targetTrack) await moveTabToTrack(w, targetTrack);
@@ -486,16 +525,19 @@ export function Rail() {
       ));
   }
 
-  // Keyboard roving navigation (↑/↓/Home/End) across focusable rail rows.
+  // Keyboard roving navigation (↑/↓/Home/End) across focusable rail rows
+  // (including Next cards' name buttons). Non-roving controls (⋯, ×, pin, +)
+  // are skipped so arrow keys never hijack them or jump unexpectedly.
   function onRailKeyDown(e) {
     if (e.target.closest("input, textarea, select")) return;
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-    const rows = [...e.currentTarget.querySelectorAll(".rail-row[tabindex='0']")];
+    const rows = [...e.currentTarget.querySelectorAll(".next-name, .rail-row[tabindex='0']")];
     if (!rows.length) return;
-    const idx = rows.indexOf(e.target.closest(".rail-row[tabindex='0']"));
+    const idx = rows.indexOf(e.target);
+    if (idx < 0) return;
     let next = idx;
-    if (e.key === "ArrowDown") next = idx < 0 ? 0 : Math.min(idx + 1, rows.length - 1);
-    else if (e.key === "ArrowUp") next = idx <= 0 ? 0 : idx - 1;
+    if (e.key === "ArrowDown") next = Math.min(idx + 1, rows.length - 1);
+    else if (e.key === "ArrowUp") next = Math.max(idx - 1, 0);
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = rows.length - 1;
     if (next !== idx && rows[next]) {
@@ -547,8 +589,27 @@ export function Rail() {
           onScope={setTrackScope}
           onSelect={selectKey}
         />
-        <NextQueue blipOf={blipOf} trackOf={trackOf} />
-        <PinnedSection blipOf={blipOf} trackOf={trackOf} />
+        <NextQueue
+          entries={nextRows}
+          stale={nextStale}
+          collapsed={nextCollapsed}
+          onToggle={() => toggleCollapse("sec:next")}
+          blipOf={blipOf}
+          trackOf={trackOf}
+          selectedKey={selectedKey}
+          onPaneMenu={openRowMenu}
+          onPaneMenuAt={openRowMenuAt}
+        />
+        <PinnedSection
+          pinned={pinnedWindows}
+          collapsed={pinnedCollapsed}
+          onToggle={() => toggleCollapse("sec:pinned")}
+          blipOf={blipOf}
+          trackOf={trackOf}
+          selectedKey={selectedKey}
+          onPaneMenu={openRowMenu}
+          onPaneMenuAt={openRowMenuAt}
+        />
         <SectionHeader
           label="TRACKS"
           count={null}
@@ -559,9 +620,20 @@ export function Rail() {
           const trackKeyStr = `track:${trackId}`;
           const trackCollapsed = collapsed[`repo:${trackId}`] === true;
           const label = trackLabel(trackId, live, allTracks);
+          const totalTabs = (tabsByTrack[trackId] || []).length;
+          const rows = visibleTrackRows(tabsByTrack[trackId], windowsByPid, hoistedPids);
+          const hasReviews = Object.keys(reviewRows[trackId] || {}).length > 0;
+          // Keep an empty drop-zone card only for truly empty goal tracks;
+          // when every live pane of a track is hoisted to Next/PINNED (and
+          // there are no reviews), keep its TrackRow (+/rename/menu/drop)
+          // without an empty "drop a tab here" box underneath.
+          const showCard = totalTabs === 0 || rows.length > 0 || hasReviews;
 
-          // Filter-dim over ALL the track's tabs.
-          const trackWindows = (tabsByTrack[trackId] || []).map((pid) => windowsByPid[pid]).filter(Boolean);
+          // Filter-dim over the track's visible (un-hoisted) tabs.
+          const trackWindows = rows
+            .flatMap((item) => item.pids || [item.pid])
+            .map((pid) => windowsByPid[pid])
+            .filter(Boolean);
           // `dim` means "matches the filter" (RailRows inverts it). An EMPTY
           // track has no tab to match, and `[].some()` is false — so a freshly
           // created track rendered at .35 opacity under EVERY filter, including
@@ -569,7 +641,9 @@ export function Rail() {
           const trackDim = trackWindows.length === 0
             || trackWindows.some((w) => passesFilter(w, filter));
           // A branch's review rows sit just above its first tab (or inside its
-          // cluster), once.
+          // cluster), once. Any branch whose tabs were all hoisted renders its
+          // review rows at the foot of the card so walkthroughs never vanish
+          // (collapsed clusters mark their branch shown so they stay hidden).
           const reviewsShown = new Set();
           const reviewsFor = (branch) => {
             if (reviewsShown.has(branch)) return null;
@@ -599,13 +673,13 @@ export function Rail() {
                   branch's cluster in place, live inside this bordered container.
                   The launcher's branch picker chooses which branch a new tab
                   lands in, so the header's + covers every branch. */}
-              {!trackCollapsed && (
+              {!trackCollapsed && showCard && (
                 <div
                   class={`rail-group rail-track-card${dropPosFor(`card:${trackId}`) ? " drop-into" : ""}`}
                   {...makeCardDropProps(trackId)}
                 >
                   <div class="rail-group-body">
-                    {(rowsByTrack[trackId] || []).map((item) => {
+                    {rows.map((item) => {
                       if (!item.pids) {
                         return (
                           <RailFragment key={`pane:${item.pid}`}>
@@ -616,6 +690,7 @@ export function Rail() {
                       }
                       const branchKey = `${trackId}::${item.branch}`;   // track+branch collapse key
                       const branchCollapsed = collapsed[`wt:${branchKey}`] === true;
+                      if (branchCollapsed) reviewsShown.add(item.branch);
                       const members = item.pids.map((pid) => windowsByPid[pid]).filter(Boolean);
                       return (
                         <div class="rail-subgroup" key={`wt:${branchKey}`}>
@@ -635,6 +710,7 @@ export function Rail() {
                         </div>
                       );
                     })}
+                    {Object.keys(reviewRows[trackId] || {}).map((branch) => reviewsFor(branch))}
                   </div>
                 </div>
               )}

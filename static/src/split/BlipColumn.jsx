@@ -24,7 +24,7 @@ import { paneBlip } from "./attention.js";
 import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
 import { linearTicket } from "./linearTicket.js";
 import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
-import { openPaneMenu, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
+import { openPaneMenuAtEvent, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
 import { closePane, openLauncher, paneMenuActions, renamePane } from "./Rail.jsx";
 import { PrChipText, RenameInput } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, sonarRows, tildify } from "./railTree.js";
@@ -64,9 +64,7 @@ function Tile({ tile, isSel, wide, fly }) {
   const Box = renaming ? "div" : "button";
   const show = (e) => fly.show({ key: tile.key, rect: e.currentTarget.getBoundingClientRect() });
   const openMenu = (e) => {
-    e.preventDefault();
-    fly.close();
-    openPaneMenu(w, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }, paneMenuActions(w));
+    if (openPaneMenuAtEvent(w, e, paneMenuActions(w))) fly.close();
   };
   // What the wide tile and the flyout show, since a screen reader gets neither:
   // the facts as the name, the narrator line as the description.
@@ -170,9 +168,14 @@ export function BlipColumn() {
     key: `next:${e.key}`, w: e.w, blip: e.kind, words: blipWords(e.w, e.kind, e.since),
     narration: e.message || narrator(e.w), open: () => openNextEntry(e),
   }));
+  // Hide panes shown in expanded Next from their track group so each pane
+  // appears once. Computed from frozen `next` so a layout freeze never hides a
+  // pane from both or duplicates it. Collapsing Next returns them to tracks.
+  const hoistedInNext = nextCollapsed ? new Set() : new Set(next.map((e) => e.w.pid));
   const groups = [];
   for (const { t, w } of sonar) {
     if (t) { groups.push({ ...t, tiles: [] }); continue; }
+    if (hoistedInNext.has(w.pid)) continue;
     const blip = paneBlip(w, nowS, waiting.has(w.pid));
     groups.at(-1).tiles.push({ key: `pane:${w.pid}`, w, blip, words: blipWords(w, blip), narration: narrator(w), open: () => selectPane(w) });
   }
@@ -181,7 +184,7 @@ export function BlipColumn() {
   // stays while the pointer crosses from the tile onto it, and Escape closes
   // it. Not over the open rail, whose rows say the same.
   const [flyAt, setFlyAt] = useState(null);
-  const flyTile = !railOpen && flyAt && [...nextTiles, ...groups.flatMap((g) => g.tiles)].find((t) => t.key === flyAt.key);
+  const flyTile = !railOpen && flyAt && [...(nextCollapsed ? [] : nextTiles), ...groups.flatMap((g) => g.tiles)].find((t) => t.key === flyAt.key);
   const flyTimer = useRef(0);
   const closeFly = useCallback(() => { clearTimeout(flyTimer.current); setFlyAt(null); }, []);
   const fly = {
@@ -265,7 +268,9 @@ export function BlipColumn() {
       <div class="blip-col-groups">
         {nextTiles.length > 0 && (
           <Group label="next" collapsed={nextCollapsed} onToggle={() => prefs.setRailCollapsedKey("sec:next", !nextCollapsed)}>
-            {!nextCollapsed && nextTiles.map((t) => <Tile key={t.key} tile={t} wide={wide} fly={fly} />)}
+            {!nextCollapsed && nextTiles.map((t) => (
+              <Tile key={t.key} tile={t} isSel={selected === `pane:${t.w.pid}`} wide={wide} fly={fly} />
+            ))}
           </Group>
         )}
         {groups.map((g) => (

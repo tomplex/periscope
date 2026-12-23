@@ -3087,6 +3087,10 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
   transition: background-color 180ms ease;
 }
 .next-card:hover { background: var(--bg-1-hi); }
+.next-card.selected {
+  background: var(--bg-1-hi);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent) 45%, transparent);
+}
 /* The name is the card's button; its focus rings the whole card. */
 .next-card:has(.next-name:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .next-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
@@ -3096,13 +3100,17 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
   padding: 0; background: none; border: 0; outline: none; text-align: left; cursor: pointer;
   font: 500 13px/1.45 var(--sans); color: var(--fg-0);
 }
-.next-x {
-  flex: 0 0 auto; width: 18px; height: 18px; padding: 0; margin-right: -4px;
+.next-x, #rail :is(.next-head, .attn-pinned) .rail-more {
+  flex: 0 0 auto; width: 18px; height: 18px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
   background: none; border: 0; border-radius: 3px;
-  color: var(--fg-2); font-size: 14px; line-height: 1; cursor: pointer;
+  color: var(--fg-2); font-size: 13px; line-height: 1; cursor: pointer;
 }
-.next-x:hover { background: var(--bg-2); color: var(--fg-0); }
-.next-x:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.next-x { margin-right: -4px; font-size: 14px; }
+.next-head > .rail-more:last-child, #rail .attn-pinned .rail-more { margin-right: -4px; }
+.next-x:hover, #rail :is(.next-head, .attn-pinned) .rail-more:hover,
+#rail :is(.next-head, .attn-pinned) .rail-more[aria-expanded="true"] { background: var(--bg-2); color: var(--fg-0); }
+.next-x:focus-visible, #rail :is(.next-head, .attn-pinned) .rail-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .next-words {
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
   margin: 3px 0 0 21px; font-size: 12px; line-height: 1.5; color: var(--fg-1); overflow-wrap: anywhere;
@@ -3160,10 +3168,13 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
    strength. */
 .pane-row.tab-colour .rail-status,
 .next-card.tab-colour .next-meta { color: color-mix(in srgb, var(--tab-colour) 20%, var(--fg-1)); }
+.next-card.tab-colour .next-track { color: color-mix(in srgb, var(--effort) 75%, var(--fg-0)); }
+.next-card.tab-colour .next-why.why-broken,
+.next-card.selected .next-why.why-broken { color: color-mix(in srgb, var(--s-danger) 75%, var(--fg-0)); }
 .next-card.tab-colour { background: var(--tab-bg-1); }
-.next-card.tab-colour:hover { background: var(--tab-bg-1-hi); }
+.next-card.tab-colour:is(:hover, .selected) { background: var(--tab-bg-1-hi); }
 #rail .attn-pinned.tab-colour { background: var(--tab-bg-0); }
-#rail .attn-pinned.tab-colour:hover { background: var(--tab-bg-1); }
+#rail .attn-pinned.tab-colour:is(:hover, .selected) { background: var(--tab-bg-1); }
 /* The selected card names its colour, in the colour, like the account chip. */
 .pane-pill-colour { color: var(--tab-colour); }
 
