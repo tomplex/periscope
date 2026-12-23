@@ -418,6 +418,51 @@ def test_antigravity_does_not_surface_claude_channel_attention(mocker, clean_sta
     assert view["channel_alerts"] == []
 
 
+def test_antigravity_capture_exception_is_unknown_and_retries(mocker, clean_state):
+    # A failed capture on a live Antigravity pane must report unknown (not
+    # fabricate idle) and stay out of the quiet cache so the next poll retries.
+    from periscope import window_view
+
+    _stub_subsystems(mocker)
+    mocker.patch("periscope.window_view.agent_process_for_pane", return_value="antigravity")
+    mocker.patch("periscope.window_view.capture", side_effect=RuntimeError("tmux busy"))
+
+    view, _ = window_view.build_window_view(_window(pane_pid="42", activity=7), now_ts=1000)
+    assert (view["agent"], view["state"]) == ("antigravity", "unknown")
+
+    # Next poll with unchanged activity still re-captures and recovers.
+    recovered = _antigravity_view(mocker, "idle", now_ts=1003, activity=7)
+    assert (recovered["agent"], recovered["state"]) == ("antigravity", "idle")
+
+
+def test_claude_sticky_agent_unrecognized_screen_is_unknown_not_done(mocker, clean_state):
+    # If Claude was working and the next capture shows unrecognized chrome with
+    # no session status file, state becomes unknown (not idle/done) so the
+    # transition baseline stays intact until a real idle screen returns.
+    from periscope import panes, window_view
+
+    _stub_subsystems(mocker, pane_content="unrecognized overlay")
+    mocker.patch("periscope.window_view.agent_process_for_pane", return_value=False)
+    mocker.patch("periscope.window_view.session_id_for_pane", return_value=None)
+    mocker.patch("periscope.window_view.session_state_for", return_value=None)
+
+    panes._agent_last_seen["%5"] = ("claude", panes.time.time() - 5)
+    panes._prev_state["abc12345"] = "working"
+
+    view, _ = window_view.build_window_view(_window(activity=2), now_ts=1005)
+    assert (view["agent"], view["state"]) == ("claude", "unknown")
+    assert view["completed_at"] == 0
+    assert panes._prev_state["abc12345"] == "working"
+
+    # Once a recognizable idle Claude screen returns, the preserved baseline
+    # still completes the turn as done.
+    idle_screen = f"{'─' * 40}\n❯ \n{'─' * 40}\n"
+    mocker.patch("periscope.window_view.capture", return_value=idle_screen)
+    recovered, _ = window_view.build_window_view(_window(activity=3), now_ts=1010)
+    assert (recovered["agent"], recovered["state"]) == ("claude", "done")
+    assert recovered["completed_at"] == 1010
+
+
 def _codex_view_stubs(mocker):
     _stub_subsystems(mocker, pane_content="")
     mocker.patch("periscope.window_view.agent_process_for_pane", return_value="codex")
@@ -772,15 +817,31 @@ def test_view_channel_attached_reflects_mcp_session_presence(mocker, clean_state
 
 
 def test_view_handles_capture_exception(mocker, clean_state):
-    """If capture() raises, the view should still build with state=error."""
+    """If capture() raises, the view preserves state=error, keeps any prior
+    transition baseline, and retries capture on the next unchanged-activity poll."""
+    from periscope import panes
     from periscope.window_view import build_window_view
 
-    mocker.patch("periscope.window_view.capture", side_effect=Exception("tmux died"))
+    cap = mocker.patch("periscope.window_view.capture", side_effect=Exception("tmux died"))
+    mocker.patch("periscope.window_view.agent_process_for_pane", return_value=False)
+    mocker.patch("periscope.window_view.session_id_for_pane", return_value=None)
+    mocker.patch("periscope.window_view.session_state_for", return_value=None)
     mocker.patch("periscope.window_view.cached_git_state", return_value={})
     mocker.patch("periscope.window_view.cached_pr_state", return_value={})
+    panes._prev_state["abc12345"] = "working"
 
-    view, _ = build_window_view(_window(), now_ts=1000)
-    assert view["state"] == "shell"  # error → agent=None → shell
+    view, _ = build_window_view(_window(activity=7), now_ts=1000)
+    assert view["state"] == "error"
+    assert view["error"] == "tmux died"
+    assert panes._prev_state["abc12345"] == "working"
+
+    # Next poll with unchanged activity is NOT served from the quiet cache: it
+    # retries capture and recovers.
+    cap.side_effect = None
+    cap.return_value = "$ ls\n$"
+    recovered, _ = build_window_view(_window(activity=7), now_ts=1003)
+    assert cap.call_count == 2
+    assert recovered["state"] == "shell"
 
 
 def test_view_includes_track_id(mocker, clean_state, fresh_activity_db):

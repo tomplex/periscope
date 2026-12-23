@@ -128,7 +128,14 @@ def smooth_parsed(*, pane_id: str, parsed: dict) -> dict:
     parsed["spinner"] = smooth_spinner(pane_id, parsed.get("spinner"))
     parsed["agent"] = smooth_agent(pane_id, parsed.get("agent"))
     if not parsed["agent"]:
-        parsed["state"] = "shell"
+        # Preserve capture errors so _view_cache never freezes a failed capture
+        # as a quiet shell and the frontend can label it unknown with w.error.
+        if parsed.get("state") != "error":
+            parsed["state"] = "shell"
+    elif parsed.get("state") in ("shell", "error"):
+        # Sticky agent identity survived a capture error or an unrecognized
+        # screen (no composer/status): state is unknown, never shell/idle.
+        parsed["state"] = "unknown"
     if parsed.get("agent") and parsed.get("spinner") and parsed.get("state") not in ("working", "needs-input"):
         parsed["state"] = "working"
     return parsed

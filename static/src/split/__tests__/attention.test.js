@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { shortestUniqueSuffix } from "../../util.js";
 import {awaitingReplyByPid, brokenCause, buildActivity,
   buildNeedsYou, buildNext, buildReady, buildRunning,
-  isCiFailing, isSoftQuestion, nextToOpen, paneBlip, prunedStateDismissals,resolvePinned, waitingPanes, waitTier,
+  isCiFailing, isSoftQuestion, isStateUnknown, nextToOpen, paneBlip, prunedStateDismissals,resolvePinned, waitingPanes, waitTier,
 } from "../attention.js";
 
 const win = (over = {}) => ({
@@ -316,6 +316,21 @@ describe("paneBlip", () => {
   it("a done pane dims an hour after it finished", () => {
     expect(paneBlip(agent({ state: "done", completed_at: 1000 }), 1000 + 3599)).toBe("done");
     expect(paneBlip(agent({ state: "done", completed_at: 1000 }), 1000 + 3600)).toBe("done-old");
+  });
+
+  it("distinguishes unobservable (unknown / error) panes from idle and shell", () => {
+    expect(isStateUnknown(agent({ state: "unknown" }))).toBe(true);
+    expect(isStateUnknown(win({ agent: null, state: "error" }))).toBe(true);
+    expect(isStateUnknown(agent({ state: "idle" }))).toBe(false);
+    expect(paneBlip(agent({ state: "unknown" }), 0)).toBe("unknown");
+    expect(paneBlip(win({ agent: "codex", state: "unknown" }), 0)).toBe("unknown");
+    expect(paneBlip(win({ agent: "antigravity", state: "unknown" }), 0)).toBe("unknown");
+    // A build-failed pane has agent: null, state: "error" — still unknown, not a shell.
+    expect(paneBlip(win({ agent: null, state: "error" }), 0)).toBe("unknown");
+    // Explicit asks or broken signals still take priority over both unknown and error.
+    expect(paneBlip(agent({ state: "unknown" }), 0, true)).toBe("asks");
+    expect(paneBlip(win({ agent: null, state: "error" }), 0, true)).toBe("asks");
+    expect(paneBlip(agent({ state: "unknown", pr: 7, ci: "✗" }), 0)).toBe("broken");
   });
 
   it("anything else is idle", () => {

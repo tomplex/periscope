@@ -7,8 +7,11 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { unresolvedTotal } from "../review/walkthrough.js";
 import { selectReviewsQueue } from "../split/alertFeed.js";
+import { isStateUnknown } from "../split/attention.js";
 import { railHidden } from "../split/panels.js";
-import { alerts, reviews, windows } from "../store.js";
+import { alerts, lastStateAt, reviews, windows } from "../store.js";
+import { formatFreshness } from "../util.js";
+import { ConnectionCue } from "./ConnectionCue.jsx";
 import { FilterBar } from "./FilterBar.jsx";
 import { PanelToggles } from "./PanelToggles.jsx";
 import { Tamagotchi } from "./Tamagotchi.jsx";
@@ -43,6 +46,11 @@ function Dropdown({ id, toggleClass, toggleLabel, ariaLabel, title, children }) 
   );
 }
 
+export function countsTitle(total, needsInput, working, done, unknown, lastAtMs, nowMs = Date.now()) {
+  const fresh = lastAtMs ? ` · ${formatFreshness(lastAtMs, nowMs)}` : "";
+  return `${total} panes (${needsInput} needs input, ${working} working, ${done} done${unknown > 0 ? `, ${unknown} unknown` : ""})${fresh}`;
+}
+
 function Counts() {
   // Don't flash "0 windows" before the first /api/state arrives.
   if (alerts.value === null && windows.value.length === 0) return <span id="counts" />;
@@ -51,9 +59,17 @@ function Counts() {
   const needsInput = ws.filter((w) => w.state === "needs-input").length;
   const working = ws.filter((w) => w.state === "working").length;
   const done = ws.filter((w) => w.state === "done").length;
+  const unknown = ws.filter(isStateUnknown).length;
+  const buildTitle = () => countsTitle(total, needsInput, working, done, unknown, lastStateAt.value);
+  const refreshTitle = (e) => { e.currentTarget.title = buildTitle(); };
   const Sep = () => <span class="count-sep">·</span>;
   return (
-    <span id="counts" title={`${total} panes (${needsInput} needs input, ${working} working, ${done} done)`}>
+    <span
+      id="counts"
+      title={buildTitle()}
+      onPointerEnter={refreshTitle}
+      onFocus={refreshTitle}
+    >
       <span>
         <b>{total}</b>
       </span>
@@ -73,6 +89,12 @@ function Counts() {
         <>
           {" "}
           <Sep /> <span class="count-done">{done} done</span>
+        </>
+      )}
+      {unknown > 0 && (
+        <>
+          {" "}
+          <Sep /> <span class="count-unknown">{unknown} unknown</span>
         </>
       )}
     </span>
@@ -113,6 +135,7 @@ export function Header() {
           <FilterBar />
           <div class="meta">
             <Counts />
+            <ConnectionCue />
           </div>
         </div>
 
