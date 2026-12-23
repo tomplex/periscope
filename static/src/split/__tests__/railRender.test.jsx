@@ -9,7 +9,7 @@
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  accounts, alerts, dismissedAlertIds, dismissedNeedsPids, moveTargets, projects, railSelection, tracks, windows,
+  accounts, alerts, dismissedAlertIds, dismissedNeedsPids, moveTargets, projects, railSelection, reviews, tracks, windows,
 } from "../../store.js";
 import { prefsSignal } from "../../prefs.js";
 import { PaneHeader } from "../Detail.jsx";
@@ -755,5 +755,210 @@ describe("paneRowClick", () => {
     const pick = vi.fn();
     paneRowClick(onName(), pick, doubleClickWait());
     expect(pick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("<Rail> tree semantics, roving tabindex, and state labels (THI-458)", () => {
+  const paneWin = (over = {}) => ({
+    session: "managed", agent: "claude", state: "idle", track_id: "t1", track_name: "fdy",
+    repo_key: "/dev/fdy", repo_label: "fdy", branch: "master", cwd: "/dev/fdy",
+    worktree_affiliation: aff("at-pin"), focused_at: 0, acted_at: 0, ...over,
+  });
+
+  afterEach(() => {
+    railSelection.value = null;
+    reviews.value = [];
+    tracks.value = [];
+  });
+
+  it("places role=tree on .rail-tree (outside SonarStrip and NextQueue) and renders SectionHeader buttons at level 1", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [paneWin({ pid: "p1", index: 0, target: "managed:0", name: "worker", pane_id: "%1" })];
+    prefsSignal.value = { ...prefsSignal.value, ui: { pinned_pids: ["p1"] } };
+
+    const html = render(<Rail />);
+    const treePos = html.indexOf('<div class="rail-tree" role="tree" aria-label="Tracks and panes">');
+    expect(treePos).toBeGreaterThan(-1);
+    expect(html.indexOf('<div class="sonar"')).toBeLessThan(treePos);
+    expect(html.indexOf('<section class="next"')).toBeLessThan(treePos);
+    expect(html).not.toMatch(/<div class="rail-scroll"[^>]*role="tree"/);
+
+    expect(html).not.toMatch(/<div[^>]*class="rail-row section-header"/);
+    const headers = [...html.matchAll(/<button type="button" class="rail-row section-header" role="treeitem"[^>]*>/g)];
+    expect(headers).toHaveLength(3); // PINNED, TRACKS, ACTIVITY
+    expect(headers[0][0]).toContain('aria-level="1"');
+    expect(headers[0][0]).toContain('aria-expanded="true"');
+    expect(headers[0][0]).toContain('data-row-key="sec:pinned"');
+    expect(headers[0][0]).toContain('data-collapse-key="sec:pinned"');
+    expect(headers[1][0]).toContain('aria-level="1"');
+    expect(headers[1][0]).toContain('aria-expanded="true"');
+    expect(headers[1][0]).toContain('data-row-key="sec:projects"');
+    expect(headers[1][0]).toContain('data-collapse-key="sec:projects"');
+    expect(headers[2][0]).toContain('aria-level="1"');
+    expect(headers[2][0]).toContain('aria-expanded="false"');
+    expect(headers[2][0]).toContain('data-row-key="sec:activity"');
+    expect(headers[2][0]).toContain('data-collapse-key="sec:activity"');
+  });
+
+  it("enforces roving tabindex, aria-level depths 1-4, ReviewRow & goal-track inner-action tabIndex, and TrackRow/pinned labels", () => {
+    projects.value = [];
+    tracks.value = [{ id: "tk_goal", name: "Goal Track", repo: "/dev/fdy" }];
+    alerts.value = [{ id: "a1", kind: "done", target: "managed:0", ts: 1000, session: "managed", name: "alpha" }];
+    windows.value = [
+      paneWin({
+        pid: "p1", index: 0, target: "managed:0", name: "alpha", state: "working",
+        track_id: "tk_goal", track_name: "Goal Track", track_kind: "goal",
+        branch: "feat", pane_id: "%1",
+        repo_slug: "org/fdy", pr: 42, linked_linear: "THI-458",
+      }),
+      paneWin({
+        pid: "p2", index: 1, target: "managed:1", name: "beta", state: "idle",
+        track_id: "tk_goal", track_name: "Goal Track", track_kind: "goal",
+        branch: "feat", pane_id: "%2",
+        repo_slug: "org/fdy", pr: 43, linked_linear: "THI-459",
+      }),
+      paneWin({
+        pid: "p3", index: 2, target: "managed:2", name: "gamma", state: "idle",
+        track_id: "tk_goal", track_name: "Goal Track", track_kind: "goal",
+        branch: "other", pane_id: "%3",
+      }),
+    ];
+    reviews.value = [
+      { repo: "fdy", branch: "feat", slug: "feat", walkthrough: { stops: 3, stale_by: 0 }, unresolved: 1 },
+      { repo: "fdy", branch: "other", slug: "other", walkthrough: { stops: 2, stale_by: 0 }, unresolved: 0 },
+    ];
+    prefsSignal.value = {
+      ...prefsSignal.value,
+      ui: { pinned_pids: ["p1"], rail_collapsed: { "sec:activity": false } },
+    };
+
+    const rowTags = (html) => [...html.matchAll(/<(?:div|button)[^>]*class="rail-row[^"]*"[^>]*>/g)].map((m) => m[0]);
+    const rowByKey = (rows, key) => rows.find((t) => t.includes(`data-row-key="${key}"`));
+
+    // Nothing selected: first visible row (sec:pinned) gets tabIndex=0.
+    const defaultHtml = render(<Rail />);
+    const defaultRows = rowTags(defaultHtml);
+    expect(defaultRows.filter((t) => t.includes('tabindex="0"'))).toHaveLength(1);
+    expect(defaultRows.filter((t) => t.includes('tabindex="-1"'))).toHaveLength(defaultRows.length - 1);
+    expect(defaultRows.find((t) => t.includes('tabindex="0"'))).toContain('data-row-key="sec:pinned"');
+
+    // Verify aria-level across all 4 depths, data-parent-key, data-collapse-key, and labels.
+    const pinRow = rowByKey(defaultRows, "pin:p1");
+    expect(pinRow).toContain('aria-level="2"');
+    expect(pinRow).toContain('data-parent-key="sec:pinned"');
+    expect(pinRow).toContain('aria-label="alpha, working, Goal Track"');
+
+    const trackRow = rowByKey(defaultRows, "track:tk_goal");
+    expect(trackRow).toContain('aria-level="2"');
+    expect(trackRow).toContain('aria-label="Goal Track"');
+    expect(trackRow).toContain('data-parent-key="sec:projects"');
+    expect(trackRow).toContain('data-collapse-key="repo:tk_goal"');
+
+    const branchRow = rowByKey(defaultRows, "wt:tk_goal::feat");
+    expect(branchRow).toContain('aria-level="3"');
+    expect(branchRow).toContain('data-parent-key="track:tk_goal"');
+    expect(branchRow).toContain('data-collapse-key="wt:tk_goal::feat"');
+
+    const flatReviewRow = rowByKey(defaultRows, "review:fdy/other");
+    expect(flatReviewRow).toContain('aria-level="3"');
+    expect(flatReviewRow).toContain('data-parent-key="track:tk_goal"');
+
+    const clusteredReviewRow = rowByKey(defaultRows, "review:fdy/feat");
+    expect(clusteredReviewRow).toContain('aria-level="4"');
+    expect(clusteredReviewRow).toContain('data-parent-key="wt:tk_goal::feat"');
+
+    const flatPaneRow = rowByKey(defaultRows, "pane:p3");
+    expect(flatPaneRow).toContain('aria-level="3"');
+    expect(flatPaneRow).toContain('data-parent-key="track:tk_goal"');
+
+    const clusteredPaneRow = rowByKey(defaultRows, "pane:p2");
+    expect(clusteredPaneRow).toContain('aria-level="4"');
+    expect(clusteredPaneRow).toContain('data-parent-key="wt:tk_goal::feat"');
+
+    const actRow = rowByKey(defaultRows, "act:a1");
+    expect(actRow).toContain('aria-level="2"');
+    expect(actRow).toContain('data-parent-key="sec:activity"');
+
+    // Decorative chevrons & icons carry aria-hidden="true".
+    expect(defaultHtml).toContain('<span class="rail-chev" aria-hidden="true">▾</span>');
+    expect(defaultHtml).toContain('<span class="rail-icon icon-worktree" aria-hidden="true">⎇</span>');
+    expect(defaultHtml).toContain('<span class="rail-icon icon-review" aria-hidden="true">◉</span>');
+    expect(defaultHtml).toContain('<span class="attn-ico" aria-hidden="true">✓</span>');
+
+    // Inactive goal track's + and ⋯ buttons carry tabindex="-1"; when active, they stay tabbable.
+    expect(defaultHtml).toMatch(/<button type="button" class="rail-track-add" tabindex="-1"/);
+    expect(defaultHtml).toMatch(/<button type="button" class="rail-track-menu-btn" tabindex="-1"/);
+
+    railSelection.value = "track:tk_goal";
+    const activeTrackHtml = render(<Rail />);
+    expect(activeTrackHtml).toMatch(/<button type="button" class="rail-track-add" title="new tab in Goal Track"/);
+    expect(activeTrackHtml).toMatch(/<button type="button" class="rail-track-menu-btn" aria-label="Actions for track Goal Track"/);
+
+    // Selected visible pane: that PaneRow gets tabIndex=0, its inner links/actions stay
+    // tabbable (no tabindex="-1"), while inactive PaneRows' links/actions have tabindex="-1".
+    railSelection.value = "pane:p2";
+    const selHtml = render(<Rail />);
+    const selRows = rowTags(selHtml);
+    expect(selRows.filter((t) => t.includes('tabindex="0"'))).toHaveLength(1);
+    expect(selRows.find((t) => t.includes('tabindex="0"'))).toContain('data-row-key="pane:p2"');
+
+    expect(selHtml).toMatch(/<button class="rail-pin" type="button" aria-label="Pin beta"/);
+    expect(selHtml).toMatch(/<button class="rail-more" type="button" aria-label="More actions for beta"/);
+    expect(selHtml).toMatch(/<button class="rail-close" type="button" aria-label="Close beta"/);
+    expect(selHtml).toMatch(/<a class="pane-pill pane-pill-pr[^"]*" href="https:\/\/github\.com\/org\/fdy\/pull\/43"[^>]*title="PR #43"/);
+    expect(selHtml).not.toMatch(/<a class="pane-pill pane-pill-pr[^"]*" href="https:\/\/github\.com\/org\/fdy\/pull\/43"[^>]*tabindex="-1"/);
+    expect(selHtml).toMatch(/<a class="pane-pill pane-pill-linear"[^>]*>THI-459<\/a>/);
+    expect(selHtml).not.toMatch(/<a class="pane-pill pane-pill-linear"[^>]*tabindex="-1"[^>]*>THI-459<\/a>/);
+
+    expect(selHtml).toMatch(/<button class="rail-pin pinned" type="button" tabindex="-1" aria-label="Unpin alpha"/);
+    expect(selHtml).toMatch(/<button class="rail-more" type="button" tabindex="-1" aria-label="More actions for alpha"/);
+    expect(selHtml).toMatch(/<button class="rail-close" type="button" tabindex="-1" aria-label="Close alpha"/);
+    expect(selHtml).toMatch(/<a class="pane-pill pane-pill-pr[^"]*" href="https:\/\/github\.com\/org\/fdy\/pull\/42"[^>]*tabindex="-1"/);
+    expect(selHtml).toMatch(/<a class="pane-pill pane-pill-linear"[^>]*tabindex="-1"[^>]*>THI-458<\/a>/);
+
+    // Selected ReviewRow gets tabindex="0".
+    railSelection.value = "review:fdy/feat";
+    const reviewSelRows = rowTags(render(<Rail />));
+    expect(reviewSelRows.filter((t) => t.includes('tabindex="0"'))).toHaveLength(1);
+    expect(reviewSelRows.find((t) => t.includes('tabindex="0"'))).toContain('data-row-key="review:fdy/feat"');
+
+    // If the selected row's track collapses, tabIndex=0 falls back to the first visible row.
+    prefsSignal.value = {
+      ...prefsSignal.value,
+      ui: { pinned_pids: ["p1"], rail_collapsed: { "repo:tk_goal": true } },
+    };
+    const collapsedRows = rowTags(render(<Rail />));
+    expect(collapsedRows.filter((t) => t.includes('tabindex="0"'))).toHaveLength(1);
+    expect(collapsedRows.find((t) => t.includes('tabindex="0"'))).toContain('data-row-key="sec:pinned"');
+  });
+
+  it("includes each PaneRow's state in its accessible name", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [
+      paneWin({
+        pid: "p1", index: 0, target: "managed:0", name: "persona-naming", pane_id: "%1",
+        state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
+        pending_permission: { request_id: "r1", tool: "Bash", summary: "pytest" },
+      }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", name: "runner", pane_id: "%2", state: "working" }),
+      paneWin({ pid: "p3", index: 2, target: "managed:2", name: "finisher", pane_id: "%3", state: "done", completed_at: 100 }),
+      paneWin({ pid: "p4", index: 3, target: "managed:3", name: "quiet", pane_id: "%4", state: "idle" }),
+      paneWin({ pid: "p5", index: 4, target: "managed:4", name: "sh", agent: null, state: "shell", pane_id: "%5" }),
+      paneWin({ pid: "p6", index: 5, target: "managed:5", name: "mystery", agent: "codex", state: "unknown", pane_id: "%6" }),
+      paneWin({ pid: "p7", index: 6, target: "managed:6", name: "gcp", state: "idle", api_error: true, pane_id: "%7" }),
+    ];
+
+    const html = render(<Rail />);
+    expect(html).toContain('aria-label="persona-naming, needs approval"');
+    expect(html).toContain('aria-label="runner, working"');
+    expect(html).toContain('aria-label="finisher, done"');
+    expect(html).toContain('aria-label="quiet, idle"');
+    expect(html).toContain('aria-label="sh, shell"');
+    expect(html).toContain('aria-label="mystery, state unknown"');
+    expect(html).toContain('aria-label="gcp, API error"');
   });
 });
