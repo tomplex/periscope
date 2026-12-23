@@ -153,19 +153,13 @@ function rowAge(w, blip, waitingSince) {
   return w.completed_at ? { text: relTime(w.completed_at), cls: "", title: "since its last turn finished" } : null;
 }
 
-// What the narrator line leads with when the blip alone doesn't say why.
-function blipWhy(w, blip) {
-  return blip === "broken" || blip === "done" || blip === "done-old" || blip === "unknown"
-    ? blipReason(w, blip)
-    : null;
-}
-
-// Adaptive pane row. Default state is a COMPACT row: name, PR and age on line
-// 1, then the narrator summary, with Linear/account/profile chips on the
-// bottom line. The selected pane LIFTS into an expanded card — gaining a
-// model badge and a branch/PR/Linear/account/ctx footer. `blip`
-// (attention.paneBlip) rides the left stripe at both sizes; only an asking
-// pane's pulses. Lineage (↳ spawned-by) and git-dirty are deliberately NOT
+// Adaptive pane row. Default state is a COMPACT row: state blip, icon, name,
+// PR and age on line 1, then the narrator summary, with Linear/account/profile
+// chips on the bottom line. The selected pane LIFTS into an expanded card —
+// gaining a model badge and a branch/PR/Linear/account/ctx footer. `blip`
+// (attention.paneBlip) rides both the left stripe and an inline geometric
+// `.blip` shape so state is readable without colour; only an asking pane's
+// stripe pulses. Lineage (↳ spawned-by) and git-dirty are deliberately NOT
 // here — both live in the detail header. `showBranch` is false inside a
 // branch cluster, whose header already names it. The user's tab colour tints
 // the whole card. Hover shows pin, ⋯ and kill; ⋯ and a right-click open the
@@ -197,7 +191,8 @@ export function PaneRow({
   const prHref = w.pr ? prUrl(w.repo_slug, w.pr) : null;
   const mh = memHint(w.mem);
   const age = rowAge(w, blip, waitingSince);
-  const why = blipWhy(w, blip);
+  const reason = blipReason(w, blip);
+  const why = blip === "broken" || blip === "done" || blip === "done-old" || blip === "unknown" ? reason : null;
   // A compact row shows context only once it's in a warning band.
   const ctxCls = ctxClass(w);
   const menuActions = { onTogglePin, onMoveAccount, onToggleNamePin, onOpenInEditor, onClose };
@@ -275,6 +270,11 @@ export function PaneRow({
     >
       <span class="pane-stripe" aria-hidden="true"></span>
       <div class="pane-row-main">
+        <span
+          class={`blip blip-${blip}`}
+          title={reason}
+          {...(why ? { "aria-hidden": "true" } : { role: "img", "aria-label": reason })}
+        ></span>
         {agentMeta
           ? <span class={`rail-icon ${agentMeta.className}`} title={agentMeta.label}>{agentMeta.glyph}</span>
           : <span class="rail-icon icon-shell">$</span>}
