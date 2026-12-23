@@ -200,6 +200,135 @@ def test_check_reset_ignores_none_readings(monkeypatch):
     assert activity.events_for("%1", "/repo", "main") == []
 
 
+def test_check_reset_does_not_cross_compare_status_and_transcript(monkeypatch):
+    """A dialog temporarily hiding STATUS_RE for 1-2 ticks must not fall back
+    to a cached transcript reading and fire a false reset, and must keep the
+    original status baseline when STATUS_RE returns."""
+    monkeypatch.setattr(activity, "live_transcript_for", lambda cwd: None)
+    last = {}
+    assert activity._check_reset("%1", "/repo", 45, last, source="status") is False
+    # Dialog obscures status line for 2 ticks (< _STATUS_GRACE_TICKS).
+    assert activity._check_reset("%1", "/repo", 420_000, last, source="transcript") is False
+    assert activity._check_reset("%1", "/repo", 420_000, last, source="transcript") is False
+    assert activity.events_for("%1", "/repo", "main") == []
+    # Status line returns with a real /clear drop: original baseline (45) still fires.
+    assert activity._check_reset("%1", "/repo", 5, last, source="status") is True
+    assert len(activity.events_for("%1", "/repo", "main")) == 1
+
+
+def test_check_reset_transitions_from_status_to_transcript_after_grace_ticks(monkeypatch):
+    """If a user removes their statusLine script on an existing pane, after
+    _STATUS_GRACE_TICKS consecutive transcript-only ticks the pane re-baselines
+    cleanly onto transcript tokens instead of losing reset detection forever."""
+    monkeypatch.setattr(activity, "live_transcript_for", lambda cwd: None)
+    last = {}
+    assert activity._check_reset("%1", "/repo", 45, last, source="status") is False
+    for _ in range(activity._STATUS_GRACE_TICKS):
+        assert activity._check_reset("%1", "/repo", 450_000, last, source="transcript") is False
+    assert activity.events_for("%1", "/repo", "main") == []
+    # Now on transcript baseline: a real drop records a reset.
+    assert activity._check_reset("%1", "/repo", 50_000, last, source="transcript") is True
+    assert len(activity.events_for("%1", "/repo", "main")) == 1
+
+
+def test_check_reset_transcript_ignores_small_jitter_and_growth_past_200k(monkeypatch):
+    """Transcript reset detection compares raw tokens so crossing 200k or
+    switching models never fires a false reset, and ignores sub-5% jitter."""
+    monkeypatch.setattr(activity, "live_transcript_for", lambda cwd: None)
+    last = {}
+    assert activity._check_reset("%1", "/repo", 190_000, last, source="transcript") is False
+    # Growing past 200k (where a 200k->1M percentage would plunge 95% -> 21%):
+    assert activity._check_reset("%1", "/repo", 210_000, last, source="transcript") is False
+    # Minor 2% dynamic-prompt fluctuation:
+    assert activity._check_reset("%1", "/repo", 206_000, last, source="transcript") is False
+    assert activity.events_for("%1", "/repo", "main") == []
+    # Genuine /clear or compaction drop (>5%):
+    assert activity._check_reset("%1", "/repo", 50_000, last, source="transcript") is True
+    assert len(activity.events_for("%1", "/repo", "main")) == 1
+
+
+def test_check_reset_upgrades_from_transcript_to_status_without_false_reset(monkeypatch):
+    monkeypatch.setattr(activity, "live_transcript_for", lambda cwd: None)
+    last = {}
+    assert activity._check_reset("%1", "/repo", 120_000, last, source="transcript") is False
+    assert activity._check_reset("%1", "/repo", 10, last, source="status") is False
+    assert activity.events_for("%1", "/repo", "main") == []
+    assert activity._check_reset("%1", "/repo", 3, last, source="status") is True
+
+
+def test_worker_tick_uses_transcript_cur_ctx_for_reset_detection(monkeypatch):
+    """Claude panes without STATUS_RE still detect resets via raw cur_ctx from
+    the shared cost-pressure cache, and all live Claude panes are passed."""
+    from periscope import cost_pressure, narrator, usage
+
+    monkeypatch.setattr(narrator, "tick", lambda panes: None)
+    monkeypatch.setattr(activity, "live_transcript_for", lambda cwd: None)
+    windows = [
+        {"session": "s", "index": 0, "pane_id": "%1", "cwd": "/repo", "pid_raw": "p1"},
+        {"session": "s", "index": 1, "pane_id": "%2", "cwd": "/repo", "pid_raw": "p2"},
+    ]
+    monkeypatch.setattr(activity, "list_windows", lambda: windows)
+    monkeypatch.setattr(activity, "tmux", lambda *a: "pane content")
+    parses = iter(
+        [
+            {"agent": "claude", "context_pct": None, "state": "idle"},
+            {"agent": "claude", "context_pct": 30, "state": "idle"},
+            {"agent": "claude", "context_pct": None, "state": "idle"},
+            {"agent": "claude", "context_pct": 35, "state": "idle"},
+        ]
+    )
+    monkeypatch.setattr(activity, "parse_pane", lambda c: next(parses))
+
+    seen_calls = []
+    samples_seq = iter(
+        [
+            {
+                "%1": cost_pressure.CostSample(cur_ctx=650_000, base_ctx=50_000, pace=1.0, last_ts=100.0),
+                "%2": cost_pressure.CostSample(cur_ctx=300_000, base_ctx=50_000, pace=1.0, last_ts=100.0),
+            },
+            {
+                "%1": cost_pressure.CostSample(cur_ctx=60_000, base_ctx=50_000, pace=1.0, last_ts=200.0),
+                "%2": cost_pressure.CostSample(cur_ctx=350_000, base_ctx=50_000, pace=1.0, last_ts=200.0),
+            },
+        ]
+    )
+
+    def fake_pressure(ids):
+        seen_calls.append(list(ids))
+        return next(samples_seq)
+
+    monkeypatch.setattr(usage, "pane_cost_pressure", fake_pressure)
+    last_ctx = {}
+    activity._worker_tick(last_ctx)
+    assert activity.events_for("%1", "/repo", "main") == []
+    activity._worker_tick(last_ctx)
+    assert seen_calls == [["%1", "%2"], ["%1", "%2"]]
+    events = activity.events_for("%1", "/repo", "main")
+    assert len(events) == 1 and events[0]["kind"] == "reset"
+    assert activity.events_for("%2", "/repo", "main") == []
+
+
+def test_worker_tick_survives_transcript_fallback_exception(monkeypatch):
+    """A failure in pane_cost_pressure must not abort status-line reset checks
+    or downstream worker subsystems (narrator, updater, checkpoint)."""
+    from periscope import narrator, usage
+
+    narrator_calls = []
+    monkeypatch.setattr(narrator, "tick", narrator_calls.append)
+    monkeypatch.setattr(activity, "live_transcript_for", lambda cwd: None)
+    monkeypatch.setattr(
+        activity,
+        "list_windows",
+        lambda: [{"session": "s", "index": 0, "pane_id": "%1", "cwd": "/repo", "pid_raw": "p1"}],
+    )
+    monkeypatch.setattr(activity, "tmux", lambda *a: "pane content")
+    monkeypatch.setattr(activity, "parse_pane", lambda c: {"agent": "claude", "context_pct": None, "state": "idle"})
+    monkeypatch.setattr(usage, "pane_cost_pressure", lambda ids: (_ for _ in ()).throw(RuntimeError("boom")))
+
+    activity._worker_tick({})
+    assert len(narrator_calls) == 1
+
+
 def test_compact_or_clear_labels_cleared_without_marker(tmp_path, monkeypatch):
     monkeypatch.setattr(activity, "live_transcript_for", lambda cwd: None)
     detail, text = activity._compact_or_clear("/repo")

@@ -61,7 +61,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import NotRequired, TypedDict, cast
 
 from periscope import config
 from periscope.config import CLAUDE_EXEC, instance_file
@@ -76,6 +76,7 @@ class SessionSetting(TypedDict):
 
     value: str
     claude_pid: int | None
+    set_at: NotRequired[float]
 
 
 class WindowAnnotation(TypedDict, total=False):

@@ -238,8 +238,10 @@ def recency_stamps_for(target: str) -> dict:
     }
 
 
-# One statusLine script's output, the only one context % and model are read
-# from. Other scripts' (or none) fall back to the composer (THI-434):
+# One statusLine script's output — primary source for context % and model when
+# present. Other scripts' (or none) fall back to the composer for Claude
+# detection (THI-434) and to the cached transcript for context % and model
+# (usage.annotate_cost_pressure / activity._worker_tick, THI-437):
 #   "  24% | ↑235k ↓479 | $17.04 | Opus 4.7 (1M context)"
 STATUS_RE = re.compile(r"^\s*(?P<context>\d+)%\s*\|\s*↑\S+\s+↓\S+\s*\|\s*\$[\d.,]+\s*\|\s*(?P<model>.+?)\s*$")
 

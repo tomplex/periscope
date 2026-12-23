@@ -333,7 +333,10 @@ def test_session_setting_sets_the_model(client, mocker, clean_state):
     r = client.post("/api/pane/session-setting?pid=abc123&setting=model&value=opus%5B1m%5D")
     assert r.status_code == 200, r.text
     send.assert_called_once_with("periscope:4", "/model opus[1m]", ["Enter"], address="%7")
-    assert get_window("abc123")["session_model"] == {"value": "opus[1m]", "claude_pid": 4242}
+    saved = get_window("abc123")["session_model"]
+    assert saved["value"] == "opus[1m]"
+    assert saved["claude_pid"] == 4242
+    assert isinstance(saved["set_at"], float) and saved["set_at"] > 0
 
 
 def test_session_setting_maps_default_effort_to_auto(client, mocker, clean_state):
