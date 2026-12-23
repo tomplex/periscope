@@ -370,9 +370,9 @@ def pane_models() -> dict[str, str]:
     Panes without an override have no entry.
 
     This is the SPAWN-TIME choice, not necessarily the model running now — an
-    in-session `/model` changes the latter and leaves env alone. The rail's
-    model chip comes from the status line (`panes.STATUS_RE`) and is the truth;
-    this lookup exists for resurrect's session-lost path only.
+    in-session `/model` changes the latter and leaves env alone. Used by
+    resurrect's session-lost path and by `usage.annotate_cost_pressure` to
+    detect `[1m]` launch overrides when `panes.STATUS_RE` did not match.
     """
     out = {}
     for pane_id, tail in _pane_claude_envs().items():
