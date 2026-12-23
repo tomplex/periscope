@@ -475,6 +475,26 @@ def test_pane_profiles_ignores_a_command_that_merely_mentions_the_var(mocker):
     assert ss.pane_profiles() == {}
 
 
+def test_pane_profiles_fresh_bypasses_warm_cache(mocker):
+    """Moving a pane spawned within the 15s env-cache TTL must still read its
+    live CLAUDE_WRAPPER_PROFILE instead of missing it in the stale cache."""
+    ss._config_dirs_cache = None
+    mocker.patch.object(ss, "pane_claude_pids", side_effect=[{"%1": 111}, {"%1": 111, "%2": 222}])
+    mocker.patch.object(ss, "command_lines", return_value={111: "claude", 222: "claude"})
+    mocker.patch.object(
+        ss,
+        "_env_by_pid",
+        return_value={
+            111: "claude PATH=/x",
+            222: "claude PATH=/x CLAUDE_WRAPPER_PROFILE=full",
+        },
+    )
+    assert ss.pane_profiles() == {}
+    assert ss.pane_profiles() == {}  # warm cache still misses %2
+    assert ss.pane_profiles(fresh=True) == {"%2": "full"}
+    assert ss.pane_profiles() == {"%2": "full"}  # fresh call refreshed the cache
+
+
 # ── live_session_id_for_pane: the pane's CURRENT session id ──────────────
 
 

@@ -36,6 +36,7 @@ from periscope import (
     idle_close,
     open_ops,
     session_binding_db,
+    session_status,
     store,
     tracks,
     usage,
@@ -153,6 +154,7 @@ def _window_new_resume(
     resume_id: str | None,
     mode: str,
     account: str | None = None,
+    profile: str | None = None,
     force: bool = False,
     moving: bool = False,
 ) -> dict:
@@ -169,7 +171,9 @@ def _window_new_resume(
     `account` binds the pane to a Claude subscription via `-e
     CLAUDE_CONFIG_DIR=…` on the tmux window (see `tmux.env_args`) — process
     env, not a command-string prefix, so a user who exits and re-runs `claude`
-    by hand in that pane stays on the same account.
+    by hand in that pane stays on the same account. `profile` rides the same
+    window env (`CLAUDE_WRAPPER_PROFILE=…`); when unset, a closed-pane record's
+    profile is used.
 
     A session whose pane idle close closed has a record: the new window takes
     back its pid, name and wrapper profile, and the result has that `pid`.
@@ -201,7 +205,6 @@ def _window_new_resume(
         record = None
     name_args: list[str] = []
     stamp_args: list[str] = []
-    profile = None
     if record:
         # Read before the spawn: the next poll writes the new window's name over it.
         name = (store.get_window(record["pid"]).get("last_seen") or {}).get("name")
@@ -210,7 +213,7 @@ def _window_new_resume(
         # In the spawn's own tmux command: a poll that lists the window unstamped
         # mints an id for it, and the PR, ticket and track stay on the old one.
         stamp_args = [";", "set-option", "-w", "@periscope_id", record["pid"]]
-        profile = record["profile"]
+    profile_env = config.profile_env(profile or (record["profile"] if record else None))
 
     # Resume convention: the frontend always sends `session=resumes` (or
     # any sentinel). If that session doesn't exist yet, create it on first
@@ -229,7 +232,7 @@ def _window_new_resume(
             session,
             "-c",
             cwd,
-            *tmux_mod.env_args(config_dir, profile),
+            *tmux_mod.env_args(config_dir, profile_env),
             *name_args,
             "-P",
             "-F",
@@ -242,7 +245,7 @@ def _window_new_resume(
         # resume into this sentinel inherits this account — silently billing
         # them to the wrong subscription. This window already forked with the
         # value; `new-window -e` has no such spillover.
-        if config_dir or profile:
+        if config_dir or profile_env:
             tmux_mod.scrub_session_env(session)
         try:
             index = int(msg)
@@ -281,7 +284,7 @@ def _window_new_resume(
         f"={session}:",
         "-c",
         cwd,
-        *tmux_mod.env_args(config_dir, profile),
+        *tmux_mod.env_args(config_dir, profile_env),
         *name_args,
         "-P",
         "-F",
@@ -623,9 +626,11 @@ def pane_move_account(pid: str, account: str, force: bool = False):
     NOT a live migration. `~/.claude-b/projects` symlinks to
     `~/.claude/projects`, so both accounts read one transcript tree and a
     session started on A resumes on B. The move spawns a SECOND pane running
-    `claude --resume <id>` under the target account's CLAUDE_CONFIG_DIR and
-    leaves the original running: it is the only fallback if the resume doesn't
-    take, and killing a pane the user hasn't finished reading is unrecoverable.
+    `claude --resume <id>` under the target account's CLAUDE_CONFIG_DIR and the
+    original pane's wrapper profile (no model — `--resume` restores the
+    session's own model), leaving the original running: it is the only fallback
+    if the resume doesn't take, and killing a pane the user hasn't finished
+    reading is unrecoverable.
 
     `_window_new_resume`'s guards apply, except the one on a live Claude that
     runs the session (the original pane's does) — a transcript written
@@ -652,6 +657,7 @@ def pane_move_account(pid: str, account: str, force: bool = False):
         # account is worse than telling the user to try again after a prompt.
         raise HTTPException(404, f"pane {pid} has no recorded Claude session yet")
     track_id = tracks.resolve_track_for_window(window)
+    profile = session_status.pane_profiles(fresh=True).get(pane_id)
 
     result = _window_new_resume(
         RESUME_SESSION,
@@ -659,6 +665,7 @@ def pane_move_account(pid: str, account: str, force: bool = False):
         session_id,
         "resume",
         account=account,
+        profile=profile,
         force=force,
         moving=True,
     )
