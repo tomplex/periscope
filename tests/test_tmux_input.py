@@ -15,6 +15,7 @@ import uuid
 import pytest
 
 from periscope import tmux_input
+from tests.conftest import kill_tmux_test_server
 
 
 def test_cmd_wire_format():
@@ -116,4 +117,4 @@ def test_roundtrip_into_real_pane(monkeypatch):
         assert "hello" in out
     finally:
         asyncio.run(tmux_input.shutdown())
-        _t("kill-server")
+        kill_tmux_test_server(TEST_SOCKET)
