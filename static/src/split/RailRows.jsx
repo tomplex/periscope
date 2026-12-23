@@ -17,7 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { accountLabel, multiAccount } from "../accounts.js";
 import { doubleClickWait } from "../doubleClick.js";
 import { useEscape } from "../hooks/useEscape.js";
-import { blipReason } from "../notify/copy.js";
+import { blipReason, unknownReason } from "../notify/copy.js";
 import { getTabColourName } from "../prefs.js";
 import { profileLabel } from "../profiles.js";
 import { AGENT_META, memHint, paneLabel, prStateMeta, prUrl, relTime } from "../util.js";
@@ -140,9 +140,9 @@ function RailLabel({ label, kind, renameable, onCommit }) {
 
 // When a row's age counts from: how long it has waited on you (Next's
 // `since` for the pane), or since its last turn finished. A working pane is
-// "now"; a shell has none.
+// "now"; a shell or unobservable pane has none.
 function rowAge(w, blip, waitingSince) {
-  if (blip === "shell") return null;
+  if (blip === "shell" || blip === "unknown") return null;
   if (blip === "working") return { text: "now", cls: "", title: "working now" };
   if (blip === "asks") {
     return {
@@ -155,7 +155,9 @@ function rowAge(w, blip, waitingSince) {
 
 // What the narrator line leads with when the blip alone doesn't say why.
 function blipWhy(w, blip) {
-  return blip === "broken" || blip === "done" || blip === "done-old" ? blipReason(w, blip) : null;
+  return blip === "broken" || blip === "done" || blip === "done-old" || blip === "unknown"
+    ? blipReason(w, blip)
+    : null;
 }
 
 // Adaptive pane row. Default state is a COMPACT row: name, PR and age on line
@@ -328,7 +330,12 @@ export function PaneRow({
         <div class={`rail-meta${statusStale && !why ? " stale" : ""}`}>
           {chip && <span class="rail-chip" title={w.cwd}>⧉ {chip}</span>}
           {(why || statusText) && (
-            <span class="rail-status" title={w.status_line}>
+            <span
+              class="rail-status"
+              title={blip === "unknown"
+                ? [unknownReason(w), w.status_line].filter(Boolean).join(" — ")
+                : w.status_line}
+            >
               {why && <span class={`rail-why why-${blip}`}>{why}</span>}
               {why && statusText ? " · " : null}
               {statusText}

@@ -194,18 +194,30 @@ export function brokenCause(w) {
 // stays in Next until it's seen.
 const DONE_FRESH_S = 3600;
 
+// Whether the dashboard cannot currently observe this pane's state — either an
+// agent whose screen/session cannot be read ("unknown") or a capture/build
+// failure ("error"). Shared by paneBlip, Header counts, and Detail header.
+export function isStateUnknown(w) {
+  return w?.state === "unknown" || w?.state === "error";
+}
+
 // What a pane's blip says (DESIGN.md's blips), one word per pane: "asks",
-// "working", "broken", "done", "done-old", "idle" or "shell". `asks` is
-// whether Next lists the pane as asking (waitingPanes): a live question, less
-// a soft one you've opened, or an unanswered need_human, which asks even once
-// the pane has gone idle. A spinner beats broken: an agent retrying after an
-// API error, or fixing its red CI, doesn't need you yet.
+// "working", "broken", "done", "done-old", "unknown", "idle" or "shell".
+// `asks` is whether Next lists the pane as asking (waitingPanes): a live
+// question, less a soft one you've opened, or an unanswered need_human, which
+// asks even once the pane has gone idle. A spinner beats broken: an agent
+// retrying after an API error, or fixing its red CI, doesn't need you yet.
+// An unobservable pane (`state === "unknown"` or `"error"`) never falls
+// through to "idle" or "shell" — "dashboard can't see the agent" is distinct
+// from quiet, while explicit asks / broken signals still keep priority so the
+// rail and Next never disagree.
 export function paneBlip(w, nowS, asks = false) {
-  if (!w.agent) return "shell";
+  if (!w.agent && w.state !== "error") return "shell";
   if (asks) return "asks";
   if (w.state === "working") return "working";
   if (brokenCause(w)) return "broken";
   if (w.state === "done") return nowS - (w.completed_at || 0) < DONE_FRESH_S ? "done" : "done-old";
+  if (isStateUnknown(w)) return "unknown";
   return "idle";
 }
 

@@ -58,13 +58,23 @@ export function paneIdQuery(paneId) {
   return `pane_id=${encodeURIComponent(paneId)}`;
 }
 
-export function relTime(epochSec) {
-  if (!epochSec) return "";
-  const diff = Math.max(0, Math.floor(Date.now() / 1000) - epochSec);
+function formatElapsed(diffSec) {
+  const diff = Math.max(0, Math.floor(diffSec));
   if (diff < 60) return `${diff}s`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
   return `${Math.floor(diff / 86400)}d`;
+}
+
+export function relTime(epochSec) {
+  if (!epochSec) return "";
+  return formatElapsed(Math.floor(Date.now() / 1000) - epochSec);
+}
+
+// Human-readable freshness for the connection cue, banner, and header tooltips.
+export function formatFreshness(lastAtMs, nowMs = Date.now()) {
+  if (!lastAtMs) return "not yet updated";
+  return `updated ${formatElapsed((nowMs - lastAtMs) / 1000)} ago`;
 }
 
 // Human label for a pane's needs-input reason. `reason` is the session

@@ -21,6 +21,7 @@ import { accountLabel, multiAccount } from "../accounts.js";
 import { fmtCpu, fmtMem } from "../chrome/resources.js";
 import { ChangesTab } from "../diff/ChangesTab.jsx";
 import { Inspector } from "../inspector/Inspector.jsx";
+import { unknownReason } from "../notify/copy.js";
 import { getDetailMode, setDetailMode, setLastSelected } from "../prefs.js";
 import { PreviewTab } from "../preview/PreviewTab.jsx";
 import { ReviewsQueue } from "../review/ReviewsQueue.jsx";
@@ -35,6 +36,7 @@ import { TerminalSearch } from "../terminal/TerminalSearch.jsx";
 import { isTerminalAtBottom, scrollTerminalToBottom, setTerminalFileCallback, writeTerminalLine } from "../terminal/terminalCore.js";
 import { track } from "../track.js";
 import { apiCall, memHint, paneLabel, prStateMeta, prUrl, relTime, targetQuery } from "../util.js";
+import { isStateUnknown } from "./attention.js";
 import { linearTicket } from "./linearTicket.js";
 import { LEAN, sideHidden } from "./panels.js";
 import { movePaneAccount } from "./Rail.jsx";
@@ -250,6 +252,13 @@ export function PaneHeader({ w }) {
   }
   if (w.api_error) {
     parts.push(<span class="header-api-error" title="Claude hit an API error and has written nothing since">⚠ API error</span>);
+  }
+  if (isStateUnknown(w)) {
+    parts.push(
+      <span class="header-state-unknown" title={unknownReason(w)}>
+        state unknown
+      </span>
+    );
   }
   // After ↻ and API-error: its fixed width (styles.css .header-res) can't
   // shift either chip.

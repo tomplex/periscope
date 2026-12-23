@@ -353,9 +353,10 @@ describe("blipReason", () => {
     expect(blipReason(w({ pr: 12, ci: "✗" }), "broken")).toBe("CI failing");
   });
 
-  it("says done however long ago, and the state's own word otherwise", () => {
+  it("says done however long ago, state unknown for unobservable panes, and the state's own word otherwise", () => {
     expect(blipReason(w(), "done")).toBe("done");
     expect(blipReason(w(), "done-old")).toBe("done");
+    expect(blipReason(w({ state: "unknown", agent: "codex" }), "unknown")).toBe("state unknown");
     expect(blipReason(w(), "working")).toBe("working");
     expect(blipReason(w({ agent: null }), "shell")).toBe("shell");
   });

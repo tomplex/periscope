@@ -46,6 +46,7 @@ from periscope.panes import (
     parse_permission_dialog,
     permission_dialog,
     smooth_agent,
+    smooth_parsed,
     smooth_spinner,
     update_focus_from_windows,
 )
@@ -1137,6 +1138,38 @@ def test_smooth_agent_provider_swap_overwrites_stickiness():
 def test_smooth_agent_isolated_by_pane_id():
     smooth_agent("%1", "claude")
     assert smooth_agent("%2", None) is None
+
+
+def test_smooth_parsed_sticky_agent_on_unrecognized_screen_is_unknown():
+    smooth_agent("%1", "claude")
+    parsed = {"agent": None, "state": "shell", "spinner": None}
+    smooth_parsed(pane_id="%1", parsed=parsed)
+    assert parsed["agent"] == "claude"
+    assert parsed["state"] == "unknown"
+
+
+def test_smooth_parsed_sticky_agent_on_capture_error_is_unknown():
+    smooth_agent("%1", "claude")
+    parsed = {"agent": None, "state": "error", "error": "tmux died"}
+    smooth_parsed(pane_id="%1", parsed=parsed)
+    assert parsed["agent"] == "claude"
+    assert parsed["state"] == "unknown"
+
+
+def test_smooth_parsed_preserves_error_without_sticky_agent():
+    parsed = {"agent": None, "state": "error", "error": "tmux died"}
+    smooth_parsed(pane_id="%1", parsed=parsed)
+    assert parsed["agent"] is None
+    assert parsed["state"] == "error"
+
+
+def test_smooth_parsed_sticky_agent_with_active_spinner_stays_working():
+    smooth_agent("%1", "claude")
+    smooth_spinner("%1", "Brewing")
+    parsed = {"agent": None, "state": "shell", "spinner": None}
+    smooth_parsed(pane_id="%1", parsed=parsed)
+    assert parsed["agent"] == "claude"
+    assert parsed["state"] == "working"
 
 
 def test_note_focus_stamps_now():

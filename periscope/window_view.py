@@ -521,10 +521,12 @@ def build_window_view(
         # capture and a quiet pane's cached parse carries it. The fields
         # parse_pane read as Claude's are cleared: on an agy screen its
         # last_line is the footer row, which the done banner would quote.
-        if live == "antigravity" and content is not None and screen_agent != "claude":
+        # When capture() failed (content is None), mark unknown rather than
+        # letting the process fallback below fabricate "idle".
+        if live == "antigravity" and screen_agent != "claude":
             parsed.update(
                 agent="antigravity",
-                state=antigravity_state(content),
+                state=antigravity_state(content) if content is not None else "unknown",
                 needs_input=False,
                 asked_question=False,
                 waiting_for=None,
@@ -545,8 +547,6 @@ def build_window_view(
     # synthetic content; otherwise the live executable names the agent.
     if live and parsed.get("agent") != "claude":
         parsed["agent"] = live
-        if parsed.get("state") == "shell":
-            parsed["state"] = "idle"
     elif live is False and parsed.get("agent") in ("codex", "antigravity"):
         forget_agent(w.get("pane_id", ""), "codex")
         clear_agent_state_transition(pid)
@@ -587,9 +587,9 @@ def build_window_view(
     cur = parsed.get("state")
     persisted = get_window(pid) if pid else {}
     persisted_needs = int(persisted.get("needs_since") or 0)
-    # Unknown (an Antigravity footer with no reading) is no evidence, so it
-    # moves no baseline: working → unknown → idle still completes.
-    if parsed.get("agent") != "codex" and cur != "unknown":
+    # Unknown / capture-error carry no transition evidence, so they move no
+    # baseline: working → unknown/error → idle still completes.
+    if parsed.get("agent") != "codex" and cur not in ("unknown", "error"):
         record_state_transition(pid, target, cur, now_ts, persisted_since=persisted_needs)
 
     # Pull persisted stamps; in-memory may be ahead (just bumped) or

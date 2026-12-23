@@ -509,6 +509,42 @@ describe("delegation lineage placement", () => {
     expect(render(<PaneHeader w={pane({ tier: "bad", trigger: "mem", gb: 4.2, age_s: 3600 })} />))
       .toContain("↻ 4.2G");
   });
+
+  it("labels an unobservable pane in the detail header, not an idle one", () => {
+    const base = { pid: "p1", index: 0, target: "managed:0", pane_id: "%1" };
+    expect(render(<PaneHeader w={paneWin({ ...base, state: "idle" })} />)).not.toContain("header-state-unknown");
+
+    const unknownHtml = render(<PaneHeader w={paneWin({ ...base, agent: "codex", state: "unknown" })} />);
+    expect(unknownHtml).toContain('class="header-state-unknown"');
+    expect(unknownHtml).toContain("state unknown");
+    expect(unknownHtml).toContain("dashboard can't observe this agent right now");
+
+    const errHtml = render(<PaneHeader w={paneWin({ ...base, agent: null, state: "error", error: "capture failed" })} />);
+    expect(errHtml).toContain('class="header-state-unknown"');
+    expect(errHtml).toContain("dashboard can't observe this pane (capture failed)");
+  });
+});
+
+describe("<Rail> unobservable (unknown) panes", () => {
+  it("labels an agent whose state cannot be observed as state unknown, not idle", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [{
+      pid: "u1", session: "managed", index: 0, target: "managed:0", name: "codex-box",
+      agent: "codex", state: "unknown", completed_at: 900, track_id: "t1", track_name: "fdy",
+      repo_key: "/dev/fdy", repo_label: "fdy", branch: "master", cwd: "/dev/fdy",
+      worktree_affiliation: aff("at-pin"), pane_id: "%9", focused_at: 0, acted_at: 0,
+    }];
+    const html = render(<Rail />);
+    expect(html).toContain("pane-row pane-blip-unknown");
+    expect(html).not.toContain("pane-row pane-blip-idle");
+    expect(html).toContain('<button class="blip blip-unknown" aria-label="codex-box: state unknown"');
+    expect(html).toContain('<span class="rail-why why-unknown">state unknown</span>');
+    expect(html).toContain("dashboard can't observe this agent right now");
+    expect(html).not.toContain("rail-age");
+    expect(html).toContain('<span class="blip blip-unknown"></span>unknown</span>');
+  });
 });
 
 describe("<Rail> Linear chip", () => {
