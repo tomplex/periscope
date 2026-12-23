@@ -118,7 +118,10 @@ API-key vars stripped (bill the subscription, not API credits) and
 A preference flip changes only new spawns. Moving a running pane is manual:
 the rail's move action resumes the same session on another account in a
 second pane (the original stays open — every account dir's `projects` is a
-symlink to `~/.claude/projects`, so any account can resume it).
+symlink to `~/.claude/projects`, so any account can resume it). The replacement
+pane keeps the original pane's wrapper profile (`session_status.pane_profiles`,
+via `CLAUDE_WRAPPER_PROFILE`) and passes no model (`--resume` restores the
+session's own model).
 
 The destination is `launch_policy.choose_move`: the rules above applied to
 every account except the pane's own, with both pins ignored — a pin says where

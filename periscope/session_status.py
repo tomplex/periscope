@@ -269,18 +269,20 @@ def _env_tail(cmd_only: str, with_env: str) -> str | None:
     return with_env[len(cmd_only) :]
 
 
-def _pane_claude_envs() -> dict[str, str]:
+def _pane_claude_envs(*, fresh: bool = False) -> dict[str, str]:
     """tmux pane id -> the environment tail of its live Claude.
 
     Read from the running process's environment rather than from any stored
     binding: env is what the process is actually using, and it needs no state
     to stay in sync. One `ps eww` fork serves every variable periscope reads
     off a pane (see the cache comment); parse with `pane_config_dirs` /
-    `pane_profiles` rather than calling this directly.
+    `pane_profiles` rather than calling this directly. `fresh=True` bypasses
+    the 15s TTL (used by one-shot mutations like move-account that bake the
+    value into a new pane and cannot wait for the next poll to self-heal).
     """
     global _config_dirs_cache
     now = time.time()
-    if _config_dirs_cache and now - _config_dirs_cache[0] < _CONFIG_DIRS_TTL_S:
+    if not fresh and _config_dirs_cache and now - _config_dirs_cache[0] < _CONFIG_DIRS_TTL_S:
         return _config_dirs_cache[1]
     pane_pids = pane_claude_pids()
     if not pane_pids:
@@ -347,7 +349,7 @@ def installed_agents() -> list[config.Agent]:
     return [a for a in typing.get_args(config.Agent) if pane_which(config.build_agent_command(a, cwd="")[0])]
 
 
-def pane_profiles() -> dict[str, str]:
+def pane_profiles(*, fresh: bool = False) -> dict[str, str]:
     """tmux pane id -> the `claude` wrapper profile its live Claude runs under.
     Panes on the default profile have no entry.
 
@@ -358,7 +360,7 @@ def pane_profiles() -> dict[str, str]:
     list. The env var both periscope and the wrapper agree on is the contract.
     """
     out = {}
-    for pane_id, tail in _pane_claude_envs().items():
+    for pane_id, tail in _pane_claude_envs(fresh=fresh).items():
         m = _PROFILE_RE.search(tail)
         if m:
             out[pane_id] = m.group(1)
