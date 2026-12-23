@@ -1588,8 +1588,8 @@ def test_unknown_state_and_ask_user_question_preserve_permission_tracking(mocker
 
 
 def test_failed_capture_without_session_does_not_retire_active_wait(mocker, clean_state, fresh_activity_db):
-    """A transient capture() error (leaving state='error' for a sticky Claude
-    pane, or falling back to 'shell' once sticky expires) provides no evidence
+    """A transient capture() error (state='unknown' for a sticky Claude pane,
+    'error' once sticky expires) provides no evidence
     the pane left needs-input and must not retire an open permission wait."""
     from periscope import panes
     from periscope.window_view import build_window_view
@@ -1598,16 +1598,16 @@ def test_failed_capture_without_session_does_not_retire_active_wait(mocker, clea
     _waiting_on(mocker, "permission prompt")
     assert build_window_view(_window(), now_ts=1001)[0]["pending_permission"]["request_id"] == "req1"
 
-    # Capture fails while session_state_for is None and pane is sticky Claude -> state='error'.
+    # Capture fails while session_state_for is None and pane is sticky Claude -> state='unknown'.
     mocker.patch("periscope.window_view.session_state_for", return_value=None)
     mocker.patch("periscope.window_view.capture", side_effect=RuntimeError("tmux glitch"))
     err_view, _ = build_window_view(_window(), now_ts=1002)
-    assert err_view["state"] == "error"
+    assert err_view["state"] == "unknown"
 
-    # Capture fails after sticky agent expires -> smooth_parsed turns state into 'shell'.
+    # Capture fails after sticky agent expires -> smooth_parsed keeps state='error'.
     panes._agent_last_seen.clear()
-    shell_view, _ = build_window_view(_window(), now_ts=1002)
-    assert shell_view["state"] == "shell"
+    expired_view, _ = build_window_view(_window(), now_ts=1002)
+    assert expired_view["state"] == "error"
 
     # When capture recovers, req1 is STILL unretired and published.
     _waiting_on(mocker, "permission prompt")
