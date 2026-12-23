@@ -4,13 +4,17 @@ Caller passes a repo path + new branch name + optional base. We:
   1. Acquire per-repo lock (repo_locks.repo_lock).
   2. Resolve default branch via `git symbolic-ref refs/remotes/origin/HEAD`,
      fallback `main`/`master`.
-  3. `git fetch origin <base>` (non-fatal — proceed with stale tracking
-     ref on failure, surface a warning), then `origin <branch>`: a miss
-     means origin has no such branch.
-  4. `git worktree add -b <branch> <path> origin/<base>`, or, when origin
-     has the branch, `--track -b <branch> <path> origin/<branch>`. A local
-     branch is checked out instead, fast-forwarded to origin's first when
-     it is behind. Path layout
+  3. Fetch origin's `<branch>` (`+refs/heads/<branch>:refs/remotes/origin/<branch>`)
+     when `branch != base` (non-fatal — on a real error, surface a warning and
+     fall back to any stale local tracking ref; a missing remote ref is the
+     normal new-branch case). Only fetch `origin <base>` when `<branch>` is
+     neither local nor on origin (non-fatal — proceed with stale tracking ref
+     on failure, surface a warning).
+  4. `git worktree add -b <branch> <path> refs/remotes/origin/<base>`, or,
+     when origin has the branch, `--no-track -b <branch> <path>
+     refs/remotes/origin/<branch>` with `branch.<branch>.{remote,merge}` set.
+     A local branch is checked out instead, fast-forwarded to origin's first
+     via a local fast-forward-only `git fetch` when it is behind. Path layout
      is hardcoded sibling: `~/dev/worktrees/<repo-basename>/<branch>`
      (with `/` in branch → `-` for path safety), suffixed `-2`, `-3`, …
      when a drifted worktree already squats that name.
@@ -167,13 +171,15 @@ def _is_ancestor(repo: str, ancestor: str, ref: str) -> bool:
     return _run(["git", "-C", repo, "merge-base", "--is-ancestor", ancestor, ref], timeout=10.0)[0] == 0
 
 
+def _ref_exists(repo: str, ref: str) -> bool:
+    """True when `ref` resolves in `repo`."""
+    code, _ = _run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", ref], timeout=10.0)
+    return code == 0
+
+
 def _branch_exists(repo: str, branch: str) -> bool:
     """True when `branch` is already a local ref in `repo`."""
-    code, _ = _run(
-        ["git", "-C", repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
-        timeout=10.0,
-    )
-    return code == 0
+    return _ref_exists(repo, f"refs/heads/{branch}")
 
 
 def spawn_worktree(
@@ -185,10 +191,12 @@ def spawn_worktree(
     """Create a worktree of `repo` at branch `branch`, forked from
     `origin/<base_branch>` (or the detected default branch).
 
-    When `fetch=True` (default), fetches origin/<base> first, then origin's
-    `branch`: a branch only origin has tracks it, and a local one that is
-    behind it moves forward (one ahead stays; one that diverged stays, with
-    a warning). When
+    When `fetch=True` (default), fetches origin's `branch` first (unless
+    `branch == base`, whose local ref this module never moves): a branch
+    only origin has tracks it, and a local one that is behind it moves
+    forward (one ahead stays; one that diverged stays, with a warning).
+    Fetches `origin/<base>` only when forking a new branch that is neither
+    local nor on origin. When
     `fetch=False`, skips the network call and forks from the local
     <base_branch> ref directly, intended for new-worktree-tab callers
     where `base_branch` is the project's own (typically unpushed)
@@ -221,13 +229,19 @@ def spawn_worktree(
     base = base_branch or detect_default_branch(repo)
 
     # Branch-name safety: reject anything that would be interpreted as a
-    # git flag. `--` after the flag/path positional arguments doesn't help
-    # here because -b takes the branch as its value — a leading `-` in
-    # the branch name still trips git. Reject it. Checked before any git call.
+    # git flag or invalid/glob refspec (e.g. `*`, `..`, `@{`, `:`) before
+    # any git fetch or filesystem operation.
     if branch.startswith("-"):
         raise ValueError(f"branch name cannot start with '-': {branch!r}")
+    if branch == "HEAD" or _run(["git", "check-ref-format", f"refs/heads/{branch}"], timeout=10.0)[0] != 0:
+        raise ValueError(f"invalid branch name: {branch!r}")
 
     warning: str | None = None
+
+    def _warn(msg: str) -> None:
+        nonlocal warning
+        log.warning("worktree_spawn: %s", msg)
+        warning = f"{warning}; {msg}" if warning else msg
 
     # Fetch runs OUTSIDE the per-repo lock (network op, idempotent vs.
     # concurrent fetches). Skipped when `fetch=False` — callers spawning
@@ -235,18 +249,33 @@ def spawn_worktree(
     # to fetch and don't need the remote to be up to date.
     # Phase-1's repo_locks.py:33-35 documents this: "Callers should hold
     # the lock only across the git mutation itself, not surrounding work."
+    remote_ref = f"refs/remotes/origin/{branch}"
     on_origin = False
     if fetch:
-        fetch_code, fetch_out = _run(["git", "-C", repo, "fetch", "origin", base], timeout=30.0)
-        if fetch_code != 0:
-            warning = f"fetch failed: origin/{base} may be stale ({fetch_out!r})"
-            log.warning("worktree_spawn: %s", warning)
-        elif branch != base:
-            # Without origin's own `branch`, a teammate's PR branch was forked from <base>, and a stale local one
-            # opened behind origin. A miss (origin has no such branch: the usual new branch) keeps the fork. Skipped
-            # for <base>, whose local ref this module never moves, and after a failed fetch: one timeout is enough.
-            ref = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
-            on_origin = _run(["git", "-C", repo, "fetch", "origin", ref], timeout=30.0)[0] == 0
+        need_base = True
+        if branch != base:
+            # Fetch origin's `branch` first (force refspec so rebased/force-pushed PR branches update): when origin
+            # has it, `origin/<base>` is unused — saving a round-trip. A missing remote ref is the normal new-branch
+            # case; any other failure (timeout, network error, D/F ref conflict) warns and falls back to any stale
+            # local tracking ref without spending a second timeout on `<base>`. Skipped for `<base>`, whose local ref
+            # this module never moves.
+            refspec = f"+refs/heads/{branch}:{remote_ref}"
+            branch_code, branch_out = _run(
+                ["git", "-C", repo, "fetch", "origin", refspec],
+                timeout=30.0,
+                env_overrides={"LC_ALL": "C"},
+            )
+            if branch_code == 0:
+                on_origin = True
+                need_base = False
+            elif "couldn't find remote ref" not in branch_out.lower():
+                _warn(f"fetch failed: origin/{branch} may be stale ({branch_out!r})")
+                on_origin = _ref_exists(repo, remote_ref)
+                need_base = False
+        if need_base and not _branch_exists(repo, branch):
+            fetch_code, fetch_out = _run(["git", "-C", repo, "fetch", "origin", base], timeout=30.0)
+            if fetch_code != 0:
+                _warn(f"fetch failed: origin/{base} may be stale ({fetch_out!r})")
 
     with repo_lock(repo):
         # Idempotent: a branch already checked out somewhere comes back as THAT
@@ -279,20 +308,34 @@ def spawn_worktree(
         # isn't currently open" gap.
         if _branch_exists(repo, branch):
             if on_origin:
-                local, remote = f"refs/heads/{branch}", f"refs/remotes/origin/{branch}"
-                if _is_ancestor(repo, local, remote):
-                    # No worktree has the branch (checked above, under this lock), so no checkout goes stale.
-                    _run(["git", "-C", repo, "update-ref", local, remote])
-                elif not _is_ancestor(repo, remote, local):
-                    warning = f"{branch} has diverged from origin/{branch}: the worktree has the local branch"
+                local = f"refs/heads/{branch}"
+                if not _is_ancestor(repo, remote_ref, local):
+                    if _is_ancestor(repo, local, remote_ref):
+                        # Local fetch without `+` or `--update-head-ok` atomically enforces fast-forward-only and
+                        # refuses branches checked out, mid-rebase, or mid-bisect in any worktree (git update-ref
+                        # would silently mutate the ref underneath an active worktree).
+                        ff_code, ff_out = _run(
+                            ["git", "-C", repo, "fetch", "--no-write-fetch-head", ".", f"{remote_ref}:{local}"],
+                            timeout=10.0,
+                        )
+                        if ff_code != 0:
+                            _warn(f"could not fast-forward {branch} to origin/{branch} ({ff_out!r})")
+                    else:
+                        _warn(f"{branch} has diverged from origin/{branch}: the worktree has the local branch")
             code, out = worktree_add(repo, wt_path_str, [wt_path_str, branch])
         elif on_origin:
-            code, out = worktree_add(repo, wt_path_str, ["--track", "-b", branch, wt_path_str, f"origin/{branch}"])
+            # `--no-track` + explicit branch config works in `--single-branch`/`--depth` clones where `--track`
+            # aborts because `remote.origin.fetch` omits `<branch>`, and `refs/remotes/origin/<branch>` avoids
+            # ambiguity with any tag or local branch named `origin/<branch>`.
+            code, out = worktree_add(repo, wt_path_str, ["--no-track", "-b", branch, wt_path_str, remote_ref])
+            if code == 0:
+                _run(["git", "-C", repo, "config", f"branch.{branch}.remote", "origin"], timeout=10.0)
+                _run(["git", "-C", repo, "config", f"branch.{branch}.merge", f"refs/heads/{branch}"], timeout=10.0)
         else:
             # With fetch=True the fresh remote ref is the source of truth.
             # With fetch=False the local ref is what we want — typically
             # the project's own feature branch with the user's unpushed work.
-            base_ref = f"origin/{base}" if fetch else base
+            base_ref = f"refs/remotes/origin/{base}" if fetch else base
             code, out = worktree_add(repo, wt_path_str, ["-b", branch, wt_path_str, base_ref])
         if code != 0:
             raise ValueError(f"git worktree add failed: {out}")

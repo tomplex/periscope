@@ -326,7 +326,15 @@ def cloned(tmp_path, tmp_worktrees, monkeypatch):
     def git(*args):
         return run("-C", repo, *args)
 
-    return SimpleNamespace(repo=os.path.realpath(repo), push=push, git=git, head=lambda ref: git("rev-parse", ref))
+    return SimpleNamespace(
+        repo=os.path.realpath(repo),
+        origin=origin,
+        author=author,
+        run=run,
+        push=push,
+        git=git,
+        head=lambda ref: git("rev-parse", ref),
+    )
 
 
 def test_spawn_worktree_tracks_a_branch_only_origin_has(cloned):
@@ -353,7 +361,7 @@ def test_spawn_worktree_fast_forwards_a_local_branch_that_is_behind(cloned):
 
 
 @pytest.mark.parametrize("theirs", [False, True])
-def test_spawn_worktree_keeps_a_local_branch_with_its_own_commits(cloned, theirs):
+def test_spawn_worktree_keeps_a_local_branch_with_its_own_commits(cloned, theirs, caplog):
     """Ahead of origin: unpushed work, no warning. Diverged: the same, with a warning."""
     from periscope.worktree_spawn import spawn_worktree
 
@@ -362,12 +370,14 @@ def test_spawn_worktree_keeps_a_local_branch_with_its_own_commits(cloned, theirs
     mine = cloned.head("feat")
     if theirs:
         cloned.push()
-    res = spawn_worktree(cloned.repo, "feat")
+    with caplog.at_level("WARNING", logger="periscope"):
+        res = spawn_worktree(cloned.repo, "feat")
 
+    expected = "feat has diverged from origin/feat: the worktree has the local branch" if theirs else None
     assert cloned.head("feat") == mine
-    assert res.get("warning") == (
-        "feat has diverged from origin/feat: the worktree has the local branch" if theirs else None
-    )
+    assert res.get("warning") == expected
+    if expected:
+        assert any(expected in rec.getMessage() for rec in caplog.records)
 
 
 def test_spawn_worktree_forks_a_branch_origin_does_not_have_from_the_default_branch(cloned):
@@ -383,10 +393,13 @@ def test_spawn_worktree_without_fetch_ignores_origins_branch(cloned):
     """Workspace tabs fork from a local base with no network: origin's branch of the same name stays out."""
     from periscope.worktree_spawn import spawn_worktree
 
-    cloned.push()
+    theirs = cloned.push()
+    # Populate the cached remote-tracking ref too so the test distinguishes local `main` from cached `origin/feat`.
+    cloned.git("fetch", "-q", "origin", "feat")
     spawn_worktree(cloned.repo, "feat", base_branch="main", fetch=False)
 
     assert cloned.head("feat") == cloned.head("main")
+    assert cloned.head("feat") != theirs
 
 
 def test_spawn_worktree_never_moves_the_local_default_branch(cloned):
@@ -398,3 +411,148 @@ def test_spawn_worktree_never_moves_the_local_default_branch(cloned):
     spawn_worktree(cloned.repo, "main")
 
     assert cloned.head("main") == old
+
+
+def test_spawn_worktree_tracks_a_force_pushed_remote_branch(cloned):
+    """The leading `+` in the fetch refspec lets rebased/force-pushed PR branches update `origin/<branch>`."""
+    from periscope.worktree_spawn import spawn_worktree
+
+    cloned.push()
+    cloned.git("fetch", "-q", "origin", "feat")
+    cloned.run("-C", cloned.author, "commit", "-q", "--amend", "--allow-empty", "-m", "rebased")
+    cloned.run("-C", cloned.author, "push", "-q", "--force", cloned.origin, "HEAD:feat")
+    rebased = cloned.run("-C", cloned.author, "rev-parse", "HEAD")
+
+    res = spawn_worktree(cloned.repo, "feat")
+
+    assert "warning" not in res
+    assert cloned.head("feat") == rebased
+    assert cloned.git("rev-parse", "--abbrev-ref", "feat@{upstream}") == "origin/feat"
+
+
+def test_spawn_worktree_reused_worktree_does_not_fast_forward_under_fetch(cloned):
+    """A branch already checked out in a worktree is returned untouched even when origin moved ahead."""
+    from periscope.worktree_spawn import spawn_worktree
+
+    first = spawn_worktree(cloned.repo, "feat")
+    before = cloned.head("feat")
+    cloned.push()
+
+    again = spawn_worktree(cloned.repo, "feat")
+
+    assert again["reused"] is True
+    assert again["path"] == first["path"]
+    assert cloned.head("feat") == before
+
+
+def test_spawn_worktree_does_not_mutate_a_mid_rebase_worktree_branch(cloned):
+    """A worktree paused mid-rebase has a detached HEAD so `for_branch` misses it; fast-forward must not mutate it."""
+    from pathlib import Path
+
+    from periscope.worktree_spawn import spawn_worktree
+
+    # Set up a conflicting commit on `main` and a worktree on `feat` paused mid-rebase.
+    cloned.git("branch", "feat", "origin/feat")
+    wt = spawn_worktree(cloned.repo, "feat", fetch=False)["path"]
+    (Path(wt) / "f.txt").write_text("feat\n")
+    cloned.run("-C", wt, "add", "f.txt")
+    cloned.run("-C", wt, "commit", "-qm", "feat file")
+    (Path(cloned.repo) / "f.txt").write_text("main\n")
+    cloned.git("add", "f.txt")
+    cloned.git("commit", "-qm", "main file")
+    before = cloned.head("feat")
+    # Push a descendant of `feat` to origin so `local` is an ancestor of `origin/feat`.
+    cloned.run("-C", wt, "push", "-q", "origin", "feat:feat")
+    next_c = cloned.git("commit-tree", "-p", before, "-m", "after", f"{before}^{{tree}}")
+    cloned.git("push", "-q", "origin", f"{next_c}:refs/heads/feat")
+    # Start a conflicting rebase in `wt` so it is paused with detached HEAD.
+    import subprocess
+
+    r = subprocess.run(["git", "-C", wt, "rebase", "main"], capture_output=True, text=True)
+    assert r.returncode != 0
+
+    with pytest.raises(ValueError, match="git worktree add failed"):
+        spawn_worktree(cloned.repo, "feat")
+    assert cloned.head("feat") == before
+
+
+def test_spawn_worktree_offline_fetch_uses_one_fetch_warns_and_falls_back_to_stale_ref(cloned, tmp_path, monkeypatch):
+    """An unreachable origin runs only one fetch, surfaces a warning, and uses stale `origin/<branch>` if present."""
+    from periscope import worktree_spawn
+
+    stale = cloned.push()
+    cloned.git("fetch", "-q", "origin", "feat")
+    cloned.git("remote", "set-url", "origin", str(tmp_path / "missing.git"))
+
+    fetches: list[list[str]] = []
+    real_run = worktree_spawn._run
+
+    def spy_run(cmd, *args, **kwargs):
+        if len(cmd) >= 4 and cmd[0] == "git" and cmd[3] == "fetch":
+            fetches.append(cmd)
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(worktree_spawn, "_run", spy_run)
+
+    res = worktree_spawn.spawn_worktree(cloned.repo, "feat")
+
+    assert len(fetches) == 1
+    assert res["warning"].startswith("fetch failed: origin/feat may be stale")
+    assert cloned.head("feat") == stale
+
+
+def test_spawn_worktree_df_ref_conflict_warns_instead_of_silent_fork(cloned):
+    """A stale `origin/feat` blocking `origin/feat/v2` must surface a warning rather than silently forking from main."""
+    from periscope.worktree_spawn import spawn_worktree
+
+    # `origin` deletes `feat` and creates `feat/v2`, while `repo` keeps its unpruned stale `refs/remotes/origin/feat`.
+    cloned.run("-C", cloned.author, "push", "-q", cloned.origin, "--delete", "feat")
+    cloned.run("-C", cloned.author, "commit", "-q", "--allow-empty", "-m", "v2")
+    cloned.run("-C", cloned.author, "push", "-q", cloned.origin, "HEAD:refs/heads/feat/v2")
+    res = spawn_worktree(cloned.repo, "feat/v2")
+
+    assert res["warning"].startswith("fetch failed: origin/feat/v2 may be stale")
+
+
+def test_spawn_worktree_tracks_remote_branch_in_single_branch_clone_and_with_ambiguous_tag(
+    cloned, tmp_path, tmp_worktrees
+):
+    """`--no-track` + explicit config works in `--single-branch` clones and with a tag named `origin/<branch>`."""
+    from periscope.worktree_spawn import spawn_worktree
+
+    theirs = cloned.push()
+    # 1. Single-branch clone (`remote.origin.fetch` only maps `main`).
+    sb = str(tmp_path / "single-branch")
+    cloned.run("clone", "-q", "--single-branch", "-b", "main", cloned.origin, sb)
+    res_sb = spawn_worktree(sb, "feat")
+    assert "warning" not in res_sb
+    assert cloned.run("-C", sb, "rev-parse", "feat") == theirs
+    assert cloned.run("-C", sb, "config", "--get", "branch.feat.remote") == "origin"
+    assert cloned.run("-C", sb, "config", "--get", "branch.feat.merge") == "refs/heads/feat"
+
+    # 2. Normal clone with an ambiguous tag literally named `origin/feat`.
+    cloned.git("update-ref", "refs/tags/origin/feat", "main")
+    res = spawn_worktree(cloned.repo, "feat")
+    assert "warning" not in res
+    assert cloned.head("feat") == theirs
+    assert cloned.git("rev-parse", "--symbolic-full-name", "feat@{upstream}") == "refs/remotes/origin/feat"
+
+
+def test_spawn_worktree_rejects_invalid_and_wildcard_branch_names(cloned, monkeypatch):
+    """Glob/invalid branch names must fail before any fetch so `*` cannot force-fetch all remote refs."""
+    from periscope import worktree_spawn
+
+    fetches: list[list[str]] = []
+    real_run = worktree_spawn._run
+
+    def spy_run(cmd, *args, **kwargs):
+        if len(cmd) >= 4 and cmd[0] == "git" and cmd[3] == "fetch":
+            fetches.append(cmd)
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(worktree_spawn, "_run", spy_run)
+
+    for bad in ("*", "feat/*", "a..b", "HEAD"):
+        with pytest.raises(ValueError, match="invalid branch name"):
+            worktree_spawn.spawn_worktree(cloned.repo, bad)
+    assert fetches == []
