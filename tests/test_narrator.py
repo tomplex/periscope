@@ -6,6 +6,8 @@ import logging
 import time as _time
 from pathlib import Path
 
+import anthropic
+import httpx
 import pytest
 
 from periscope import activity, narrator
@@ -924,6 +926,25 @@ def test_tick_scan_failure_on_one_pane_doesnt_starve_others(tick_env, monkeypatc
     assert len(tick_env["haiku_calls"]) == 1
     assert activity.get_pane_status("%1") is None
     assert activity.get_pane_status("%2") is not None
+
+
+def test_tick_stops_for_good_when_the_api_rejects_the_key(tick_env, monkeypatch, caplog):
+    calls = []
+
+    def reject(prompt):
+        calls.append(prompt)
+        response = httpx.Response(401, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+        raise anthropic.AuthenticationError("invalid x-api-key", response=response, body=None)
+
+    monkeypatch.setattr(narrator, "claude_complete", reject)
+    (tick_env["jsonl"].parent / "sid-b.jsonl").write_text("{}\n")
+    tick_env["set_session"]("%2", "sid-b")
+    panes = [_pane(), _pane(pane_id="%2", index=2)]
+    with caplog.at_level(logging.INFO, logger="periscope"):
+        narrator.tick(panes)
+        narrator.tick(panes)
+    assert len(calls) == 1
+    assert [r.exc_info for r in caplog.records if "narrator" in r.message] == [None]
 
 
 def test_tick_disabled_makes_no_calls(tick_env, monkeypatch):

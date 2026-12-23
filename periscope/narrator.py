@@ -475,6 +475,7 @@ def tick(panes: list[tuple[dict, dict]]) -> None:
     and their agy process's start time as parsed["started_at"].
     Called synchronously from activity._worker_tick (already off-loop).
     Per-pane try/except — one bad pane never starves the rest."""
+    global _enabled_checked
     if not _enabled():
         return
     now = int(time.time())
@@ -543,7 +544,12 @@ def tick(panes: list[tuple[dict, dict]]) -> None:
                 track_name=track_name,
                 sibling_names=sibs,
             )
-        except Exception:
+        except Exception as e:
+            # The key is read once, at start: after one 401 every call fails.
+            if getattr(e, "status_code", None) == 401:
+                _enabled_checked = False
+                log.error("narrator disabled: the API rejected ANTHROPIC_API_KEY; restart with a valid key")
+                return
             log.exception("narrator generation failed for %s", pane_id)
 
 

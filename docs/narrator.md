@@ -26,6 +26,9 @@ screen above the composer, split by `panes.antigravity_screen`:
 
 Invariants worth knowing before touching it:
 
+- **A rejected API key turns the narrator off until a restart.** The key is
+  read once at start, so after one 401 each later call would fail too. Without
+  the stop, 5 panes retry every 30s and each one logs a traceback.
 - **Regeneration is session-id-first, size-second.** `/clear` mints a new
   smaller JSONL; a pure "grew" check would freeze the pre-clear status
   forever. Placeholder rows (`session_id` NULL, written by rename-route
