@@ -394,28 +394,46 @@ def prune_pane_sessions(alive_pane_ids: set[str]) -> int:
 # hook; it also prunes). The reader is window_view.pending_permission_row.
 
 
-def pane_permissions_since(pane_id: str, since: float) -> list[tuple[str, str, str, str | None]]:
-    """(request_id, tool, summary, match_key) of this pane's permission
-    requests stamped at or after `since`, oldest first — at most two: the
-    caller only needs to know whether exactly one fits."""
+def pane_permissions_since(
+    pane_id: str, since: float, *, after: float | None = None
+) -> list[tuple[str, str, str, str | None, float]]:
+    """(request_id, tool, summary, match_key, created_at) of this pane's
+    permission requests stamped at or after `since` (and strictly after `after`,
+    when given), newest first — at most two: the caller needs to know whether
+    exactly one fits, plus the newest timestamp across ALL matching rows so
+    retiring a multi-row wait never leaves a 3rd row behind."""
     if not pane_id:
         return []
     with _LOCK:
         c = _conn()
+        if after is not None and after >= since:
+            return c.execute(
+                "SELECT request_id, tool, summary, match_key, created_at FROM pane_permissions "
+                "WHERE pane_id=? AND created_at>? ORDER BY created_at DESC LIMIT 2",
+                (pane_id, after),
+            ).fetchall()
         return c.execute(
-            "SELECT request_id, tool, summary, match_key FROM pane_permissions "
-            "WHERE pane_id=? AND created_at>=? ORDER BY created_at LIMIT 2",
+            "SELECT request_id, tool, summary, match_key, created_at FROM pane_permissions "
+            "WHERE pane_id=? AND created_at>=? ORDER BY created_at DESC LIMIT 2",
             (pane_id, since),
         ).fetchall()
 
 
-def pane_permissions_between(pane_id: str, start: float, end: float) -> int:
+def pane_permissions_between(pane_id: str, start: float, end: float, *, after: float | None = None) -> int:
     """How many of this pane's permission requests were stamped in [start,
-    end): the rows a too-narrow window would have missed (calibration)."""
+    end) (and strictly after `after`, when given): the rows a too-narrow
+    window would have missed (calibration)."""
     if not pane_id:
+        return 0
+    if after is not None and after >= end:
         return 0
     with _LOCK:
         c = _conn()
+        if after is not None and after >= start:
+            return c.execute(
+                "SELECT COUNT(*) FROM pane_permissions WHERE pane_id=? AND created_at>? AND created_at<?",
+                (pane_id, after, end),
+            ).fetchone()[0]
         return c.execute(
             "SELECT COUNT(*) FROM pane_permissions WHERE pane_id=? AND created_at>=? AND created_at<?",
             (pane_id, start, end),

@@ -176,13 +176,15 @@ def _isolate_activity_db(tmp_path, monkeypatch):
     it. This autouse guard redirects every test to a per-test temp DB and resets
     the cached connection unconditionally. `fresh_activity_db` still layers its
     own redirect on top for tests that want the module handle."""
-    from periscope import activity, config
+    from periscope import activity, config, window_view
 
     monkeypatch.setattr(config, "ACTIVITY_DB", tmp_path / "autouse-activity.db")
     activity._CONN = None
     activity._git_cache.clear()
     activity._git_fetching.clear()
+    window_view._reset_permission_state()
     yield
+    window_view._reset_permission_state()
     # Close under _LOCK so a leaked in-flight write doesn't use-after-free the
     # connection mid-close (the documented CPython 3.14 sqlite segfault).
     with activity._LOCK:
