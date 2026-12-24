@@ -12,7 +12,7 @@ import {
   accounts, alerts, currentFilter, dismissedAlertIds, dismissedNeedsPids, moveTargets, projects, railSelection, tracks, windows,
 } from "../../store.js";
 import { prefsSignal } from "../../prefs.js";
-import { PaneHeader } from "../Detail.jsx";
+import { PaneHeader, PaneRecoveryBar } from "../Detail.jsx";
 import { closePaneMenu, openPaneMenu, PaneMenu } from "../PaneMenu.jsx";
 import { Rail } from "../Rail.jsx";
 import { paneRowClick } from "../RailRows.jsx";
@@ -419,7 +419,7 @@ describe("<Rail> Next queue", () => {
     expect(html).not.toContain("need_human");
     // The name is the card's button; a role=button card would hide its × from
     // a screen reader.
-    expect(html).toContain('<button class="next-name" aria-label="weighting, needs approval: Allow Bash: uv run pytest -x">');
+    expect(html).toMatch(/<button class="next-name" aria-label="weighting, needs approval: Allow Bash: uv run pytest -x, waiting [^"]+">/);
     expect(html).not.toContain('role="button"');
     expect(html).not.toContain("next-x");   // a live question leaves on its own
   });
@@ -454,6 +454,30 @@ describe("<Rail> Next queue", () => {
     expect(html).toContain('<button class="next-x" title="mark seen without opening it" aria-label="mark done-1 seen">');
     // Every done card at once, folded ones included.
     expect(html).toContain('<button class="next-all-seen" title="mark all 5 finished cards seen without opening them">mark all seen</button>');
+  });
+
+  it("explains the NextCard age chip on hover and in aria-label for asks and done cards (THI-427)", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    const now = Math.floor(Date.now() / 1000);
+    windows.value = [
+      paneWin({
+        pid: "a1", index: 0, target: "managed:0", name: "asking", pane_id: "%1",
+        state: "needs-input", waiting_for: "permission prompt", needs_since: now - 180,
+      }),
+      paneWin({
+        pid: "d1", index: 1, target: "managed:1", name: "finished", pane_id: "%2",
+        state: "done", completed_at: now - 300,
+      }),
+    ];
+    const html = render(<Rail />);
+    const cards = html.split('<div class="next-card ').slice(1).map((c) => c.split('<div class="next-words"')[0]);
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toContain('<span class="rail-age wait-fresh" title="how long it has waited for you">3m</span>');
+    expect(cards[0]).toContain('aria-label="asking, needs approval: Waiting for your approval., waiting 3m"');
+    expect(cards[1]).toContain('<span class="rail-age" title="since its last turn finished">5m</span>');
+    expect(cards[1]).toContain('aria-label="finished, done: Finished., finished 5m ago"');
   });
 
   it("offers mark all seen only with two or more done cards: one card's × already does it", () => {
@@ -594,6 +618,35 @@ describe("delegation lineage placement", () => {
     expect(errHtml).toContain('class="header-state-unknown"');
     expect(errHtml).toContain("dashboard can't observe this pane (capture failed)");
   });
+
+  it("spells out the context window denominator and hover tooltip in the detail header (THI-427)", () => {
+    const base = { pid: "p1", index: 0, target: "managed:0", pane_id: "%1" };
+
+    const with200k = render(<PaneHeader w={paneWin({ ...base, context_pct: 42, ctx_window: 200000 })} />);
+    expect(with200k).toContain('<span class="header-ctx" title="42% of 200k context window used">42% of 200k</span>');
+
+    const with1M = render(<PaneHeader w={paneWin({
+      ...base, context_pct: 66, ctx_window: 1000000,
+      ctx_hint: "carrying 664k of a 1M context; clearing pays back in ~2 calls",
+    })} />);
+    expect(with1M).toContain(
+      '<span class="header-ctx" title="carrying 664k of a 1M context; clearing pays back in ~2 calls">66% of 1M</span>',
+    );
+
+    const noWindow = render(<PaneHeader w={paneWin({ ...base, context_pct: 42 })} />);
+    expect(noWindow).toContain('<span class="header-ctx" title="42% of context window used">42%</span>');
+  });
+
+  it("spells out the context window denominator in PaneRecoveryBar when known (THI-427)", () => {
+    const base = { pid: "p1", index: 0, target: "managed:0", pane_id: "%1", agent: "claude", state: "idle", context_pct: 90 };
+
+    const with200k = render(<PaneRecoveryBar w={paneWin({ ...base, ctx_window: 200000 })} />);
+    expect(with200k).toContain("Context at 90% of 200k");
+
+    const withoutWindow = render(<PaneRecoveryBar w={paneWin({ ...base, ctx_window: null })} />);
+    expect(withoutWindow).toContain("Context at 90%</strong>");
+    expect(withoutWindow).not.toContain("90% of ");
+  });
 });
 
 describe("<Rail> unobservable (unknown) panes", () => {
@@ -652,9 +705,28 @@ describe("<Rail> context chip", () => {
     expect(html).toContain("ctx-hot");
     expect(html).toContain("clearing pays for itself");
   });
+
+  it("shows the window denominator and tooltip on compact and expanded rail context chips (THI-427)", () => {
+    projects.value = [];
+    tracks.value = [];
+    windows.value = [{
+      pid: "p1", session: "managed", index: 0, target: "managed:0", name: "worker",
+      agent: "claude", state: "idle", track_id: "t1", track_name: "myproj",
+      repo_key: "/dev/myproj", repo_label: "myproj", branch: "master",
+      cwd: "/dev/myproj", worktree_affiliation: aff("at-pin"), pane_id: "%1",
+      context_pct: 65, ctx_window: 200000,
+    }];
+    const compact = render(<Rail />);
+    expect(compact).toContain('<span class="pane-mini-ctx ctx-warn" title="65% of 200k context window used">65%/200k</span>');
+
+    railSelection.value = "pane:p1";
+    const expanded = render(<Rail />);
+    railSelection.value = null;
+    expect(expanded).toContain('<span class="pane-pill pane-pill-ctx ctx-warn" title="65% of 200k context window used">65%/200k</span>');
+  });
 });
 
-import { ctxClass } from "../ctxBand.js";
+import { ctxClass, ctxTitle, ctxWindowLabel } from "../ctxBand.js";
 import { ctxChipText } from "../RailRows.jsx";
 
 describe("ctxClass", () => {
@@ -686,12 +758,39 @@ describe("ctxChipText", () => {
     expect(ctxChipText({ context_pct: 72, ctx_tokens: 600000 })).toBe("72%");
   });
 
+  it("appends the context window denominator when ctx_window is provided", () => {
+    expect(ctxChipText({ context_pct: 42, ctx_window: 200000 })).toBe("42%/200k");
+    expect(ctxChipText({ context_pct: 42, ctx_window: 1000000 })).toBe("42%/1M");
+    expect(ctxChipText({ context_pct: 42, model: "Opus 4.8 (1M context)", ctx_window: 1000000 })).toBe("42%/1M");
+    expect(ctxChipText({ context_pct: null, ctx_tokens: 664000, ctx_window: 1000000 })).toBe("664k/1M");
+  });
+
   it("falls back to tokens when the status line did not parse", () => {
     expect(ctxChipText({ context_pct: null, ctx_tokens: 600000 })).toBe("600k ctx");
   });
 
   it("returns null when there is nothing to show", () => {
     expect(ctxChipText({})).toBe(null);
+  });
+});
+
+describe("ctxWindowLabel and ctxTitle", () => {
+  it("formats ctx_window directly and ignores unparsed model strings", () => {
+    expect(ctxWindowLabel({ ctx_window: 200000 })).toBe("200k");
+    expect(ctxWindowLabel({ ctx_window: 1000000 })).toBe("1M");
+    expect(ctxWindowLabel({ ctx_window: 2000000 })).toBe("2M");
+    expect(ctxWindowLabel({ ctx_window: 1500000 })).toBe("1500k");
+    expect(ctxWindowLabel({ ctx_window: 0 })).toBe(null);
+    expect(ctxWindowLabel({ ctx_window: -100 })).toBe(null);
+    expect(ctxWindowLabel({ model: "Opus 4.7 (1M context)" })).toBe(null);
+    expect(ctxWindowLabel({ model: "Sonnet 4.6" })).toBe(null);
+  });
+
+  it("prefers ctx_hint and falls back to a human sentence with the denominator", () => {
+    expect(ctxTitle({ context_pct: 42, ctx_window: 200000, ctx_hint: "custom hint" })).toBe("custom hint");
+    expect(ctxTitle({ context_pct: 42, ctx_window: 200000 })).toBe("42% of 200k context window used");
+    expect(ctxTitle({ context_pct: 42 })).toBe("42% of context window used");
+    expect(ctxTitle({})).toBe("context window used");
   });
 });
 

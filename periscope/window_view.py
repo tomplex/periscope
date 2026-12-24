@@ -25,6 +25,7 @@ from periscope.channels import channel_state_for
 from periscope.codex_sessions import codex_home
 from periscope.codex_state import reconcile_codex_state, rollout_edge_for
 from periscope.config import MEM_BAD_MB, MEM_WARN_AGE_S, MEM_WARN_MB
+from periscope.cost_pressure import context_window_for_display_model
 from periscope.git_pr import (
     cached_git_state,
     cached_linked_pr_state,
@@ -774,5 +775,11 @@ def build_window_view(
         "launch_effort": pane_efforts.get(pane_id),
         "session_effort": _while_live(set_effort),
         "session_model": _while_live(set_model),
+        # Context window denominator (200_000 vs 1_000_000) when STATUS_RE
+        # parsed a Claude model; annotate_cost_pressure fills it from the
+        # transcript sample when STATUS_RE did not match (THI-427).
+        "ctx_window": context_window_for_display_model(parsed.get("model"))
+        if parsed.get("agent") == "claude"
+        else None,
     }
     return view, stamp_update

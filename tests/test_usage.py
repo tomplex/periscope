@@ -1127,6 +1127,130 @@ def test_annotate_respects_fresh_session_model_until_post_switch_turn(monkeypatc
     usage.annotate_cost_pressure([view2])
     assert view2["context_pct"] == 55
     assert view2["model"] == "Sonnet 4.6"
+    assert view2["ctx_window"] == 200_000
+
+
+def test_annotate_stamps_ctx_window_and_names_it_in_ctx_hint(monkeypatch):
+    """THI-427: annotate_cost_pressure stamps ctx_window (1M vs 200k) and
+    includes the denominator in ctx_hint for both STATUS_RE and fallback panes."""
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=600_000, base_ctx=50_000, pace=8.0, last_ts=now, model="claude-opus-4-7"
+            ),
+            "%2": cost_pressure.CostSample(
+                cur_ctx=180_000, base_ctx=20_000, pace=0.5, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%3": cost_pressure.CostSample(
+                cur_ctx=120_000, base_ctx=40_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%4": cost_pressure.CostSample(
+                cur_ctx=50_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+        },
+    )
+    views = [
+        {"pane_id": "%1", "agent": "claude", "context_pct": 60, "model": "Opus 4.7 (1M context)"},
+        {"pane_id": "%2", "agent": "claude", "context_pct": None, "model": None},
+        {"pane_id": "%3", "agent": "claude", "context_pct": None, "model": None},
+        # Fresh session (debt == 0, no ctx_class/ctx_hint) still gets ctx_window
+        {"pane_id": "%4", "agent": "claude", "context_pct": None, "model": None},
+    ]
+    usage.annotate_cost_pressure(views)
+    assert views[0]["ctx_window"] == 1_000_000
+    assert "600k of a 1M context" in views[0]["ctx_hint"]
+    assert views[1]["ctx_window"] == 200_000
+    assert "180k of a 200k context" in views[1]["ctx_hint"]
+    assert views[2]["ctx_window"] == 200_000
+    assert "(120k of 200k)" in views[2]["ctx_hint"]
+    assert views[3]["ctx_window"] == 200_000
+    assert "ctx_hint" not in views[3]
+
+
+def test_annotate_upgrades_bare_display_model_when_observed_ctx_or_config_proves_1m(monkeypatch):
+    """THI-427 regression: a bare STATUS_RE label (pre-stamped ctx_window=200k
+    or unrecognized custom label) must upgrade to 1M when cur_ctx > 200k or a
+    matching [1m] config applies, while explicit (200k/1M context) tags hold."""
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=350_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%2": cost_pressure.CostSample(
+                cur_ctx=150_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%3": cost_pressure.CostSample(
+                cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%4": cost_pressure.CostSample(
+                cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-opus-4-7"
+            ),
+            "%5": cost_pressure.CostSample(
+                cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+        },
+    )
+    monkeypatch.setattr(usage.session_status, "pane_models", lambda: {"%3": "sonnet[1m]", "%4": "opus[1m]"})
+    views = [
+        # Bare "Sonnet 4.6" pre-stamped with 200k, but observed cur_ctx=350k proves 1M
+        {
+            "pane_id": "%1",
+            "agent": "claude",
+            "context_pct": 35,
+            "model": "Sonnet 4.6",
+            "ctx_window": 200_000,
+        },
+        # Bare "claude-sonnet-4-6" with session_model="sonnet[1m]" and cur_ctx=150k -> 1M
+        {
+            "pane_id": "%2",
+            "agent": "claude",
+            "context_pct": 15,
+            "model": "claude-sonnet-4-6",
+            "session_model": "sonnet[1m]",
+            "ctx_window": 200_000,
+        },
+        # need_fallback=False with unrecognized "custom-proxy" and pane_models returning sonnet[1m]
+        {
+            "pane_id": "%3",
+            "agent": "claude",
+            "context_pct": 10,
+            "model": "custom-proxy",
+            "ctx_window": None,
+        },
+        # Explicit (200k context) with cur_ctx <= 200k stays 200k despite stale Opus 4.7 sample
+        {
+            "pane_id": "%4",
+            "agent": "claude",
+            "context_pct": 50,
+            "model": "Sonnet 4.6 (200k context)",
+            "ctx_window": 200_000,
+        },
+        # Pre-stamped 1M with explicit (1M context) stays 1M despite stale Sonnet sample
+        {
+            "pane_id": "%5",
+            "agent": "claude",
+            "context_pct": 10,
+            "model": "Opus 4.7 (1M context)",
+            "ctx_window": 1_000_000,
+        },
+    ]
+    usage.annotate_cost_pressure(views)
+    assert views[0]["ctx_window"] == 1_000_000
+    assert "350k of a 1M context" in views[0]["ctx_hint"]
+    assert views[1]["ctx_window"] == 1_000_000
+    assert "(150k of 1M)" in views[1]["ctx_hint"]
+    assert views[2]["ctx_window"] == 1_000_000
+    assert "(100k of 1M)" in views[2]["ctx_hint"]
+    assert views[3]["ctx_window"] == 200_000
+    assert "(100k of 200k)" in views[3]["ctx_hint"]
+    assert views[4]["ctx_window"] == 1_000_000
+    assert "(100k of 1M)" in views[4]["ctx_hint"]
 
 
 # --- Antigravity (Google) usage: shown, not routed -----------------------------

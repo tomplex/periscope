@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  activityAt, activityLabel, BODY, BRUNCH, clockLabel, codingMood, dayFlags, dayKey, gridCells, headlineAt, hourLabel,
-  isFirstDayOfSeason, LEGS, MEALS, moodReason, msUntilNextChange, noteKey, occasionAt, occasionShown, PASTIMES,
-  SCHEDULE, sceneKey, seasonAt, seasonStart, upNext, walledAt, WEEKEND,
+  activityAt, activityLabel, BODY, BRUNCH, CALM_MOOD_RULE, clockLabel, codingMood, dayFlags, dayKey, gridCells,
+  headlineAt, hourLabel, isFirstDayOfSeason, LEGS, MEALS, moodReason, msUntilNextChange, noteKey, occasionAt,
+  occasionShown, PASTIMES, SCHEDULE, sceneKey, seasonAt, seasonStart, upNext, walledAt, WEEKEND,
 } from "../tamagotchi.js";
 
 const at = (h, m = 0) => new Date(2026, 9, 21, h, m, 0, 0); // a Wednesday
@@ -807,5 +807,9 @@ describe("mood labels", () => {
     expect(moodReason({ mood: "grumpy", account: "b", meter: "session" }, "B")).toBe("session usage on account B is on track to hit its limit");
     expect(moodReason({ mood: "calm", account: null, meter: null }, null)).toBe(null);
     expect(moodReason({ mood: "grumpy", account: "default", meter: "week_all", atLimit: true }, null)).toBe("week usage has hit its limit");
+  });
+
+  it("spells out the calm / grumpy / furious thresholds in CALM_MOOD_RULE (THI-427)", () => {
+    expect(CALM_MOOD_RULE).toBe("mood: calm (grumpy at ≥100% projected, furious at ≥2× burn pace)");
   });
 });

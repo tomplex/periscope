@@ -27,7 +27,7 @@ import { multiAccount } from "../accounts.js";
 import { usage } from "../store.js";
 import { relTime } from "../util.js";
 import { BrandMark } from "./BrandMark.jsx";
-import { projectsPastLimit } from "./usageRules.js";
+import { HOT_PACE_MULT, projectsPastLimit } from "./usageRules.js";
 import { hiddenAlerts, isFableKey, summarizeAccounts, summarizeGoogle, wasteMark } from "./usageSummary.js";
 
 function fmtTokens(n) {
@@ -79,7 +79,7 @@ function paceLines(m) {
       : `${Math.floor(diff / 3600)}h ${Math.floor((diff % 3600) / 60)}m`;
     lines.push(`at current burn, limit in ~${dur} (${fmtClock(m.limit_at)})`);
   }
-  if (m.hot) lines.push("🔥 burning ≥2× the even-burn pace for this window");
+  if (m.hot) lines.push(`🔥 burning ≥${HOT_PACE_MULT}× the even-burn pace for this window`);
   return lines;
 }
 

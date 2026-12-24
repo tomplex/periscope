@@ -78,6 +78,18 @@ export function unknownReason(w) {
     : "dashboard can't observe this agent right now";
 }
 
+const AGE_TITLES = {
+  working: "working now",
+  asks: "how long it has waited for you",
+  done: "since its last turn finished",
+};
+
+// Tooltip for a pane's age chip in both the rail row (RailRows.rowAge) and
+// its Next card (AttentionSections.NextCard).
+export function ageTitle(kind) {
+  return AGE_TITLES[kind] || AGE_TITLES.done;
+}
+
 // A Next card's words (attention.buildNext's entry): `lead` is what the agent
 // said, or the closest thing periscope can read; `code` is a command to show
 // in mono after it; `reason` is why the pane is in the queue.

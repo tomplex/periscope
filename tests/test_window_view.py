@@ -1727,6 +1727,30 @@ def test_miss_logger_ignores_already_retired_rows_in_lookback_band(mocker, clean
     assert not [r for r in caplog.records if "too narrow" in r.getMessage()]
 
 
+def test_view_stamps_ctx_window_from_status_line_model(mocker, clean_state):
+    """THI-427: STATUS_RE model labels expose ctx_window (1M vs 200k) even
+    before transcript cost pressure attaches; non-Claude panes stay None."""
+    from periscope.window_view import build_window_view
+
+    _stub_subsystems(
+        mocker,
+        pane_content="hello\n  24% | ↑235k ↓479 | $17.04 | Opus 4.7 (1M context)\n",
+    )
+    view_1m, _ = build_window_view(_window(pid="p1", pane_id="%1", index=0), now_ts=1000)
+    assert view_1m["ctx_window"] == 1_000_000
+
+    _stub_subsystems(
+        mocker,
+        pane_content="hello\n  42% | ↑84k ↓479 | $1.20 | Sonnet 4.6\n",
+    )
+    view_200k, _ = build_window_view(_window(pid="p2", pane_id="%2", index=1), now_ts=1000)
+    assert view_200k["ctx_window"] == 200_000
+
+    _stub_subsystems(mocker, pane_content="$ ls\n")
+    view_shell, _ = build_window_view(_window(pid="p3", pane_id="%3", index=2), now_ts=1000)
+    assert view_shell["ctx_window"] is None
+
+
 # --- verbatim question on live needs-input panes ----------------------------
 
 
