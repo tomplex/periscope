@@ -136,7 +136,7 @@ async function reorderTabs(dragChildKey, targetChildKey, trackKey, insertAfter) 
 // Move a tab into another track (cross-track pane drag). Re-tags server-side;
 // the next poll re-merges the pane under the destination track.
 async function moveTabToTrack(w, trackId) {
-  await apiCall("move tab", `/api/tracks/move-tab?track_id=${encodeURIComponent(trackId)}`, {
+  await apiCall("move pane", `/api/tracks/move-tab?track_id=${encodeURIComponent(trackId)}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pid: w.pid }),
   });
@@ -162,11 +162,11 @@ function isValidDropTarget(drag, target) {
 // tile while the pointer is in the column (or returns before /ws/state lands).
 export async function closePane(w) {
   const ok = await confirmDialog(
-    `Close tab "${paneLabel(w)}"?\n\nThis kills its tmux window.`,
+    `Close pane "${paneLabel(w)}"?\n\nThis kills its tmux window.`,
     { okLabel: "Close", danger: true }
   );
   if (!ok) return;
-  const res = await apiCall("close tab", `/api/window?${targetQuery(w.target)}`, { method: "DELETE" });
+  const res = await apiCall("close pane", `/api/window?${targetQuery(w.target)}`, { method: "DELETE" });
   if (!res) return;
   batch(() => {
     windows.value = (windows.value || []).filter((x) => (!w.pid || x.pid !== w.pid) && x.target !== w.target);
@@ -229,7 +229,7 @@ async function openInEditor(w) {
 // rename pins on its own (server-side); this is the release, plus a way to
 // keep a generated name you happen to like.
 async function toggleNamePin(w) {
-  await apiCall("pin tab name", "/api/name-pin", {
+  await apiCall("pin pane name", "/api/name-pin", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pid: w.pid, pinned: !w.name_pinned }),
@@ -239,7 +239,7 @@ async function toggleNamePin(w) {
 // For a rail card and a lean tile alike.
 export async function renamePane(w, next) {
   if (!w.target) return;
-  await apiCall("rename tab", `/api/rename?${targetQuery(w.target)}`, {
+  await apiCall("rename pane", `/api/rename?${targetQuery(w.target)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: next }),
@@ -354,7 +354,7 @@ export function Rail() {
       .map((w) => paneLabel(w));
     const list = tabs.length ? `\n\n• ${tabs.join("\n• ")}` : "";
     const ok = await confirmDialog(
-      `Tear down track "${label}"?\n\nThis kills ${tabs.length} tab${tabs.length === 1 ? "" : "s"} (their tmux windows):${list}`,
+      `Tear down track "${label}"?\n\nThis kills ${tabs.length} pane${tabs.length === 1 ? "" : "s"} (their tmux windows):${list}`,
       { okLabel: "Tear down", danger: true }
     );
     if (!ok) return;
@@ -516,7 +516,7 @@ export function Rail() {
               ? "Loading sessions…"
               : !tmuxRunning.value
                 ? "tmux is not running"
-                : <>No tmux windows found. Press <code>⌘K</code> to start one.</>}
+                : <>No panes found. Press <code>⌘K</code> to start one.</>}
           </div>
         </div>
         {!LEAN && (

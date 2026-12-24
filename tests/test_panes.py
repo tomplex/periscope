@@ -2374,3 +2374,95 @@ def test_antigravity_progress_block_leaves_out_tips_and_queued_messages(screen, 
     _, progress = antigravity_screen((_AGY_FIXTURES / f"{screen}.txt").read_text())
     assert "Running command..." in progress[0]
     assert absent not in "\n".join(progress)
+
+
+# ── Verbatim question extraction ─────────────────────────────────────────
+
+
+def test_parse_choice_dialog_question_reads_ask_user_question_variants():
+    assert parse_pane(_ASK)["question"] == "Which database should I use?"
+    assert parse_pane(_ASK_YES)["question"] == "Do you want to run npm publish now?"
+
+    # Cursor moved to option 2, multi-line wrapped question, multi-tab header.
+    wrapped = "\n".join(
+        [
+            _RULE,
+            " ← ☐ Storage  ☐ Auth  ✔ Submit →",
+            "",
+            "Should we store the cache in SQLite",
+            "or keep it in memory across restarts?",
+            "",
+            "  1. SQLite",
+            "❯ 2. In memory",
+            "",
+            _ASK_FOOTER,
+        ]
+    )
+    assert (
+        parse_pane(wrapped)["question"] == "Should we store the cache in SQLite or keep it in memory across restarts?"
+    )
+
+    # Fails closed when there is no column-0 rule above option 1, or when
+    # scrollback sits between the rule and option 1.
+    no_rule = "⏺ Some prose\nWhich one?\n❯ 1. A\n  2. B\n" + _ASK_FOOTER
+    assert parse_pane(no_rule)["question"] is None
+    rule_above_scrollback = "\n".join([_RULE, "⏺ Earlier reply", "Which one?", "❯ 1. A", "  2. B", _ASK_FOOTER])
+    assert parse_pane(rule_above_scrollback)["question"] is None
+
+
+def test_parse_pane_question_for_permission_dialogs_only_uses_specific_file_questions():
+    assert parse_pane(_dialog("write.txt"))["question"] == "Do you want to create notes.md?"
+    assert parse_pane(_dialog("edit.txt"))["question"] == "Do you want to make this edit to notes.md?"
+    # Bash's generic "Do you want to proceed?" adds nothing over the fallback.
+    assert parse_pane(_dialog("bash.txt"))["question"] is None
+
+
+def test_parse_pane_question_extracts_final_paragraph_of_soft_question_without_chrome():
+    screen = "\n".join(
+        [
+            "⏺ I compared dev and staging configs and they diverge on line 42.",
+            "",
+            "  Should I keep the new timeout",
+            "  or revert to 5s?",
+            "✻ Brewed for 8s",
+            _RULE,
+            "❯ ",
+            _RULE,
+            "  24% | ↑235k ↓479 | $17.04 | Opus 4.7 (1M context)",
+            "  should this footer leak?",
+        ]
+    )
+    parsed = parse_pane(screen)
+    assert parsed["asked_question"] is True
+    assert parsed["question"] == "Should I keep the new timeout or revert to 5s?"
+
+    # Single-paragraph wrapped question strips leading ⏺ cleanly.
+    single = "\n".join(["⏺ Should I deploy", "  to staging?", "✻ Brewed for 3s", _RULE, "❯ ", _RULE])
+    assert parse_pane(single)["question"] == "Should I deploy to staging?"
+
+    # A tool header ending in '?' is never a question.
+    tool_q = "\n".join(['⏺ periscope - notify (MCP)(message: "ok?")', "✻ Brewed for 2s", _RULE, "❯ ", _RULE])
+    parsed_tool = parse_pane(tool_q)
+    assert parsed_tool["asked_question"] is False
+    assert parsed_tool["question"] is None
+
+    # A tool-ending turn (⎿ above ✻) must not walk back into an earlier turn's '?'.
+    tool_turn = "\n".join(
+        [
+            "⏺ Earlier question?",
+            "✻ Brewed for 5s",
+            "⏺ Bash(echo ok)",
+            "  ⎿  ok",
+            "✻ Brewed for 2s",
+            _RULE,
+            "❯ ",
+            _RULE,
+        ]
+    )
+    parsed_tool_turn = parse_pane(tool_turn)
+    assert parsed_tool_turn["asked_question"] is False
+    assert parsed_tool_turn["question"] is None
+
+    # Non-question idle pane publishes no question.
+    idle = "⏺ Merged the PR.\n✻ Brewed for 3s\n" + _RULE + "\n❯ \n" + _RULE + "\n"
+    assert parse_pane(idle)["question"] is None

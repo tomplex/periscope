@@ -678,7 +678,7 @@ function EmptyDetail() {
     <div id="detail-empty" class="detail-empty">
       <div class="detail-empty-card">
         <p>
-          Select a tab on the left, or{" "}
+          Select a pane on the left, or{" "}
           <button id="detail-empty-add" onClick={() => window.__periscopeOpenOmnibox?.()}>
             + open
           </button>{" "}

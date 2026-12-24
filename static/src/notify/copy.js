@@ -103,7 +103,7 @@ export function nextWords(entry) {
         ? { lead: `Allow ${toolLabel(perm.tool)}:`, code: perm.summary, reason }
         : { lead: `Allow ${toolLabel(perm.tool)}?`, code: null, reason };
     }
-    return { lead: message || needsBody(w), code: null, reason };
+    return { lead: message || w?.question || needsBody(w), code: null, reason };
   }
   if (kind === "broken") {
     if (brokenCause(w) === "api") return { lead: "Hit an API error and has written nothing since.", code: null, reason };
@@ -141,7 +141,7 @@ export function payloadFor(ev, ctx = {}) {
       }
       return {
         ...base, title: `${pane(w)} needs you`, subtitle: where(w),
-        body: needsBody(w),
+        body: w.question ? clip(w.question, 180) : needsBody(w),
         category: "needs_dialog", data: { open: "pane", pid: w.pid },
       };
     }

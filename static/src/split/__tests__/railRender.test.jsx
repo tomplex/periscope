@@ -9,7 +9,7 @@
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  accounts, alerts, dismissedAlertIds, dismissedNeedsPids, moveTargets, projects, railSelection, tracks, windows,
+  accounts, alerts, currentFilter, dismissedAlertIds, dismissedNeedsPids, moveTargets, projects, railSelection, tracks, windows,
 } from "../../store.js";
 import { prefsSignal } from "../../prefs.js";
 import { PaneHeader, PaneRecoveryBar } from "../Detail.jsx";
@@ -23,10 +23,12 @@ const aff = (kind, label = null) => ({ kind, label });
 afterEach(() => {
   vi.useRealTimers();
   alerts.value = [];
+  currentFilter.value = "all";
   dismissedAlertIds.value = new Set();
   dismissedNeedsPids.value = new Set();
   accounts.value = [];
   moveTargets.value = {};
+  railSelection.value = null;
   prefsSignal.value = { ...prefsSignal.value, ui: {} };
 });
 
@@ -60,9 +62,12 @@ describe("<Rail> render smoke", () => {
 
     expect(html).toContain("myproj");        // single-branch track row label
     expect(html).toContain("Feature");       // multi-branch track row label
-    expect(html).toContain("⧉ other/master"); // off-repo chip on a track tab
+    expect(html).toContain("⌂ other/master"); // off-repo chip on a track pane (distinct from goal track ⧉)
+    expect(html).not.toContain("⧉ other/master");
     expect(html).not.toContain("wt-row");    // no branch rows: no branch is shared
     expect(html.split("rail-track-add").length - 1).toBe(2);  // + on each track header
+    expect(html).toContain('aria-label="new pane in myproj"');
+    expect(html).toContain('title="kill this pane"');
     expect(html).toContain('<span class="rail-icon icon-claude" title="Claude">✻</span>');
   });
 
@@ -230,8 +235,38 @@ describe("<Rail> render smoke", () => {
 
     expect(html.split("sts2-seed-finder").length - 1).toBeGreaterThanOrEqual(2);  // labels collide
     expect(html).toContain('title="project"');   // repo-default icon
-    expect(html).toContain('title="track"');     // goal-track icon
+    expect(html).toContain('title="track">⧉</span>');     // goal-track icon keeps ⧉
     expect(html.split("rail-track-menu-btn").length - 1).toBe(1);  // goal track only
+  });
+
+  it("dims non-matching panes under a state filter while keeping a selected dimmed pane expanded", () => {
+    projects.value = [];
+    tracks.value = [];
+    const pane = (over) => ({
+      session: "managed", agent: "claude", state: "idle", track_id: "/dev/myproj", track_name: "myproj",
+      repo_key: "/dev/myproj", repo_label: "myproj", branch: "master", cwd: "/dev/myproj",
+      worktree_affiliation: aff("at-pin"), status_rail: "waiting quietly", ...over,
+    });
+    windows.value = [
+      pane({ pid: "w1", index: 0, target: "managed:0", name: "active-work", state: "working", pane_id: "%1" }),
+      pane({ pid: "i1", index: 1, target: "managed:1", name: "idle-unselected", state: "idle", pane_id: "%2" }),
+      pane({ pid: "i2", index: 2, target: "managed:2", name: "idle-selected", state: "idle", pane_id: "%3" }),
+    ];
+    currentFilter.value = "working";
+    railSelection.value = "pane:i2";
+
+    const html = render(<Rail />);
+    const paneRows = [...html.matchAll(/<div class="(rail-row child-row pane-row [^"]*)"/g)].map((m) => m[1]);
+    expect(paneRows).toHaveLength(3);
+    // Matching working pane: neither dimmed nor expanded.
+    expect(paneRows[0]).not.toContain("rail-dim");
+    expect(paneRows[0]).not.toContain("pane-expanded");
+    // Unselected idle pane: dimmed and NOT expanded (so CSS compacts it).
+    expect(paneRows[1]).toContain("rail-dim");
+    expect(paneRows[1]).not.toContain("pane-expanded");
+    // Selected idle pane: dimmed AND expanded (keeps metadata/footer visible).
+    expect(paneRows[2]).toContain("rail-dim");
+    expect(paneRows[2]).toContain("pane-expanded");
   });
 });
 
@@ -298,6 +333,42 @@ describe("<Rail> awaiting-reply marker", () => {
     expect(html).toContain('<button type="button" class="next-title" aria-expanded="false"');
     expect(html).toContain('<span class="next-count count-asks">1</span>');
     expect(html).not.toContain("next-card");
+  });
+
+  it("renders inline Allow/Deny on verifiable permissions, Reply on need_human/soft questions, and verbatim questions on AskUserQuestion", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [ask({ target: "managed:1", name: "event-pane", ts: 120, message: "Ship staging first?" })];
+    windows.value = [
+      paneWin({
+        pid: "perm", index: 0, target: "managed:0", name: "perm-pane", state: "needs-input",
+        waiting_for: "permission prompt", needs_since: 100,
+        pending_permission: { request_id: "req1", tool: "Bash", summary: "uv run pytest" },
+      }),
+      paneWin({ pid: "ev", index: 1, target: "managed:1", pane_id: "%2", name: "event-pane", state: "idle" }),
+      paneWin({
+        pid: "soft", index: 2, target: "managed:2", pane_id: "%3", name: "soft-pane", state: "needs-input",
+        asked_question: true, waiting_for: null, needs_since: 150, question: "Revert timeout to 5s?",
+      }),
+      paneWin({
+        pid: "ask", index: 3, target: "managed:3", pane_id: "%4", name: "ask-pane", state: "needs-input",
+        waiting_for: "approve AskUserQuestion", needs_since: 200, question: "Which database should I use?",
+      }),
+    ];
+    // Fold limit is 3: test perm + ev + soft visible (reply on both ev and soft), then ask alone.
+    const html = render(<Rail />);
+    expect(html).toContain('data-action="allow"');
+    expect(html).toContain('data-action="deny"');
+    expect(html).toContain("Revert timeout to 5s?");
+    expect(html.split('data-action="allow"').length - 1).toBe(1);
+    expect(html.split('class="next-reply-input"').length - 1).toBe(2);
+
+    // AskUserQuestion shows its verbatim question and offers no inline controls (open-only).
+    alerts.value = [];
+    windows.value = [windows.value[3]];
+    const askHtml = render(<Rail />);
+    expect(askHtml).toContain("Which database should I use?");
+    expect(askHtml).not.toContain("next-actions");
   });
 
   it("stops asking on the row and in the strip once its soft question is opened, as Next does", () => {
@@ -769,10 +840,10 @@ describe("<Rail> tab colours", () => {
     railSelection.value = "pane:p1";
     withPrefs({ p1: { colour: "iris" } }, { tab_colour_names: { iris: "ci" } });
     let html = render(<Rail />);
-    expect(html).toContain('<span class="pane-pill pane-pill-colour" title="this tab\'s color">ci</span>');
+    expect(html).toContain('<span class="pane-pill pane-pill-colour" title="this pane\'s color">ci</span>');
     withPrefs({ p1: { colour: "iris" } });
     html = render(<Rail />);
-    expect(html).toContain('title="this tab\'s color">Iris</span>');
+    expect(html).toContain('title="this pane\'s color">Iris</span>');
   });
 
   it("names no colour on a plain selected card", () => {
@@ -798,7 +869,7 @@ describe("<Rail> tab colours", () => {
     const html = render(<><Rail /><PaneMenu /></>);
     expect(html).toContain("Actions for <b>worker</b>");
     expect(html).toMatch(/aria-checked="true" aria-label="ci"[^>]*class="pane-menu-swatch active"/);
-    expect(html).toContain("<b>ci</b><span>Iris</span><span>· 2 tabs</span>");
+    expect(html).toContain("<b>ci</b><span>Iris</span><span>· 2 panes</span>");
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain("rail-row child-row pane-row pane-blip-idle tab-colour tab-colour-iris is-menu-open");
     expect(html.match(/role="menuitemradio"/g)).toHaveLength(7);   // six colours + No colour

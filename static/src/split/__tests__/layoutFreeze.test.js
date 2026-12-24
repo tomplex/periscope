@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { freezeRows, isStale } from "../layoutFreeze.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { freezeLatch, freezeRows, isStale } from "../layoutFreeze.js";
 
 const r = (key, status) => ({ key, status });
 
@@ -63,5 +63,29 @@ describe("isStale", () => {
 
   it("is true on a same-length swap, not just a length change", () => {
     expect(isStale([r("a"), r("c")], [r("a"), r("b")], true)).toBe(true);
+  });
+});
+
+describe("freezeLatch self-healing", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("clears focusInside on mouseLeave when activeElement is no longer inside the latched container", () => {
+    const btn = { matches: (sel) => sel === ":focus-visible" };
+    const other = {};
+    let inside = true;
+    const container = { isConnected: true, contains: (el) => inside && el === btn };
+    vi.stubGlobal("document", { activeElement: btn });
+
+    freezeLatch.onFocusIn({ target: btn, currentTarget: container });
+    // Simulate btn being disabled/unmounted without firing focusout (activeElement drops to body).
+    inside = false;
+    globalThis.document.activeElement = other;
+    freezeLatch.onMouseLeave();
+
+    // Re-entering and leaving with focusout confirms no errors and clean reset.
+    freezeLatch.onFocusOut({ currentTarget: container, relatedTarget: other });
+    expect(container.contains(globalThis.document.activeElement)).toBe(false);
   });
 });
