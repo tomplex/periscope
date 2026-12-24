@@ -10,11 +10,25 @@ import { nextWords } from "../notify/copy.js";
 import * as prefs from "../prefs.js";
 import { dismissedNeedsPids, dismissedReadyPids, windows } from "../store.js";
 import { AGENT_META, paneLabel, relTime, shortestUniqueSuffix } from "../util.js";
-import { alertItems, dismissalFor, markDoneCardsSeen, nextEntries, openNextEntry, revealPane, selectPane } from "./alertFeed.js";
-import { buildActivity, prunedStateDismissals, resolvePinned, waitTier } from "./attention.js";
+import {
+  alertItems,
+  attnCursorKey,
+  clearAttentionCursor,
+  clearReplyFocusRequest,
+  dismissalFor,
+  markDoneCardsSeen,
+  nextEntries,
+  openNextEntry,
+  permActionStatus,
+  replyFocusRequest,
+  revealPane,
+  selectPane,
+} from "./alertFeed.js";
+import { buildActivity, prunedPermActionStatus, prunedStateDismissals, resolvePinned, waitTier } from "./attention.js";
 import { useFrozenRows } from "./layoutFreeze.js";
 import { PaneInlineActions } from "./PaneInlineActions.jsx";
 import { shownTabColour, tabColourClass } from "./PaneMenu.jsx";
+import { railHidden } from "./panels.js";
 import { SectionHeader } from "./SectionHeader.jsx";
 
 // Cards shown before the rest fold into "+N".
@@ -34,11 +48,15 @@ function entryName(e) {
 // The whole card opens its pane on click; the name is the button a keyboard or
 // screen reader reaches (a role=button card would hide its × from them), and
 // its click bubbles to the card's.
-function NextCard({ e, blip, track, nowS, onOpen, onDismiss, onActed }) {
+function NextCard({ e, blip, track, nowS, isAttnActive, onOpen, onDismiss, onActed }) {
   const { lead, code, reason } = nextWords(e);
   const meta = AGENT_META[e.w?.agent] || AGENT_META.claude;
   return (
-    <div class={`next-card pane-blip-${blip}${tabColourClass(e.w && shownTabColour(e.w.pid))}`} onClick={onOpen}>
+    <div
+      class={`next-card pane-blip-${blip}${isAttnActive ? " is-attn-active" : ""}${tabColourClass(e.w && shownTabColour(e.w.pid))}`}
+      data-attn-key={e.key}
+      onClick={onOpen}
+    >
       <span class="pane-stripe" aria-hidden="true"></span>
       <div class="next-head">
         <span class={`rail-icon ${meta.className}`} title={meta.label}>{meta.glyph}</span>
@@ -91,14 +109,16 @@ export function NextQueue({ blipOf, trackOf }) {
     refocusAt.current = null;
   });
 
-  // Prune episode-scoped dismissals for panes that have left the relevant
-  // state, so the next question/completion re-surfaces. Runs after render
-  // (no signal write during it).
+  // Prune episode-scoped dismissals and answered permission ids for panes that
+  // have left the relevant state, so the next question/completion re-surfaces
+  // and permActionStatus stays bounded. Runs after render (no signal write during it).
   useEffect(() => {
     const nextNeeds = prunedStateDismissals(dismissedNeedsPids.value, live, "needs-input");
     if (nextNeeds.size !== dismissedNeedsPids.value.size) dismissedNeedsPids.value = nextNeeds;
     const nextReady = prunedStateDismissals(dismissedReadyPids.value, live, "done");
     if (nextReady.size !== dismissedReadyPids.value.size) dismissedReadyPids.value = nextReady;
+    const nextPerm = prunedPermActionStatus(permActionStatus.peek(), live);
+    if (nextPerm !== permActionStatus.peek()) permActionStatus.value = nextPerm;
   }, [windows.value]);
 
   function dismissFor(e, at) {
@@ -112,8 +132,39 @@ export function NextQueue({ blipOf, trackOf }) {
   // Collapsed from its title, as Pinned and Activity are; the lean blip column's
   // next group reads the same key. The title row stays: count, ⌘J, mark all seen.
   const collapsed = prefs.getRailCollapsed()["sec:next"] === true;
-  const shown = collapsed ? [] : showAll ? entries : entries.slice(0, NEXT_SHOWN);
+  const cursorKey = attnCursorKey.value;
+  const replyReq = replyFocusRequest.value;
+  const isRailHidden = railHidden.value;
+  const cursorIdx = cursorKey ? entries.findIndex((e) => e.key === cursorKey) : -1;
+  const expanded = showAll || cursorIdx >= NEXT_SHOWN;
+  const shown = collapsed ? [] : expanded ? entries : entries.slice(0, NEXT_SHOWN);
   const folded = collapsed ? [] : entries.slice(NEXT_SHOWN);
+
+  useEffect(() => {
+    if (!cursorKey || !section.current || isRailHidden || collapsed) return;
+    const card = [...section.current.querySelectorAll(".next-card")].find(
+      (el) => el.dataset.attnKey === cursorKey,
+    );
+    if (!card) return;
+    card.scrollIntoView?.({ block: "nearest" });
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (!replyFocusRequest.peek() && !card.contains(active)) {
+      card.querySelector(".next-name")?.focus?.({ preventScroll: false });
+    }
+  }, [cursorKey, collapsed, expanded, isRailHidden]);
+
+  useEffect(() => {
+    if (!replyReq || !section.current || isRailHidden) return;
+    const card = [...section.current.querySelectorAll(".next-card")].find(
+      (el) => el.dataset.attnKey === replyReq.key,
+    );
+    const input = card?.querySelector(".next-reply-input");
+    if (!input) return;
+    input.scrollIntoView?.({ block: "nearest" });
+    input.focus();
+    clearReplyFocusRequest(replyReq.seq);
+  }, [replyReq, entries.length, collapsed, expanded, isRailHidden]);
+
   // The cards on screen, folded ones included; a pane that finished while the
   // queue was held hasn't been seen. One card's × already does this.
   const done = entries.filter((e) => e.kind === "done");
@@ -150,14 +201,26 @@ export function NextQueue({ blipOf, trackOf }) {
           blip={e.w ? blipOf(e.w) : e.kind}
           track={e.w ? trackOf(e.w) : e.row?.session || ""}
           nowS={nowS}
+          isAttnActive={e.key === cursorKey}
           onOpen={() => openNextEntry(e)}
           onDismiss={dismissFor(e, at)}
           onActed={({ fromKeyboard } = {}) => { if (fromKeyboard) refocusAt.current = at; }}
         />
       ))}
       {folded.length > 0 && (
-        <button class="next-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-          {showAll ? "show fewer" : (
+        <button
+          class="next-more"
+          aria-expanded={expanded}
+          onClick={() => {
+            if (expanded) {
+              if (cursorIdx >= NEXT_SHOWN) clearAttentionCursor();
+              setShowAll(false);
+            } else {
+              setShowAll(true);
+            }
+          }}
+        >
+          {expanded ? "show fewer" : (
             <>
               <span class="next-more-n">+{folded.length}</span>
               <span class="next-more-list">{folded.map((e) => `${entryName(e)} ${nextWords(e).reason}`).join(" · ")}</span>

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { shortestUniqueSuffix } from "../../util.js";
 import {awaitingReplyByPid, brokenCause, buildActivity,
-  buildNeedsYou, buildNext, buildReady, buildRunning,
-  isCiFailing, isSoftQuestion, isStateUnknown, nextToOpen, paneBlip, prunedStateDismissals,resolvePinned, waitingPanes, waitTier,
+  buildNeedsYou, buildNext, buildReady, buildRunning, cardActionKind,
+  isCiFailing, isSoftQuestion, isStateUnknown, nextToOpen, paneBlip, permissionTargetFor, prunedPermActionStatus, prunedStateDismissals, replyTargetFor, resolveAttentionEntry, resolvePinned, stepNextCursor, waitingPanes, waitTier,
 } from "../attention.js";
 
 const win = (over = {}) => ({
@@ -452,5 +452,76 @@ describe("nextToOpen", () => {
   it("is null when nothing but the selected pane wants you", () => {
     expect(nextToOpen([], "a", new Set())).toBe(null);
     expect(nextToOpen([e("done:a", "a")], "a", new Set())).toBe(null);
+  });
+});
+
+describe("attention queue keyboard cursor helpers", () => {
+  const permEntry = {
+    key: "asks:pid:p1", kind: "asks",
+    w: win({ pid: "p1", agent: "claude", state: "needs-input", waiting_for: "permission prompt",
+      pending_permission: { request_id: "req1", tool: "Bash", summary: "ls" } }),
+  };
+  const replyEntry = {
+    key: "asks:pid:p2", kind: "asks",
+    w: win({ pid: "p2", agent: "claude", state: "idle" }),
+  };
+  const doneEntry = {
+    key: "done:pid:p3", kind: "done",
+    w: win({ pid: "p3", agent: "claude", state: "done" }),
+  };
+  const entries = [permEntry, replyEntry, doneEntry];
+
+  it("steps forward and backward across entries and wraps at both ends", () => {
+    expect(stepNextCursor([], null, 1)).toBeNull();
+    expect(stepNextCursor(entries, null, 1)).toBe("asks:pid:p1");
+    expect(stepNextCursor(entries, null, -1)).toBe("done:pid:p3");
+    expect(stepNextCursor(entries, "asks:pid:p1", 1)).toBe("asks:pid:p2");
+    expect(stepNextCursor(entries, "done:pid:p3", 1)).toBe("asks:pid:p1");
+    expect(stepNextCursor(entries, "asks:pid:p1", -1)).toBe("done:pid:p3");
+    expect(stepNextCursor(entries, "gone:key", 1)).toBe("asks:pid:p1");
+    expect(stepNextCursor(entries, "gone:key", -1)).toBe("done:pid:p3");
+  });
+
+  it("resolves active entries cleanly", () => {
+    expect(resolveAttentionEntry(entries, "asks:pid:p2")).toBe(replyEntry);
+    expect(resolveAttentionEntry(entries, "missing")).toBeNull();
+    expect(resolveAttentionEntry(entries, null)).toBeNull();
+  });
+
+  it("targets only a verifiable permission entry for `a` without approving another pane", () => {
+    expect(cardActionKind(permEntry)).toBe("permission");
+    expect(permissionTargetFor(entries, "asks:pid:p1")).toBe(permEntry);
+    expect(permissionTargetFor(entries, "asks:pid:p2")).toBeNull();
+    expect(permissionTargetFor(entries, "done:pid:p3")).toBeNull();
+    // Stale cursor key whose entry vanished must never fall through to entries[0].
+    expect(permissionTargetFor([permEntry, replyEntry], "asks:pid:gone")).toBeNull();
+    // No cursor active: approves top entry only if it is a verifiable permission.
+    expect(permissionTargetFor(entries, null)).toBe(permEntry);
+    expect(permissionTargetFor([replyEntry, permEntry], null)).toBeNull();
+  });
+
+  it("targets the active replyable entry or the first replyable entry when cursor is unset", () => {
+    expect(replyTargetFor(entries, "asks:pid:p2")).toBe(replyEntry);
+    expect(replyTargetFor(entries, "asks:pid:p1")).toBeNull();
+    // Stale cursor key whose entry vanished must never jump to another pane.
+    expect(replyTargetFor([permEntry, replyEntry], "asks:pid:gone")).toBeNull();
+    expect(replyTargetFor(entries, null)).toBe(replyEntry);
+    expect(replyTargetFor([permEntry, doneEntry], null)).toBeNull();
+  });
+
+  it("prunes answered permActionStatus entries no longer live while keeping live and in-flight ones", () => {
+    const status = { liveAns: "answered", staleAns: "answered", inFlight: "allow", inFlightDeny: "deny" };
+    const wins = [
+      win({ pid: "p1", pending_permission: { request_id: "liveAns" } }),
+      win({ pid: "p2", pending_permission: null }),
+    ];
+    expect(prunedPermActionStatus(status, wins)).toEqual({
+      liveAns: "answered",
+      inFlight: "allow",
+      inFlightDeny: "deny",
+    });
+    // Returns the same reference when nothing changed.
+    const unchanged = { liveAns: "answered", inFlight: "allow" };
+    expect(prunedPermActionStatus(unchanged, wins)).toBe(unchanged);
   });
 });

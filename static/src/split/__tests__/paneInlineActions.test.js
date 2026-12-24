@@ -1,12 +1,15 @@
+import { h } from "preact";
+import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { alerts, dismissedAlertIds, dismissedNeedsPids } from "../../store.js";
-import { markNeedsAnswered } from "../alertFeed.js";
+import { markNeedsAnswered, permActionStatus } from "../alertFeed.js";
+import { cardActionKind } from "../attention.js";
 import { freezeReleases } from "../layoutFreeze.js";
 import {
-  cardActionKind,
   handleReplyKeyDown,
-  runPermissionChoice,
+  PaneInlineActions,
   runReplySubmit,
+  submitPermissionChoice,
 } from "../PaneInlineActions.jsx";
 
 const w = (over = {}) => ({
@@ -18,6 +21,7 @@ afterEach(() => {
   alerts.value = [];
   dismissedAlertIds.value = new Set();
   dismissedNeedsPids.value = new Set();
+  permActionStatus.value = {};
 });
 
 describe("cardActionKind", () => {
@@ -49,61 +53,87 @@ describe("cardActionKind", () => {
   });
 });
 
-describe("runPermissionChoice", () => {
+describe("submitPermissionChoice + permActionStatus rendering", () => {
   const permEntry = {
     kind: "asks",
     w: w({ state: "needs-input", waiting_for: "permission prompt", pending_permission: { request_id: "req1", tool: "Bash", summary: "ls" } }),
   };
 
-  it("blurs synchronously before setting busy, answers Allow/Deny, records answeredId, releases freeze, and signals onActed", async () => {
+  it("blurs synchronously before setting in-flight status, answers Allow/Deny, marks answered, releases freeze, and signals onActed", async () => {
     const order = [];
     const blurTarget = { blur: vi.fn(() => order.push("blur")) };
-    const setBusy = vi.fn((v) => order.push(`busy:${v}`));
-    const setAnsweredId = vi.fn((id) => order.push(`answered:${id}`));
     const release = vi.fn(() => order.push("release"));
     const onActed = vi.fn((info) => order.push(`acted:${info.fromKeyboard}`));
     const onOpen = vi.fn();
-    const send = vi.fn(async () => ({ ok: true, status: 200 }));
+    let resolveSend;
+    const send = vi.fn(() => new Promise((r) => {
+      order.push(`status:${permActionStatus.value.req1}`);
+      resolveSend = r;
+    }));
 
-    await runPermissionChoice({
-      e: permEntry, choice: "allow", disabled: false, onOpen, onActed,
-      setBusy, setAnsweredId, fromKeyboard: true, blurTarget, send, release,
+    const pending = submitPermissionChoice({
+      e: permEntry, choice: "allow", onOpen, onActed,
+      fromKeyboard: true, blurTarget, send, release,
     });
 
-    expect(send).toHaveBeenCalledWith(permEntry.w, "allow", { onOpen });
-    expect(order).toEqual(["blur", "busy:allow", "answered:req1", "release", "acted:true", "busy:null"]);
-    expect(onOpen).not.toHaveBeenCalled();
-  });
-
-  it("guards against double-click when disabled", async () => {
-    const send = vi.fn();
-    const setBusy = vi.fn();
-    expect(await runPermissionChoice({
-      e: permEntry, choice: "deny", disabled: true, onOpen: vi.fn(), onActed: vi.fn(),
-      setBusy, setAnsweredId: vi.fn(), send, release: vi.fn(),
+    expect(permActionStatus.value.req1).toBe("allow");
+    // While in flight, a second submission for the same request_id is guarded off.
+    expect(await submitPermissionChoice({
+      e: permEntry, choice: "deny", onOpen, onActed, send, release,
     })).toBeNull();
-    expect(send).not.toHaveBeenCalled();
-    expect(setBusy).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+
+    resolveSend({ ok: true, status: 200 });
+    await pending;
+
+    expect(send).toHaveBeenCalledWith(permEntry.w, "allow", { onOpen });
+    expect(order).toEqual(["blur", "status:allow", "release", "acted:true"]);
+    expect(permActionStatus.value.req1).toBe("answered");
+    expect(onOpen).not.toHaveBeenCalled();
+
+    // After answered, further submissions for the same request_id remain guarded.
+    expect(await submitPermissionChoice({
+      e: permEntry, choice: "allow", onOpen, onActed, send, release,
+    })).toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("on 409 fallback, does not lock answeredId or release freeze, and resets busy", async () => {
+  it("on 409 fallback, clears permActionStatus without releasing freeze or firing onActed", async () => {
     const onOpen = vi.fn();
-    const setBusy = vi.fn();
-    const setAnsweredId = vi.fn();
     const onActed = vi.fn();
     const release = vi.fn();
     const send = vi.fn(async (_w, _c, opts) => { opts.onOpen(); return { ok: false, status: 409 }; });
 
-    await runPermissionChoice({
-      e: permEntry, choice: "allow", disabled: false, onOpen, onActed,
-      setBusy, setAnsweredId, send, release,
+    await submitPermissionChoice({
+      e: permEntry, choice: "allow", onOpen, onActed, send, release,
     });
 
     expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(setAnsweredId).not.toHaveBeenCalled();
+    expect(permActionStatus.value.req1).toBeUndefined();
     expect(release).not.toHaveBeenCalled();
     expect(onActed).not.toHaveBeenCalled();
-    expect(setBusy).toHaveBeenLastCalledWith(null);
+  });
+
+  it("renders disabled Allowing… / Denying… / answered states directly from permActionStatus", () => {
+    const idleHtml = render(h(PaneInlineActions, { e: permEntry, onOpen: () => {} }));
+    expect(idleHtml).toContain(">Allow</button>");
+    expect(idleHtml).toContain(">Deny</button>");
+    expect(idleHtml).not.toContain("disabled");
+
+    permActionStatus.value = { req1: "allow" };
+    const allowHtml = render(h(PaneInlineActions, { e: permEntry, onOpen: () => {} }));
+    expect(allowHtml).toContain(">Allowing…</button>");
+    expect(allowHtml.match(/disabled/g)).toHaveLength(2);
+
+    permActionStatus.value = { req1: "deny" };
+    const denyHtml = render(h(PaneInlineActions, { e: permEntry, onOpen: () => {} }));
+    expect(denyHtml).toContain(">Denying…</button>");
+    expect(denyHtml.match(/disabled/g)).toHaveLength(2);
+
+    permActionStatus.value = { req1: "answered" };
+    const answeredHtml = render(h(PaneInlineActions, { e: permEntry, onOpen: () => {} }));
+    expect(answeredHtml).toContain(">Allow</button>");
+    expect(answeredHtml.match(/disabled/g)).toHaveLength(2);
   });
 });
 

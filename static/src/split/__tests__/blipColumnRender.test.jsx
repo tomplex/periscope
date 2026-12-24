@@ -4,6 +4,7 @@ import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prefsSignal } from "../../prefs.js";
 import { alerts, connectionState, dismissedAlertIds, lastStateAt, projects, railSelection, tracks, windows } from "../../store.js";
+import { attnCursorKey, clearAttentionCursor } from "../alertFeed.js";
 import { BlipColumn, createFlyoutController, Flyout } from "../BlipColumn.jsx";
 import { freezeReleases } from "../layoutFreeze.js";
 import { closePane } from "../Rail.jsx";
@@ -30,6 +31,7 @@ afterEach(() => {
   lastStateAt.value = null;
   dismissedAlertIds.value = new Set();
   railSelection.value = null;
+  clearAttentionCursor();
   prefsSignal.value = { ...prefsSignal.value, windows: {}, ui: {} };
 });
 
@@ -226,6 +228,29 @@ describe("<BlipColumn> tiles", () => {
     const wide = render(<BlipColumn />);
     expect(wide).toContain('<span class="blip-col-unknown">state unknown</span>');
     expect(labels(wide)).toEqual(["agy-pane: state unknown, /dev/myproj, master"]);
+  });
+
+  it("marks only the active Next tile with is-attn-active and data-attn-key, never the duplicate track tile", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [
+      paneWin({ pid: "p1", name: "alpha", state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
+        pending_permission: { request_id: "r1", tool: "Bash", summary: "ls" } }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", pane_id: "%2", name: "beta", api_error: true }),
+    ];
+    attnCursorKey.value = "asks:pid:p1";
+    const html = render(<BlipColumn />);
+    const tags = tileTags(html);
+    // 2 Next tiles + 2 track tiles = 4 tiles; only Next tile for p1 is active.
+    expect(tags).toHaveLength(4);
+    expect(attr(tags[0], "class")).toContain("is-attn-active");
+    expect(attr(tags[0], "data-attn-key")).toBe("asks:pid:p1");
+    expect(attr(tags[1], "class")).not.toContain("is-attn-active");
+    expect(attr(tags[1], "data-attn-key")).toBe("broken:p2");
+    expect(attr(tags[2], "class")).not.toContain("is-attn-active");
+    expect(attr(tags[2], "data-attn-key")).toBeUndefined();
+    expect(html).toContain('title="Keyboard shortcuts (?)"');
   });
 });
 
