@@ -28,8 +28,11 @@ import httpx
 
 from periscope import activity, config, launch_policy, session_status, store
 from periscope.cost_pressure import (
+    _CTX_200K,
     CostSample,
     TailSummary,
+    context_window_for,
+    explicit_context_window,
     fallback_context_and_model,
     hint,
     parse_usage_record,
@@ -790,16 +793,27 @@ def annotate_cost_pressure(views: list[dict]) -> None:
         sample = samples.get(pane_id)
         if sample is None:
             continue
-        if v.get("context_pct") is None or v.get("model") is None:
+        display_model = v.get("model")
+        need_fallback = v.get("context_pct") is None or display_model is None
+        configured = None
+        if need_fallback or (explicit_context_window(display_model) is None and sample.cur_ctx <= _CTX_200K):
             configured = v.get("session_model")
             if not configured:
                 if launch_models is None:
                     launch_models = session_status.pane_models()
                 configured = launch_models.get(pane_id)
-            pct, model = fallback_context_and_model(sample, configured_model=configured)
+        window = context_window_for(
+            sample.model,
+            sample.cur_ctx,
+            configured_model=configured,
+            display_model=display_model,
+        )
+        v["ctx_window"] = window
+        if need_fallback:
+            pct, model = fallback_context_and_model(sample, context_window=window)
             if v.get("context_pct") is None and pct is not None:
                 v["context_pct"] = pct
-            if v.get("model") is None and model is not None:
+            if display_model is None and model is not None:
                 # If the user switched models via SessionPickers after the last
                 # sampled turn, leave v["model"] None so modelShown(w) keeps
                 # showing session_model until a post-switch turn lands.
@@ -812,7 +826,7 @@ def annotate_cost_pressure(views: list[dict]) -> None:
         if pressure is None:
             continue
         v["ctx_class"] = pressure.band
-        v["ctx_hint"] = hint(pressure)
+        v["ctx_hint"] = hint(pressure, context_window=window)
         v["ctx_tokens"] = pressure.cur_ctx
 
 
