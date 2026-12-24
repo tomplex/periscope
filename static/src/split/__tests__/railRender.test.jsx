@@ -300,6 +300,42 @@ describe("<Rail> awaiting-reply marker", () => {
     expect(html).not.toContain("next-card");
   });
 
+  it("renders inline Allow/Deny on verifiable permissions, Reply on need_human/soft questions, and verbatim questions on AskUserQuestion", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [ask({ target: "managed:1", name: "event-pane", ts: 120, message: "Ship staging first?" })];
+    windows.value = [
+      paneWin({
+        pid: "perm", index: 0, target: "managed:0", name: "perm-pane", state: "needs-input",
+        waiting_for: "permission prompt", needs_since: 100,
+        pending_permission: { request_id: "req1", tool: "Bash", summary: "uv run pytest" },
+      }),
+      paneWin({ pid: "ev", index: 1, target: "managed:1", pane_id: "%2", name: "event-pane", state: "idle" }),
+      paneWin({
+        pid: "soft", index: 2, target: "managed:2", pane_id: "%3", name: "soft-pane", state: "needs-input",
+        asked_question: true, waiting_for: null, needs_since: 150, question: "Revert timeout to 5s?",
+      }),
+      paneWin({
+        pid: "ask", index: 3, target: "managed:3", pane_id: "%4", name: "ask-pane", state: "needs-input",
+        waiting_for: "approve AskUserQuestion", needs_since: 200, question: "Which database should I use?",
+      }),
+    ];
+    // Fold limit is 3: test perm + ev + soft visible (reply on both ev and soft), then ask alone.
+    const html = render(<Rail />);
+    expect(html).toContain('data-action="allow"');
+    expect(html).toContain('data-action="deny"');
+    expect(html).toContain("Revert timeout to 5s?");
+    expect(html.split('data-action="allow"').length - 1).toBe(1);
+    expect(html.split('class="next-reply-input"').length - 1).toBe(2);
+
+    // AskUserQuestion shows its verbatim question and offers no inline controls (open-only).
+    alerts.value = [];
+    windows.value = [windows.value[3]];
+    const askHtml = render(<Rail />);
+    expect(askHtml).toContain("Which database should I use?");
+    expect(askHtml).not.toContain("next-actions");
+  });
+
   it("stops asking on the row and in the strip once its soft question is opened, as Next does", () => {
     projects.value = [];
     tracks.value = [];

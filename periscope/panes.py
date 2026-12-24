@@ -339,6 +339,13 @@ _SCROLLBACK_RE = re.compile(r"^\s*[⏺✻⎿]")
 # Non-empty rows the question can sit above the footer: the options wrap
 # (Bash's "always allow access to <dir>" does), but not past this.
 _QUESTION_REACH = 16
+# Non-empty rows option `1.` can sit above a choice/AskUserQuestion footer:
+# four options with descriptions wrap taller than a permission prompt.
+_CHOICE_REACH = 24
+_CHOICE_OPT1_RE = re.compile(r"^\s*(?:❯\s*)?1\.\s+")
+# AskUserQuestion tab strip above the question (`☐ Database`, `← ☐ Q1 ☑ Q2 →`).
+_CHOICE_TAB_RE = re.compile(r"^\s*[☐☑✔←→]")
+_QUESTION_CHARS = 300
 # Rows the rule can sit above the question. A taller dialog (a long heredoc,
 # a big preview) gets no Allow: a 409 that reveals the pane.
 _RULE_REACH = 60
@@ -559,6 +566,17 @@ def _is_shallow(row: str) -> bool:
     return len(row) - len(row.lstrip()) < _COMMAND_INDENT
 
 
+def _find_dialog_rule(rows: list[str], anchor: int) -> int | None:
+    """Row index of the column-0 dialog rule above `anchor` within
+    `_RULE_REACH` rows, stopping at any scrollback marker."""
+    for i in range(anchor - 1, max(anchor - 1 - _RULE_REACH, -1), -1):
+        if DIALOG_RULE_RE.match(rows[i]):
+            return i
+        if _SCROLLBACK_RE.match(rows[i]):
+            return None
+    return None
+
+
 def parse_permission_dialog(content: str) -> dict | None:
     """The permission dialog ending a capture, or None. Returns its `text`
     (header row to footer row), `header` ("Bash command", "Create file", …),
@@ -589,13 +607,7 @@ def parse_permission_dialog(content: str) -> dict | None:
             return None
     if question is None or not PERMISSION_YES_RE.match(rows[question + 1]):
         return None
-    rule = None
-    for i in range(question - 1, max(question - 1 - _RULE_REACH, -1), -1):
-        if DIALOG_RULE_RE.match(rows[i]):
-            rule = i
-            break
-        if _SCROLLBACK_RE.match(rows[i]):
-            return None
+    rule = _find_dialog_rule(rows, question)
     if rule is None:
         return None
     inner = [i for i in filled if rule < i < question]
@@ -616,6 +628,46 @@ def permission_dialog(content: str) -> str | None:
     footer, or None (parse_permission_dialog)."""
     parsed = parse_permission_dialog(content)
     return parsed["text"] if parsed else None
+
+
+def _extract_choice_question(plain_rows: list[str]) -> str | None:
+    """The verbatim question shown in an AskUserQuestion / numbered-choice
+    dialog ending `plain_rows`, or None.
+
+    Bounded strictly between the column-0 dialog rule above and option `1.`
+    below, skipping AskUserQuestion's tab strip (`☐ …`) and chrome rows so
+    scrollback or footer lines can never leak through."""
+    rows = [row.rstrip() for row in plain_rows]
+    filled = [i for i, row in enumerate(rows) if row.strip()]
+    if not filled:
+        return None
+    footer = next((i for i in reversed(filled[-5:]) if NEEDS_INPUT_FOOTER_RE.search(rows[i])), None)
+    if footer is None:
+        return None
+    footer_pos = filled.index(footer)
+    opt1 = None
+    for i in reversed(filled[max(0, footer_pos - _CHOICE_REACH) : footer_pos]):
+        if _CHOICE_OPT1_RE.match(rows[i]):
+            opt1 = i
+            break
+        if DIALOG_RULE_RE.match(rows[i]) or _SCROLLBACK_RE.match(rows[i]):
+            return None
+    if opt1 is None:
+        return None
+    rule = _find_dialog_rule(rows, opt1)
+    if rule is None:
+        return None
+    parts = [
+        rows[i].strip()
+        for i in filled
+        if rule < i < opt1
+        and not _CHOICE_TAB_RE.match(rows[i])
+        and not _is_chrome_line(rows[i])
+        and not _is_turn_chrome(rows[i])
+    ]
+    if not parts:
+        return None
+    return " ".join(" ".join(parts).split())[:_QUESTION_CHARS] or None
 
 
 def dialog_matches(parsed: dict | None, tool: str, match_key: str | None) -> bool:
@@ -986,9 +1038,13 @@ def _last_meaningful_line(rows: list[str]) -> str:
     return ""
 
 
-def _detect_asked_question(lines: list[str]) -> bool:
-    """True when Claude's last visible reply ends with `?` — the pane is
-    waiting on a human even without a permission dialog.
+def _is_right_aligned(line: str) -> bool:
+    return len(line) - len(line.lstrip()) >= _RIGHT_ALIGNED_INDENT
+
+
+def _extract_asked_question(rows: list[str]) -> str | None:
+    """The verbatim question paragraph ending Claude's last visible reply above
+    `IDLE_INDICATOR_RE`, or None when Claude didn't end with `?`.
 
     Anchors on the past-tense indicator (`✻ Brewed for Xs`): it always
     sits immediately after a finished assistant turn, with post-reply
@@ -997,20 +1053,23 @@ def _detect_asked_question(lines: list[str]) -> bool:
          user reply (`❯ <text>`), tool call (`⏺ Word(...)`), or tool
          result (`⎿ …`) below it means the conversation moved past the
          question and the indicator is stale (Claude is mid-new-turn).
-      2. The closest non-chrome line above the indicator must end with `?`.
+      2. The closest non-chrome line above the indicator must end with `?`
+         (stopping on `✻` or `⎿` so a tool-ending or empty turn cannot walk
+         back into an earlier turn's question) and not be a tool header.
     No indicator visible (rare — pane scrolled past the last turn) →
-    leave the flag off; better to miss the case than to false-positive on
-    something further up the buffer.
+    None; better to miss the case than to false-positive on something further
+    up the buffer.
 
-    Caller invokes this only for Claude panes with no dialog open.
+    Caller invokes this only for Claude panes with no dialog open, over
+    `body_rows` (above the composer's lower rule, preserving blank lines).
     """
     idle_idx = None
-    for i in range(len(lines) - 1, -1, -1):
-        if IDLE_INDICATOR_RE.match(lines[i]):
+    for i in range(len(rows) - 1, -1, -1):
+        if IDLE_INDICATOR_RE.match(rows[i]):
             idle_idx = i
             break
     if idle_idx is None:
-        return False
+        return None
     # Gate 1: nothing meaningful between the indicator and the bottom.
     # "Meaningful" is narrow on purpose — TodoWrite list rows render below
     # the indicator as end-of-turn chrome and must NOT count. Only three
@@ -1018,25 +1077,50 @@ def _detect_asked_question(lines: list[str]) -> bool:
     #   - `❯ <text>` — submitted user reply or pending typing.
     #   - `<glyph> Word(...)` — tool-call header.
     #   - `⎿ …` — tool-result indicator.
-    for line in lines[idle_idx + 1 :]:
-        s = line.strip()
+    for row in rows[idle_idx + 1 :]:
+        s = row.strip()
         if not s:
             continue
         if s.startswith("❯") and len(s) > 1 and s.lstrip("❯").strip():
-            return False
+            return None
         if s.startswith("⎿"):
-            return False
+            return None
         if TOOL_CALL_RE.match(s):
-            return False
+            return None
     # Gate 2: the closest non-chrome line above the indicator ends with `?`.
-    for line in reversed(lines[:idle_idx]):
-        s = line.strip()
-        if not s:
+    # Stop on `✻` and `⎿` rather than skipping them via `_is_turn_chrome` so a
+    # tool-ending or empty turn cannot walk back into an earlier turn's `?`.
+    end_idx = None
+    for i in range(idle_idx - 1, -1, -1):
+        row = rows[i]
+        s = row.strip()
+        if not s or _is_chrome_line(row) or _is_right_aligned(row):
             continue
-        if _is_chrome_line(line):
-            continue
-        return s.rstrip().endswith("?")
-    return False
+        if s.startswith(("✻", "⎿")) or IDLE_INDICATOR_RE.match(row):
+            return None
+        if s.endswith("?") and not TOOL_CALL_RE.match(s) and not any(m in s for m in _TOOL_HEADER_MARKS):
+            end_idx = i
+        break
+    if end_idx is None:
+        return None
+    para: list[str] = []
+    for i in range(end_idx, -1, -1):
+        row = rows[i]
+        s = row.strip()
+        if not s or _is_chrome_line(row) or _is_turn_chrome(row):
+            break
+        if TOOL_CALL_RE.match(s) or any(m in s for m in _TOOL_HEADER_MARKS):
+            break
+        if s.startswith("⏺"):
+            head = s.removeprefix("⏺").strip()
+            if head:
+                para.append(head)
+            break
+        para.append(s)
+    if not para:
+        return None
+    para.reverse()
+    return " ".join(" ".join(para).split())[:_QUESTION_CHARS] or None
 
 
 def _detect_api_error(lines: list[str]) -> bool:
@@ -1241,7 +1325,9 @@ def parse_pane(content: str) -> dict:
     # A permission dialog's footer ("Esc to cancel · Tab to amend" in 2.1.280)
     # is outside NEEDS_INPUT_FOOTER_RE's family, so it's read by its own shape
     # (THI-435); the loose "Esc to cancel" dialog_open takes also fires on toasts.
-    needs_input = _detect_needs_input(lines) or parse_permission_dialog(content) is not None
+    choice_dialog = _detect_needs_input(lines)
+    perm_dialog = parse_permission_dialog(content)
+    needs_input = choice_dialog or perm_dialog is not None
     # The dialog footer is Claude-specific UI; seeing it means the pane IS
     # Claude even if the composer and status line didn't show (the dialog
     # occupies the bottom rows where they normally live).
@@ -1254,10 +1340,20 @@ def parse_pane(content: str) -> dict:
 
     recap = _extract_recap(lines)
     # The same cut over every row: blank rows end the reply's first paragraph.
-    last_line = _last_meaningful_line(plain_rows[: _last_rule_index(plain_rows) + 1] if composer else plain_rows)
+    body_rows = plain_rows[: _last_rule_index(plain_rows) + 1] if composer else plain_rows
+    last_line = _last_meaningful_line(body_rows)
 
-    asked_question = _detect_asked_question(body) if agent == "claude" and not needs_input else False
+    asked_q = _extract_asked_question(body_rows) if agent == "claude" and not needs_input else None
+    asked_question = asked_q is not None
     api_error = _detect_api_error(body) if agent == "claude" else False
+
+    question: str | None = None
+    if choice_dialog:
+        question = _extract_choice_question(plain_rows)
+    elif perm_dialog is not None:
+        question = perm_dialog["question"][:_QUESTION_CHARS] if perm_dialog["shown_path"] else None
+    elif asked_q is not None:
+        question = asked_q
 
     state = _resolve_state(agent, needs_input, asked_question, spinner)
 
@@ -1267,6 +1363,7 @@ def parse_pane(content: str) -> dict:
         "spinner": spinner,
         "needs_input": needs_input or asked_question,
         "asked_question": asked_question,
+        "question": question,
         "pending_input": pending_input,
         "recap": recap,
         "last_line": last_line,

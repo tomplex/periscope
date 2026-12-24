@@ -81,6 +81,22 @@ export function dismissEvents(kind, target) {
   if (ids.length) dismissedAlertIds.value = new Set([...dismissedAlertIds.value, ...ids]);
 }
 
+// Dismiss an inline-replied ask (need_human event and/or soft question) and
+// release the layout freeze once so the card clears even while hovered.
+export function markNeedsAnswered(e) {
+  batch(() => {
+    if (e.row?.kind === "event" || e.message) {
+      const target = e.w?.target || e.row?.target;
+      const ids = (alerts.value || []).filter((r) => r.kind === "need_human" && r.target === target).map((r) => r.id);
+      if (ids.length) dismissedAlertIds.value = new Set([...dismissedAlertIds.value, ...ids]);
+    }
+    if (isSoftQuestion(e.w)) {
+      dismissedNeedsPids.value = new Set([...dismissedNeedsPids.value, e.w.pid]);
+    }
+    releaseFreeze();
+  });
+}
+
 export function openReadyPane(w) {
   markReadySeen(w);
   selectPane(w);
