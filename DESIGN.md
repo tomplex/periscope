@@ -32,10 +32,10 @@ colors:
   bg-modal: "oklch(0.255 0.008 250)"
   bg-term: "#282c34"
   fg-0: "oklch(0.970 0.004 250)"
-  fg-1: "oklch(0.850 0.006 250)"
-  fg-2: "oklch(0.660 0.008 250)"
-  fg-3: "oklch(0.520 0.008 250)"
-  fg-4: "oklch(0.420 0.008 250)"
+  fg-1: "oklch(0.860 0.006 250)"
+  fg-2: "oklch(0.710 0.008 250)"
+  fg-3: "oklch(0.665 0.008 250)"
+  fg-4: "oklch(0.580 0.008 250)"
   line: "color-mix(in oklch, oklch(0.50 0.008 250) 30%, transparent)"
   line-soft: "color-mix(in oklch, oklch(0.50 0.008 250) 16%, transparent)"
   line-strong: "color-mix(in oklch, oklch(0.60 0.008 250) 45%, transparent)"
@@ -377,9 +377,9 @@ level) and `header-gutter` (20px).
 
 ### Named Rules
 **The Column Rule.** A pane's metadata lines (cwd chip, narrator status, PR and ticket
-chips) each take a full line, indented 21px so they start under the label (14px icon plus a
-7px gap). Fields stay in one column from row to row, and never share a line in a way that
-makes their position depend on content length.
+chips) each take a full line, indented 36px so they start under the label (11px blip, 4px
+gap, 14px icon and 7px gap). Fields stay in one column from row to row, and never share a
+line in a way that makes their position depend on content length.
 
 ## Elevation & Depth
 
@@ -422,8 +422,8 @@ with three small shapes:
   between 6px from the top and 6px from the bottom
 - the **blip**: an 8px mark in a 13px hit area, whose shape says the state as well as its
   colour, so it reads without colour too: asks is a filled circle, broken a 7px square, done
-  a 2px ring, working a three-quarter sweep in amber, idle a 5px dot and a shell a 7 × 2px
-  bar
+  a 2px ring, working a three-quarter sweep in amber, idle a 5px dot, unknown a 6px hollow
+  diamond and a shell a 7 × 2px bar
 - the **pulse**: a 4px ring of the state's `-bg` colour
 
 Clawd's device is the one large rounded form: a 3px Rim bezel with 16px corners, or 20px at
@@ -476,8 +476,9 @@ forward on hover or selection.
   dragged over it, the edge turns Periscope Glass and the fill takes an 8% wash. An empty
   card shows a dashed "drop a tab here" landing area.
 - **Pane card**: a 4px-cornered row at rest, which lifts on expansion (see Elevation). The
-  state stripe on its left edge carries the pane's state. Its first line ends with the PR
-  chip and the row's age. On hover, three 18px actions join the line just left of them:
+  state stripe on its left edge and an inline state blip before the agent icon carry the
+  pane's state by both colour and shape. Its first line ends with the PR chip and the row's
+  age. On hover, three 18px actions join the line just left of them:
   ☆ pin, ⋯ more and × kill, in `fg-2`. They take real width and the name shortens to fit,
   so no control sits on the name, the chip stays clickable and the age stays in view. ⋯
   and a right-click on the card open the pane menu. A tab colour tints the card (see Tab
