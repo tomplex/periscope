@@ -78,6 +78,18 @@ export function unknownReason(w) {
     : "dashboard can't observe this agent right now";
 }
 
+const AGE_TITLES = {
+  working: "working now",
+  asks: "how long it has waited for you",
+  done: "since its last turn finished",
+};
+
+// Tooltip for a pane's age chip in both the rail row (RailRows.rowAge) and
+// its Next card (AttentionSections.NextCard).
+export function ageTitle(kind) {
+  return AGE_TITLES[kind] || AGE_TITLES.done;
+}
+
 // A Next card's words (attention.buildNext's entry): `lead` is what the agent
 // said, or the closest thing periscope can read; `code` is a command to show
 // in mono after it; `reason` is why the pane is in the queue.
@@ -91,7 +103,7 @@ export function nextWords(entry) {
         ? { lead: `Allow ${toolLabel(perm.tool)}:`, code: perm.summary, reason }
         : { lead: `Allow ${toolLabel(perm.tool)}?`, code: null, reason };
     }
-    return { lead: message || needsBody(w), code: null, reason };
+    return { lead: message || w?.question || needsBody(w), code: null, reason };
   }
   if (kind === "broken") {
     if (brokenCause(w) === "api") return { lead: "Hit an API error and has written nothing since.", code: null, reason };
@@ -129,7 +141,7 @@ export function payloadFor(ev, ctx = {}) {
       }
       return {
         ...base, title: `${pane(w)} needs you`, subtitle: where(w),
-        body: needsBody(w),
+        body: w.question ? clip(w.question, 180) : needsBody(w),
         category: "needs_dialog", data: { open: "pane", pid: w.pid },
       };
     }

@@ -1647,6 +1647,120 @@ body.modal-open { overflow: hidden; }
 }
 .commands-modal-add:hover { color: var(--fg-0); border-color: var(--accent); }
 
+/* ─── Keyboard shortcuts overlay (? modal) ──────────────────────────────── */
+.shortcuts-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: oklch(0 0 0 / 0.55);
+  backdrop-filter: blur(2px);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.shortcuts-modal-card {
+  background: var(--bg-modal);
+  border-radius: var(--r-lg);
+  padding: 18px 22px 16px;
+  width: min(540px, 92vw);
+  max-height: min(86vh, 640px);
+  overflow-y: auto;
+  box-shadow: var(--shadow-modal);
+  outline: none;
+}
+.shortcuts-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.shortcuts-modal-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--fg-0);
+}
+.shortcuts-modal-head button {
+  background: none;
+  border: 0;
+  border-radius: var(--r-sm);
+  color: var(--fg-2);
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.shortcuts-modal-head button:hover { color: var(--fg-0); background: var(--bg-1-hi); }
+.shortcuts-modal-head button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.shortcuts-modal-sub {
+  font-size: 11px;
+  color: var(--fg-2);
+  margin: 0 0 12px;
+}
+.shortcuts-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.shortcuts-section + .shortcuts-section {
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.shortcuts-section-title {
+  margin: 0 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-2);
+}
+.shortcuts-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.shortcuts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+.shortcuts-desc {
+  font-size: 12px;
+  color: var(--fg-1);
+}
+.shortcuts-keys {
+  margin: 0;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.shortcuts-key-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.shortcuts-sep {
+  font-size: 10px;
+  color: var(--fg-3);
+  margin: 0 2px;
+}
+.shortcuts-modal-foot {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+  display: flex;
+  justify-content: flex-end;
+  font-size: 11px;
+  color: var(--fg-2);
+}
+
 /* Cleanup and settings modals (shared visual pattern) */
 .cleanup-modal-overlay,
 .settings-modal-overlay {
@@ -2541,6 +2655,7 @@ body.col-resizing iframe { pointer-events: none; }
 .detail-pane-header .header-ci.ci-running { color: var(--s-working); }
 /* Grey, not Ping Orange: uncommitted changes are not "needs you". */
 .detail-pane-header .header-git { color: var(--fg-2); font-family: var(--mono); }
+.detail-pane-header .header-ctx { cursor: help; }
 .detail-pane-header .header-api-error { color: var(--s-danger); }
 .detail-pane-header .header-state-unknown {
   color: var(--fg-2); font-size: 11px;
@@ -2927,7 +3042,7 @@ body.col-resizing iframe { pointer-events: none; }
    keep the inset read, and step up to the 11px meta scale. Compact rows are
    on the group card (bg-1) → pills bg-2. */
 .pane-expanded .pane-pill { background: var(--bg-1); font-size: 11px; height: 16px; }
-.pane-pill:hover { background: var(--bg-3); color: var(--fg-1); }
+a.pane-pill:hover { background: var(--bg-3); color: var(--fg-1); }
 /* Refs stay mono like .header-pr; the pill itself is sans. */
 .pane-pill-pr, .pane-pill-linear { font-family: var(--mono); }
 .pane-pill-pr { color: var(--fg-1); }
@@ -2941,7 +3056,7 @@ body.col-resizing iframe { pointer-events: none; }
 /* Which subscription a pane bills; absent on the default account. Teal — clear
    of Linear's purple (280) and the repo-icon blue (232). */
 .pane-pill-acct { color: oklch(0.75 0.11 190); cursor: help; }
-.pane-pill-ctx { color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.pane-pill-ctx { color: var(--fg-3); font-variant-numeric: tabular-nums; cursor: help; }
 .pane-pill-ctx.ctx-warn { color: var(--s-working); }
 .pane-pill-ctx.ctx-hot { color: var(--s-danger); }
 .pane-ci-ok { color: var(--s-success); }
@@ -3120,7 +3235,12 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 }
 .next-card:hover { background: var(--bg-1-hi); }
 /* The name is the card's button; its focus rings the whole card. */
-.next-card:has(.next-name:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.next-card:has(.next-name:focus-visible),
+.next-card.is-attn-active {
+  background: var(--bg-1-hi);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .next-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .next-head .rail-icon { flex: 0 0 14px; width: 14px; text-align: center; }
 .next-name {
@@ -3147,6 +3267,53 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 .next-meta { display: flex; align-items: center; gap: 5px; margin: 5px 0 0 21px; font-size: 11px; line-height: 1; color: var(--fg-2); }
 .next-track { color: var(--effort); }
 .next-why.why-broken { color: var(--s-danger); }
+/* Inline Allow / Deny / Reply bar on asks NextCards and lean Flyouts. */
+.next-actions {
+  display: flex; align-items: center; gap: 6px; margin: 7px 0 0 21px;
+}
+.next-act {
+  flex: 0 0 auto; height: 22px; padding: 0 9px; border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--bg-2); color: var(--fg-1);
+  font: 500 11px/1 var(--sans); cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+}
+.next-act:hover:not(:disabled) { background: var(--bg-3); color: var(--fg-0); }
+.next-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.next-act:disabled { opacity: 0.5; cursor: default; }
+.next-act-allow {
+  background: color-mix(in oklch, var(--s-done) 16%, transparent);
+  border-color: color-mix(in oklch, var(--s-done) 45%, transparent);
+  color: var(--s-done);
+}
+.next-act-allow:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--s-done) 26%, transparent);
+  color: var(--fg-0);
+}
+.next-act-deny {
+  background: transparent; border-color: var(--line); color: var(--fg-2);
+}
+.next-act-deny:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--s-danger) 20%, transparent);
+  border-color: color-mix(in srgb, var(--s-danger) 50%, transparent);
+  color: var(--fg-0);
+}
+.next-reply-form { gap: 5px; }
+.next-reply-input {
+  flex: 1; min-width: 0; height: 22px; padding: 0 7px; border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong); background: var(--bg-0); color: var(--fg-0);
+  font: 400 11px/1.4 var(--sans); outline: none; transition: border-color 0.12s;
+}
+.next-reply-input::placeholder { color: var(--fg-3); }
+.next-reply-input:focus { border-color: var(--accent); }
+.next-reply-input:disabled { opacity: 0.5; }
+.next-act-send:not(:disabled) {
+  background: color-mix(in oklch, var(--accent) 16%, transparent);
+  border-color: color-mix(in oklch, var(--accent) 45%, transparent);
+  color: var(--fg-0);
+}
+.next-act-send:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--accent) 26%, transparent);
+}
 .next-more {
   display: flex; align-items: center; gap: 6px; width: calc(100% - 16px); margin: 0 8px 4px;
   padding: 5px 8px 5px 14px; background: none; border: 0; border-radius: var(--r-sm);
@@ -3193,7 +3360,8 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 .pane-row.tab-colour .rail-status,
 .next-card.tab-colour .next-meta { color: color-mix(in srgb, var(--tab-colour) 20%, var(--fg-1)); }
 .next-card.tab-colour { background: var(--tab-bg-1); }
-.next-card.tab-colour:hover { background: var(--tab-bg-1-hi); }
+.next-card.tab-colour:hover,
+.next-card.tab-colour.is-attn-active { background: var(--tab-bg-1-hi); }
 #rail .attn-pinned.tab-colour { background: var(--tab-bg-0); }
 #rail .attn-pinned.tab-colour:hover { background: var(--tab-bg-1); }
 /* The selected card names its colour, in the colour, like the account chip. */
@@ -4652,6 +4820,7 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 }
 .blip-col-tile:hover { background: var(--bg-1-hi); }
 .blip-col-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.blip-col-tile.is-attn-active { background: var(--bg-1-hi); outline: 2px solid var(--accent); outline-offset: 2px; }
 .blip-col-tile.is-selected { box-shadow: 0 0 0 1px var(--accent); }
 .blip-col-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .blip-col-btn {
@@ -4728,12 +4897,18 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 /* One row of actions at the bottom, nearest the ⋯ button that opened them. */
 .blip-col-actions { display: flex; flex-wrap: wrap; gap: 2px; padding-top: 6px; margin-left: -8px; }
 .blip-col-actions .tb-dd-item { padding: 4px 8px; text-decoration: none; }
-.blip-fly { max-width: 340px; padding: 6px 10px; }
+.blip-fly { max-width: min(340px, calc(100vw - var(--blip-col-w) - 12px)); padding: 6px 10px; }
+.blip-fly:has(.next-actions) { min-width: min(230px, calc(100vw - var(--blip-col-w) - 12px)); }
 .blip-fly-name { color: var(--fg-0); font-weight: 600; overflow-wrap: anywhere; }
 .blip-fly-words { color: var(--fg-2); font-size: 12px; margin-bottom: 4px; }
 .blip-fly .blip-col-dir { direction: ltr; white-space: normal; overflow-wrap: anywhere; }
 .blip-fly .blip-col-git { flex-wrap: wrap; white-space: normal; }
 .blip-fly-narration { color: var(--fg-1); font-size: 12px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.blip-fly-ask {
+  color: var(--fg-1); font-size: 12px; line-height: 1.45; margin-top: 4px;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.blip-fly .next-actions { margin: 7px 0 0; }
 
 /* Wide: a tile per pane with its name, working directory and git line, the
    track names across, and Clawd as wide as the column. */
@@ -4750,17 +4925,19 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 .blip-col.is-wide .blip-col-tile > :is(.blip-col-dir, .blip-col-git, .blip-col-unknown) { grid-column: 2 / 4; }
 .blip-col.is-wide .blip-col-tile > .blip { justify-self: center; }
 /* Wide tiles sit 2px apart: the focus ring stays inside its own tile. */
-.blip-col.is-wide .blip-col-tile:focus-visible { outline-offset: 0; }
+.blip-col.is-wide .blip-col-tile:focus-visible,
+.blip-col.is-wide .blip-col-tile.is-attn-active { outline-offset: 0; }
 .blip-col.is-wide .blip-col-tile.is-selected {
   background: var(--bg-1-hi);
   box-shadow: 0 1px 8px oklch(0 0 0 / .3), inset 0 0 0 1px color-mix(in oklch, var(--accent) 45%, transparent);
 }
 /* fg-2 is 4.1:1 on bg-1-hi; fg-1 keeps the lit tile's lines above 4.5:1. */
-.blip-col.is-wide .blip-col-tile:is(:hover, .is-selected) :is(.blip-col-dir, .blip-col-git, .blip-col-unknown) { color: var(--fg-1); }
+.blip-col.is-wide .blip-col-tile:is(:hover, .is-selected, .is-attn-active) :is(.blip-col-dir, .blip-col-git, .blip-col-unknown) { color: var(--fg-1); }
 /* A tab colour tints the tile, as it tints the rail's card, and never its
    blip; its lines start from fg-1, as on a tinted card. */
 .blip-col-tile.tab-colour { background: var(--tab-bg-0); }
 .blip-col-tile.tab-colour:hover,
+.blip-col-tile.tab-colour.is-attn-active,
 .blip-col.is-wide .blip-col-tile.tab-colour.is-selected { background: var(--tab-bg-1-hi); }
 .blip-col.is-wide .blip-col-tile.tab-colour :is(.blip-col-dir, .blip-col-git, .blip-col-unknown) { color: color-mix(in srgb, var(--tab-colour) 20%, var(--fg-1)); }
 /* The × shows on the tile's hover or focus, over the tile's top-right corner. */

@@ -124,61 +124,95 @@ export function fixMessage(pr, checks) {
   return `CI failed on #${pr}: ${what} Please investigate and fix.`;
 }
 
-// A press that makes the agent act. The server re-checks the pane and
-// answers 409 when the banner no longer matches it (another request, the
-// dialog gone, a dialog just opened): that only needs the pane shown as it is
-// now. Any other failure shows it too, with the error. Allow / Deny / Send /
-// Fix are background presses — the app isn't brought forward for them — so
-// show() and the toast land in a hidden window where nobody sees them; a
-// plain follow-up notice (kind "notice", no category, data.open: "pane" —
-// openFromBanner already opens that by pid, `target` as its fallback, same as
-// every copy.js banner) is what actually reaches the user, on every failure,
-// posted before the toast since the toast is the one that's invisible here.
-// Success needs nothing: the pane's next state shows it working. Never rejects.
-async function agentAct({ target, show }, action, path, body, o) {
-  // Guarded by `sent`: show()/toast() can themselves throw (an opener with a
-  // bug), which falls into the catch below — that must not re-post a second
-  // notice with an unrelated internal-error message in place of the real,
-  // already-computed route reason. First reason wins.
-  let sent = false;
-  const notice = (reason) => {
-    if (sent) return;
-    sent = true;
-    // Deferred a tick so a throwing/rejecting o.notify (a dead IPC call, say)
+const safeCall = (fn, tag) => {
+  try {
+    fn();
+  } catch (e) {
+    console.error(tag, e);
+  }
+};
+
+const permissionReq = (pid, request_id, choice) => ({
+  path: "/api/pane/permission",
+  body: { pid, request_id, choice },
+});
+
+const replyReq = (pid, text) => ({
+  path: "/api/pane/reply",
+  body: { pid, text },
+});
+
+// Shared runner for agent-acting presses (native banner actions and in-app
+// NextCard / Flyout controls). The server re-checks the pane and answers 409
+// when the state moved on: nothing is sent and `show` opens the pane. Native
+// banners (`desktop`) post a follow-up OS notice (since the window may be
+// hidden) and toast only non-409 errors; in-app controls skip the OS notice
+// and toast 409 as info, others as bad. Never rejects.
+async function runPaneAction({ action, path, body, show, post, toast, desktop = null }) {
+  const sendNotice = (reason) => {
+    if (!desktop) return;
+    // Deferred a tick so a throwing/rejecting notify (a dead IPC call, say)
     // can't take the rest of this function down with it.
     Promise.resolve()
-      .then(() => o.notify({
-        kind: "notice", thread: "notice", title: NOTICE_TITLE[action], body: reason, target,
+      .then(() => desktop.notify({
+        kind: "notice", thread: "notice", title: NOTICE_TITLE[action], body: reason, target: desktop.target,
         data: { open: "pane", pid: body.pid }, quiet_when_focused: true,
       }))
       .catch((e) => console.error("[notify] follow-up failed", e));
   };
-  try {
-    // A banner with nothing to answer (its pane is gone, or — allow/deny
-    // only — its dialog's own request_id is missing) still tells the user,
-    // rather than failing silently in a window nobody's looking at.
-    if (!body.pid || (NEEDS_REQUEST_ID.has(action) && !body.request_id)) {
-      notice("Open the pane to answer it.");
-      show();
-      return;
-    }
-    const r = await o.post(path, body);
-    if (r?.ok) return;
-    // Computed before show(): if show() throws, the catch below must still
-    // report this reason, not its own exception.
-    const reason = noticeBody(path, r);
-    notice(reason);
-    show();
-    if (r?.status !== 409) o.toast(`${ACT_LABEL[action]} failed: ${r?.detail || "no answer"}`, "bad", 6000);
-  } catch (e) {
-    console.error("[notify] action failed", action, e);
-    notice(e?.message || "Periscope isn't answering.");
-    try {
-      show();
-    } catch (e2) {
-      console.error("[notify] reveal failed", e2);
-    }
+  const tag = desktop ? "[notify]" : "[pane-action]";
+  if (!body.pid || (NEEDS_REQUEST_ID.has(action) && !body.request_id)) {
+    sendNotice("Open the pane to answer it.");
+    safeCall(show, `${tag} reveal failed`);
+    return { ok: false, status: 409 };
   }
+  let r;
+  try {
+    r = await post(path, body);
+  } catch (e) {
+    console.error(`${tag} action failed`, action, e);
+    const reason = e?.message || "Periscope isn't answering.";
+    sendNotice(reason);
+    safeCall(show, `${tag} reveal failed`);
+    if (!desktop) safeCall(() => toast(`${ACT_LABEL[action]} failed: ${reason}`, "bad", 6000), `${tag} toast failed`);
+    return { ok: false, status: 0, detail: reason };
+  }
+  if (r?.ok) return { ok: true, status: r.status ?? 200 };
+  const reason = noticeBody(path, r);
+  sendNotice(reason);
+  safeCall(show, `${tag} reveal failed`);
+  if (desktop) {
+    if (r?.status !== 409) {
+      safeCall(() => toast(`${ACT_LABEL[action]} failed: ${r?.detail || "no answer"}`, "bad", 6000), `${tag} toast failed`);
+    }
+  } else if (r?.status === 409) {
+    safeCall(() => toast(reason, "info", 4000), `${tag} toast failed`);
+  } else {
+    safeCall(() => toast(`${ACT_LABEL[action]} failed: ${reason}`, "bad", 6000), `${tag} toast failed`);
+  }
+  return { ok: false, status: r?.status ?? 0, detail: reason };
+}
+
+export function sendPanePermission(w, choice, { onOpen, post = postJson, toast = showToast }) {
+  return runPaneAction({
+    action: choice,
+    ...permissionReq(w?.pid, w?.pending_permission?.request_id, choice),
+    show: onOpen,
+    post,
+    toast,
+  });
+}
+
+export function sendPaneReply(w, text, { onOpen, post = postJson, toast = showToast }) {
+  const reply = String(text || "").trim();
+  if (!reply) return Promise.resolve({ ok: false, status: 400 });
+  return runPaneAction({
+    action: "send",
+    ...replyReq(w?.pid, reply),
+    show: onOpen,
+    post,
+    toast,
+  });
 }
 
 // A pressed button, as the shell reports it. The pane is found by pid first:
@@ -222,15 +256,24 @@ export function runAction({ target, action, text, data } = {}, o = OPENERS) {
       }
       case "allow":
       case "deny":
-        return agentAct({ target, show }, action, "/api/pane/permission", { pid: data.pid, request_id: data.request_id, choice: action }, o);
+        return runPaneAction({
+          action, ...permissionReq(data.pid, data.request_id, action), show,
+          post: o.post, toast: o.toast, desktop: { target, notify: o.notify },
+        }).then(() => undefined);
       case "send": {
         // An empty reply says nothing; there's nothing to send.
         const reply = String(text || "").trim();
         if (!reply) return;
-        return agentAct({ target, show }, action, "/api/pane/reply", { pid: data.pid, text: reply }, o);
+        return runPaneAction({
+          action, ...replyReq(data.pid, reply), show,
+          post: o.post, toast: o.toast, desktop: { target, notify: o.notify },
+        }).then(() => undefined);
       }
       case "fix":
-        return agentAct({ target, show }, action, "/api/pane/reply", { pid: data.pid, text: fixMessage(data.pr, data.checks) }, o);
+        return runPaneAction({
+          action, ...replyReq(data.pid, fixMessage(data.pr, data.checks)), show,
+          post: o.post, toast: o.toast, desktop: { target, notify: o.notify },
+        }).then(() => undefined);
       case "open":
         show();
         return;

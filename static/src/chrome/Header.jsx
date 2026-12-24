@@ -5,6 +5,7 @@
 // id (#history-link, #cleanup-btn, #settings-btn, #open-commands, #counts).
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
+import { openShortcutsModal } from "../overlays/ShortcutsModal.jsx";
 import { unresolvedTotal } from "../review/walkthrough.js";
 import { selectReviewsQueue } from "../split/alertFeed.js";
 import { isStateUnknown } from "../split/attention.js";
@@ -184,6 +185,15 @@ export function Header() {
               title="Edit custom shell and agent commands offered in New tab"
             >
               ⚙ commands
+            </button>
+            <button
+              type="button"
+              class="tb-dd-item"
+              role="menuitem"
+              title="Show keyboard shortcuts (?)"
+              onClick={openShortcutsModal}
+            >
+              ⌨ shortcuts <span class="ps-kbd" style="margin-left:auto">?</span>
             </button>
           </Dropdown>
           {/* Fallback compact critter only when the rail is hidden via ⌘B, so
