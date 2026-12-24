@@ -6,12 +6,11 @@
 // attention.js. Out-of-tree rows use `attn-row` classes (NOT child-row) so they
 // never enter the tree's connector-adjacency CSS.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ageTitle, nextWords } from "../notify/copy.js";
+import { ageTitle, blipReason, nextWords } from "../notify/copy.js";
 import * as prefs from "../prefs.js";
 import { dismissedNeedsPids, dismissedReadyPids, windows } from "../store.js";
 import { AGENT_META, paneLabel, relTime, shortestUniqueSuffix } from "../util.js";
 import {
-  alertItems,
   attnCursorKey,
   clearAttentionCursor,
   clearReplyFocusRequest,
@@ -24,11 +23,12 @@ import {
   revealPane,
   selectPane,
 } from "./alertFeed.js";
-import { buildActivity, prunedPermActionStatus, prunedStateDismissals, resolvePinned, waitTier } from "./attention.js";
+import { prunedPermActionStatus, prunedStateDismissals, waitTier } from "./attention.js";
 import { useFrozenRows } from "./layoutFreeze.js";
 import { PaneInlineActions } from "./PaneInlineActions.jsx";
 import { shownTabColour, tabColourClass } from "./PaneMenu.jsx";
 import { railHidden } from "./panels.js";
+import { onRowActivateKey } from "./railNav.js";
 import { SectionHeader } from "./SectionHeader.jsx";
 
 // Cards shown before the rest fold into "+N".
@@ -239,80 +239,84 @@ export function NextQueue({ blipOf, trackOf }) {
   );
 }
 
-// The panes you pinned, above the tree.
-export function PinnedSection({ blipOf, trackOf }) {
-  prefs.prefsSignal.value;
-  const pinned = resolvePinned(prefs.getPinnedPids(), windows.value || []);
-  const collapsed = prefs.getRailCollapsed()["sec:pinned"] === true;
+// The panes you pinned, above the tree. Receives already-resolved pinned rows
+// and collapse state from Rail so the tree model and render never diverge.
+export function PinnedSection({ pinned, collapsed, blipOf, trackOf, activeRowKey }) {
   if (!pinned.length) return null;
   return (
     <>
       <SectionHeader
         icon="★" label="PINNED" count={pinned.length}
         collapsed={collapsed}
+        rowKey="sec:pinned"
+        tabIndex={activeRowKey === "sec:pinned" ? 0 : -1}
         onToggle={() => toggle("sec:pinned", collapsed)}
       />
-      {!collapsed && pinned.map((w) => (
-        <div
-          key={`pin:${w.pid}`}
-          class={`rail-row attn-row attn-pinned${tabColourClass(shownTabColour(w.pid))}`}
-          role="treeitem"
-          tabIndex={0}
-          onClick={() => selectPane(w)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              selectPane(w);
-            }
-          }}
-        >
-          <span class={`blip blip-${blipOf(w)}`} aria-hidden="true"></span>
-          <span class="attn-label">{paneLabel(w)}</span>
-          <span class="attn-reason">{trackOf(w)}</span>
-        </div>
-      ))}
+      {!collapsed && pinned.map((w) => {
+        const rowKey = `pin:${w.pid}`;
+        const blip = blipOf(w);
+        const stateLabel = blipReason(w, blip);
+        const trackName = trackOf(w);
+        const ariaLabel = [paneLabel(w), stateLabel, trackName].filter(Boolean).join(", ");
+        return (
+          <div
+            key={rowKey}
+            class={`rail-row attn-row attn-pinned${tabColourClass(shownTabColour(w.pid))}`}
+            role="treeitem"
+            aria-level={2}
+            aria-label={ariaLabel}
+            tabIndex={activeRowKey === rowKey ? 0 : -1}
+            data-row-key={rowKey}
+            data-parent-key="sec:pinned"
+            onClick={() => selectPane(w)}
+            onKeyDown={onRowActivateKey(() => selectPane(w))}
+          >
+            <span class={`blip blip-${blip}`} aria-hidden="true"></span>
+            <span class="attn-label">{paneLabel(w)}</span>
+            <span class="attn-reason">{trackName}</span>
+          </div>
+        );
+      })}
     </>
   );
 }
 
 // ACTIVITY — bottom of the rail, below the project tree. Default collapsed.
-export function ActivitySection() {
-  prefs.prefsSignal.value;
-  const items = alertItems.value || [];
-  const collapsed = prefs.getRailCollapsed();
+// Receives already-built activity rows and collapse state from Rail.
+export function ActivitySection({ activity, collapsed, activeRowKey }) {
   // Suffix-shortener over every live session name, so a label only grows a
   // segment when it would actually collide with another open session.
   const sessions = [...new Set((windows.value || []).map((w) => w.session).filter(Boolean))];
-
-  const activity = buildActivity(items);
-  const activityCollapsed = collapsed["sec:activity"] !== false;  // absent → collapsed
 
   return (
     <>
       <SectionHeader
         label="ACTIVITY" count={activity.length || null}
-        collapsed={activityCollapsed}
-        onToggle={() => toggle("sec:activity", activityCollapsed)}
+        collapsed={collapsed}
+        rowKey="sec:activity"
+        tabIndex={activeRowKey === "sec:activity" ? 0 : -1}
+        onToggle={() => toggle("sec:activity", collapsed)}
       />
-      {!activityCollapsed && activity.map((r) => (
-        <div
-          key={`act:${r.id}`}
-          class={`rail-row attn-row attn-activity attn-${r.kind}`}
-          role="treeitem"
-          tabIndex={0}
-          onClick={() => revealPane(r.target)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              revealPane(r.target);
-            }
-          }}
-        >
-          <span class="attn-ico">{r.kind === "done" ? "✓" : "•"}</span>
-          <span class="attn-label">{`${shortestUniqueSuffix(r.session || "", sessions)} · ${r.name || ""}`}</span>
-          <span class="attn-reason">{relTime(r.ts)}</span>
-        </div>
-      ))}
+      {!collapsed && activity.map((r) => {
+        const rowKey = `act:${r.id}`;
+        return (
+          <div
+            key={rowKey}
+            class={`rail-row attn-row attn-activity attn-${r.kind}`}
+            role="treeitem"
+            aria-level={2}
+            tabIndex={activeRowKey === rowKey ? 0 : -1}
+            data-row-key={rowKey}
+            data-parent-key="sec:activity"
+            onClick={() => revealPane(r.target)}
+            onKeyDown={onRowActivateKey(() => revealPane(r.target))}
+          >
+            <span class="attn-ico" aria-hidden="true">{r.kind === "done" ? "✓" : "•"}</span>
+            <span class="attn-label">{`${shortestUniqueSuffix(r.session || "", sessions)} · ${r.name || ""}`}</span>
+            <span class="attn-reason">{relTime(r.ts)}</span>
+          </div>
+        );
+      })}
     </>
   );
 }
