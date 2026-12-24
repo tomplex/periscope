@@ -50,6 +50,7 @@
   --effort: oklch(0.72 0.12 330);    /* track / effort accent — pink-magenta */
   --worktree: oklch(0.72 0.13 295);  /* branch / worktree accent — violet (⎇) */
   --linear: oklch(0.7 0.13 280);     /* Linear ticket refs — Ticket Purple */
+  --pin-gold: #d8b33a;               /* pinned star (★) and priority files */
 
   /* The unset defaults; Settings → Fonts sets both on :root (main.jsx). */
   --mono: 'IBM Plex Mono', ui-monospace, 'JetBrains Mono', Menlo, monospace;
@@ -410,7 +411,7 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
    account chip: the profile changes what the pane can DO, so it should read as
    a badge you notice, not orientation you look up. */
 .rail-profile {
-  flex: 0 0 auto; font-size: 9px; cursor: help; color: var(--fg-2);
+  flex: 0 0 auto; font-size: 10px; cursor: help; color: var(--fg-2);
   border: 1px solid var(--fg-3); border-radius: 3px; padding: 0 3px;
   text-transform: uppercase; letter-spacing: .04em;
 }
@@ -1083,7 +1084,7 @@ body.modal-open { overflow: hidden; }
   gap: 6px;
 }
 .modal-tab-dropdown-chevron {
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1;
   color: var(--fg-3);
 }
@@ -1437,7 +1438,7 @@ body.modal-open { overflow: hidden; }
   align-items: center;
   justify-content: center;
   font-family: var(--sans);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--fg-0);
   border: 1.5px solid oklch(0.245 0.008 250);
@@ -2124,11 +2125,11 @@ body.modal-open { overflow: hidden; }
   outline-offset: 1px;
 }
 .confirm-dialog-actions .confirm-dialog-ok.is-danger {
-  background: color-mix(in oklch, var(--s-danger) 25%, var(--bg-1));
-  border-color: color-mix(in oklch, var(--s-danger) 50%, var(--line));
+  background: color-mix(in srgb, var(--s-danger) 25%, var(--bg-1));
+  border-color: color-mix(in srgb, var(--s-danger) 50%, var(--line));
 }
 .confirm-dialog-actions .confirm-dialog-ok.is-danger:hover {
-  background: color-mix(in oklch, var(--s-danger) 38%, var(--bg-1));
+  background: color-mix(in srgb, var(--s-danger) 38%, var(--bg-1));
 }
 .prompt-dialog-input {
   width: 100%;
@@ -2370,7 +2371,7 @@ body.col-resizing iframe { pointer-events: none; }
 }
 .rail-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rail-row.selected { background: var(--bg-1-hi); border-left-color: var(--accent); }
-.rail-row .rail-chev { width: 10px; opacity: .5; font-size: 9px; }
+.rail-row .rail-chev { width: 10px; opacity: .5; font-size: 10px; }
 .rail-row .rail-icon {
   flex: 0 0 14px;
   width: 14px;
@@ -2470,7 +2471,11 @@ body.col-resizing iframe { pointer-events: none; }
 .track-menu-item:hover { background: var(--bg-3); }
 .track-menu-hint { font-size: 10px; color: var(--fg-3); }
 .track-menu-danger { color: var(--s-danger); }
-.track-menu-danger:hover { background: color-mix(in oklch, var(--s-danger) 20%, var(--bg-3)); }
+.track-menu-danger:hover {
+  background: color-mix(in srgb, var(--s-danger) 20%, var(--bg-1));
+  color: var(--fg-0);
+}
+.track-menu-danger:hover .track-menu-hint { color: var(--fg-1); }
 
 /* Continuous tree lines drawn via CSS so adjacent child rows' connectors
    actually touch. Replaces the per-row ├/└ glyphs, which broke at every
@@ -2577,20 +2582,15 @@ body.col-resizing iframe { pointer-events: none; }
   padding: 20px 26px;
   border-radius: var(--r-lg);
   background: var(--bg-1);
-  border: 1px solid color-mix(in oklch, var(--s-working) 36%, var(--line));
+  border: 1px solid color-mix(in srgb, var(--s-working) 36%, var(--line));
 }
 .detail-tmux-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--fg-0); }
 .detail-tmux-sub { margin: 0; font-size: 12px; color: var(--fg-2); }
 .detail-tmux-restore-btn { margin-top: 4px; padding: 5px 14px; font-size: 12.5px; }
 
-/* Drag affordance lives on the row itself — no explicit grip handle.
-   `cursor: grab` on draggable rows hints that mousedown+move reorders;
-   plain click without movement still fires the click handler (select).
-   The browser's built-in drag threshold (~3-5px) keeps the two from
-   tripping each other up. */
-.rail-row[draggable="true"] { cursor: grab; }
-.rail-row[draggable="true"]:active { cursor: grabbing; }
-.rail-row.dragging { opacity: .35; }
+/* Rows select on click and reorder on drag; keep the pointer cursor at rest
+   so clicking reads as selection rather than a drag handle. */
+.rail-row[draggable="true"] { cursor: pointer; }
 
 /* Inline-rename input: replaces .rail-label's contents on dblclick.
    Sized to fill the label's flex slot so the rest of the row's layout
@@ -2611,6 +2611,21 @@ body.col-resizing iframe { pointer-events: none; }
    "Drop-indicator line") — it has to outrank the expanded-pane shadows. */
 .rail-dim { opacity: .35; }
 .rail-row.rail-dim:hover { opacity: .6; }
+.rail-row.rail-dim:focus-within { opacity: .85; }
+/* Compact dimmed pane rows when filtered out: collapse secondary lines and
+   tighten vertical padding so matching panes stay close together, while
+   keeping every dimmed row identifiable and clickable. */
+#rail .pane-row.rail-dim:not(.pane-expanded) {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+#rail .pane-row.rail-dim:not(.pane-expanded) .rail-meta {
+  display: none;
+}
+#rail .pane-row.rail-dim:not(.pane-expanded) .pane-stripe {
+  top: 4px;
+  bottom: 4px;
+}
 
 .launcher-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
 .launcher-modal-overlay.hidden { display: none; }
@@ -2784,7 +2799,7 @@ body.col-resizing iframe { pointer-events: none; }
   margin: 2px 0;
 }
 #rail .rail-track-card .rail-group-body:empty::before {
-  content: "drop a tab here";
+  content: "drop a pane here";
   display: block;
   padding: 8px;
   font-size: 10px;
@@ -2868,8 +2883,8 @@ body.col-resizing iframe { pointer-events: none; }
 #rail .rail-group-body .pane-expanded {
   background: var(--bg-1-hi);
   border-radius: var(--r-md);
-  margin: 3px 0;
-  padding-top: 9px; padding-bottom: 9px;
+  margin: 2px 0;
+  padding-top: 7px; padding-bottom: 7px;
   box-shadow: 0 1px 8px oklch(0 0 0 / .3),
               inset 0 0 0 1px color-mix(in oklch, var(--accent) 45%, transparent);
 }
@@ -2892,24 +2907,26 @@ body.col-resizing iframe { pointer-events: none; }
 /* Expanded footer: PR/Linear/git on the left, context + age on the right.
    Aligned under the name (blip 11px + 4px gap + icon 14px + 7px gap). */
 .pane-foot {
-  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
-  margin: 7px 0 1px 36px;
+  display: flex; align-items: center; gap: 4px 5px; flex-wrap: wrap;
+  margin: 2px 0 0 36px;
 }
 .pane-foot-spacer { flex: 1; }
-/* The selected pane's branch (a tab alone on its branch has no cluster head
+/* The selected pane's branch (a pane alone on its branch has no cluster head
    to name it). */
 .pane-branch {
   flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 400 10px/15px var(--mono); color: var(--fg-2);
-}.pane-pill {
+  font: 400 11px/16px var(--mono); color: var(--fg-2);
+}
+.pane-pill {
   display: inline-flex; align-items: center; gap: 3px;
   padding: 0 5px; height: 15px; border-radius: 3px;
   background: var(--bg-2); color: var(--fg-2);
   font-family: var(--sans); font-size: 10px; text-decoration: none; white-space: nowrap;
 }
 /* Expanded cards sit a shade lighter (bg-2), so their pills drop to bg-1 to
-   keep the inset read. Compact rows are on the group card (bg-1) → pills bg-2. */
-.pane-expanded .pane-pill { background: var(--bg-1); }
+   keep the inset read, and step up to the 11px meta scale. Compact rows are
+   on the group card (bg-1) → pills bg-2. */
+.pane-expanded .pane-pill { background: var(--bg-1); font-size: 11px; height: 16px; }
 .pane-pill:hover { background: var(--bg-3); color: var(--fg-1); }
 /* Refs stay mono like .header-pr; the pill itself is sans. */
 .pane-pill-pr, .pane-pill-linear { font-family: var(--mono); }
@@ -2939,7 +2956,7 @@ body.col-resizing iframe { pointer-events: none; }
 
 /* At-rest pinned flag on line 1: a gold star, hidden on hover, where the ★
    toggle shows instead. Keeps the "pinned" signal without reserving width. */
-.pane-pin-flag { font-size: 10px; color: #d8b33a; flex: 0 0 auto; }
+.pane-pin-flag { font-size: 10px; color: var(--pin-gold); flex: 0 0 auto; }
 .pane-row:is(:hover, :focus-within, .is-menu-open) .pane-pin-flag { display: none; }
 
 /* The end of a pane row's first line: the hover actions, the PR chip and the
@@ -2962,7 +2979,7 @@ body.col-resizing iframe { pointer-events: none; }
 #rail .pane-actions button:hover,
 #rail .pane-actions button[aria-expanded="true"] { background: var(--bg-2); color: var(--fg-0); }
 #rail .pane-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
-#rail .pane-actions .rail-pin.pinned { color: #d8b33a; }
+#rail .pane-actions .rail-pin.pinned { color: var(--pin-gold); }
 #rail .pane-actions .rail-close { font-size: 14px; }
 #rail .pane-actions .rail-close:hover { color: var(--s-danger); }
 
@@ -3078,7 +3095,7 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 .next-title:hover { color: var(--fg-0); }
 .next-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 /* The section headers' chevron (.rail-row .rail-chev). */
-.next-chev { width: 10px; opacity: .5; font-size: 9px; }
+.next-chev { width: 10px; opacity: .5; font-size: 10px; }
 .next-count {
   min-width: 16px; height: 16px; padding: 0 5px; border-radius: 9px;
   font: 700 10px/16px var(--sans); text-align: center; color: #0d1117;
@@ -3339,7 +3356,7 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 .transcript-compact {
   display: flex; align-items: center; gap: 12px;
   margin: 20px 0; color: var(--fg-4);
-  font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.09em;
+  font-size: 10px; text-transform: uppercase; letter-spacing: 0.09em;
 }
 .transcript-compact::before, .transcript-compact::after {
   content: ""; flex: 1; height: 1px; background: var(--line-soft);
@@ -3369,11 +3386,11 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 }
 .tc-head.expandable { cursor: pointer; }
 .tc-head.expandable:hover .tc-name { color: var(--accent); }
-.tc-dot { color: var(--s-done); font-size: 9px; flex: none; }
+.tc-dot { color: var(--s-done); font-size: 10px; flex: none; }
 .tc-name { font-weight: 600; color: var(--fg-0); flex: none; }
 .tc-arg { color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tc-running { color: var(--s-working); font-style: italic; flex: none; }
-.tc-caret { color: var(--fg-4); margin-left: auto; font-size: 9px; flex: none; padding-left: 6px; }
+.tc-caret { color: var(--fg-4); margin-left: auto; font-size: 10px; flex: none; padding-left: 6px; }
 
 /* Expanded tool detail: full command/content block, then output. */
 .tc-detail { margin: 3px 0 9px 16px; }
@@ -3405,11 +3422,11 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 .tc-ask-q { display: flex; flex-direction: column; gap: 5px; }
 .tc-ask-qhead { display: flex; align-items: center; gap: 7px; }
 .tc-ask-chip {
-  font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em;
+  font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
   color: var(--accent); background: color-mix(in oklch, var(--accent) 12%, transparent);
   padding: 1px 7px; border-radius: var(--r-sm); font-weight: 600;
 }
-.tc-ask-multi { font-size: 9.5px; color: var(--fg-4); font-style: italic; }
+.tc-ask-multi { font-size: 10px; color: var(--fg-4); font-style: italic; }
 .tc-ask-question { color: var(--fg-0); font-weight: 600; font-size: 12px; }
 .tc-ask-options { display: flex; flex-direction: column; gap: 4px; }
 .tc-ask-opt {
@@ -3640,8 +3657,8 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 }
 /* Priority types (html/md) — hoisted to the top and accented so the spec /
    structured-output files stand out in the narrow list. */
-.files-row-priority .files-path { color: #d8b33a; font-weight: 600; }
-.files-row-priority .files-op { opacity: 1; color: #d8b33a; }
+.files-row-priority .files-path { color: var(--pin-gold); font-weight: 600; }
+.files-row-priority .files-op { opacity: 1; color: var(--pin-gold); }
 /* Non-interactive separator between the priority group and the rest. */
 .files-divider {
   height: 0;
@@ -3667,8 +3684,8 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 }
 .files-row:hover .files-pin { opacity: 0.7; }
 .files-pin:hover { color: var(--fg-1); opacity: 1; }
-.files-pin-on { opacity: 1; color: #d8b33a; }
-.files-pin-on:hover { color: #e8c34a; }
+.files-pin-on { opacity: 1; color: var(--pin-gold); }
+.files-pin-on:hover { color: color-mix(in srgb, var(--pin-gold) 85%, white); }
 /* Pinned-but-not-touched rows: render at the same intensity as priority items
    (this IS the user's explicit priority signal). */
 .files-row-pinned .files-path { color: var(--fg-1); font-weight: 600; }
@@ -3773,7 +3790,7 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
   border-radius: 2px;
   background: var(--bg-2);
   color: var(--fg-4);
-  font-size: 9.5px;
+  font-size: 10px;
   letter-spacing: .05em;
   text-transform: uppercase;
 }
@@ -3929,11 +3946,11 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
   border-bottom: 1px solid var(--line);
 }
 .detail-recovery-bar.is-error {
-  background: color-mix(in oklch, var(--s-danger) 14%, var(--bg-0));
+  background: color-mix(in srgb, var(--s-danger) 14%, var(--bg-0));
   border-bottom-color: color-mix(in oklch, var(--s-danger) 40%, transparent);
 }
 .detail-recovery-bar.is-warn {
-  background: color-mix(in oklch, var(--s-working) 12%, var(--bg-0));
+  background: color-mix(in srgb, var(--s-working) 12%, var(--bg-0));
   border-bottom-color: color-mix(in oklch, var(--s-working) 38%, transparent);
 }
 .detail-recovery-msg { color: var(--fg-1); }
@@ -4255,7 +4272,6 @@ li.md-task input { vertical-align: middle; margin-right: 6px; accent-color: var(
 .md-mermaid-err { color: var(--s-needs); }
 
 /* --- review walkthrough + queue --- */
-.rail-review .rail-label { font-style: italic; }
 .rail-review-badge { margin-left: auto; font-size: 10px; padding: 0 5px; border-radius: 8px; background: var(--s-needs); color: #0d1117; }
 .icon-review { color: var(--fg-2); font-size: 11px; }
 .reviews-queue { padding: 14px 18px; overflow: auto; height: 100%; box-sizing: border-box; }
@@ -4518,7 +4534,7 @@ button.wt-file:hover .wt-file-range, button.wt-file:hover .wt-file-count { color
 .rq-sort { font: inherit; color: var(--fg-2); background: none; border: 0; padding: 0; cursor: pointer; }
 .rq-sort:hover { text-decoration: underline dotted; text-underline-offset: 2px; }
 .rq-sort.is-active { color: var(--fg-1); }
-.rq-sort-dir { margin-left: 4px; font-size: 9px; }
+.rq-sort-dir { margin-left: 4px; font-size: 10px; }
 .rq-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .rq-row.is-merged { opacity: .55; }
 .rq-open { font: inherit; background: none; border: 0; color: var(--fg-1); cursor: pointer; padding: 0; text-decoration: underline dotted; }

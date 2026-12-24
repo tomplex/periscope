@@ -243,7 +243,7 @@ export function PaneRow({
   );
   const colour = shownTabColour(w.pid);
   const colourChip = colour && (
-    <span class="pane-pill pane-pill-colour" title="this tab's color">{getTabColourName(colour)}</span>
+    <span class="pane-pill pane-pill-colour" title="this pane's color">{getTabColourName(colour)}</span>
   );
 
   return (
@@ -321,7 +321,7 @@ export function PaneRow({
               type="button"
               tabIndex={innerTabIndex}
               aria-label={`Close ${label}`}
-              title="kill this tab"
+              title="kill this pane"
               onClick={(e) => { e.stopPropagation(); onClose(); }}
             >×</button>
           </div>
@@ -333,7 +333,7 @@ export function PaneRow({
       </div>
       {(chip || statusText || why || (!expanded && (linChip || acctChip || profChip))) && (
         <div class={`rail-meta${statusStale && !why ? " stale" : ""}`}>
-          {chip && <span class="rail-chip" title={w.cwd}>⧉ {chip}</span>}
+          {chip && <span class="rail-chip" title={w.cwd}>⌂ {chip}</span>}
           {(why || statusText) && (
             <span
               class="rail-status"
@@ -490,8 +490,8 @@ export function TrackRow({
         type="button"
         class="rail-track-add"
         tabIndex={innerTabIndex}
-        title={`new tab in ${label}`}
-        aria-label={`new tab in ${label}`}
+        title={`new pane in ${label}`}
+        aria-label={`new pane in ${label}`}
         onClick={(e) => { e.stopPropagation(); onNewTab(); }}
       >+</button>
       {!isCatchall && (
@@ -507,12 +507,12 @@ export function TrackRow({
             onClick={(e) => { e.stopPropagation(); setMenuOpen((o) => !o); }}
           >⋯</button>
           {menuOpen && (
-            <div class="track-menu-pop" onClick={(e) => e.stopPropagation()}>
-              <button class="track-menu-item" onClick={() => { setMenuOpen(false); onDissolve(); }}>
-                Dissolve <span class="track-menu-hint">tabs survive</span>
+            <div class="track-menu-pop" role="menu" onClick={(e) => e.stopPropagation()}>
+              <button type="button" role="menuitem" class="track-menu-item" onClick={() => { setMenuOpen(false); onDissolve(); }}>
+                Dissolve <span class="track-menu-hint">panes survive</span>
               </button>
-              <button class="track-menu-item track-menu-danger" onClick={() => { setMenuOpen(false); onTeardown(); }}>
-                Tear down <span class="track-menu-hint">kills tabs</span>
+              <button type="button" role="menuitem" class="track-menu-item track-menu-danger" onClick={() => { setMenuOpen(false); onTeardown(); }}>
+                Tear down <span class="track-menu-hint">kills panes</span>
               </button>
             </div>
           )}

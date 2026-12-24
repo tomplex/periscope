@@ -543,7 +543,7 @@ export function LauncherModal() {
     >
       <div class="launcher-modal-card" role="dialog" aria-modal="true" aria-labelledby="launcher-modal-title">
         <header class="launcher-modal-head">
-          <h2 id="launcher-modal-title">+ New tab</h2>
+          <h2 id="launcher-modal-title">+ New pane</h2>
           <button type="button" id="launcher-close" aria-label="Close launcher" title="close" onClick={close}>×</button>
         </header>
         <p class="launcher-modal-sub" id="launcher-session-name">Add to track: {trackLabel(trackId, windows.value, tracks.value)}</p>
