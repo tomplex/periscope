@@ -106,14 +106,11 @@ async def reviews_walkthrough(repo: str, branch: str):
         diff = None
         if worktree:
             base = gitdiff.branch_base(worktree)
-            diff = gitdiff.diff_for(worktree, base) if base else None
-        if diff:
-            # Generated files (the bundle, lockfiles) are megabytes of hunks no
-            # stop cites; the entry stays so a ref to one reads "generated".
-            for f in diff["files"]:
-                if gitdiff.is_generated(f["path"]):
-                    f["hunks"] = []
-                    f["generated"] = True
+            # Scope to the walkthrough's cited refs so branches past gitdiff.MAX_FILES
+            # never drop cited files behind the alphabetical cutoff (THI-446).
+            diff = (
+                gitdiff.diff_for_paths(worktree, base, reviews.cited_paths(text), skip_generated=True) if base else None
+            )
         return {
             "text": text,
             "comments": reviews.parse_comments(reviews._read(reviews.comments_path(repo, branch))),
