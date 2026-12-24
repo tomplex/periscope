@@ -39,6 +39,7 @@ import { isTerminalAtBottom, scrollTerminalToBottom, setTerminalFileCallback, wr
 import { track } from "../track.js";
 import { apiCall, memHint, paneLabel, prStateMeta, prUrl, relTime, targetQuery } from "../util.js";
 import { isStateUnknown } from "./attention.js";
+import { ctxHeaderText, ctxTitle } from "./ctxBand.js";
 import { linearTicket } from "./linearTicket.js";
 import { LEAN, sideHidden } from "./panels.js";
 import { movePaneAccount } from "./Rail.jsx";
@@ -245,8 +246,9 @@ export function PaneHeader({ w }) {
   } else if (w.agent && w.model) {
     parts.push(<span>{w.model.replace(/\s*\(.*\)/, "")}</span>);
   }
-  if (w.agent && w.context_pct != null) {
-    parts.push(<span>{w.context_pct}%</span>);
+  const headerCtx = w.agent ? ctxHeaderText(w) : null;
+  if (headerCtx) {
+    parts.push(<span class="header-ctx" title={ctxTitle(w)}>{headerCtx}</span>);
   }
   const mh = w.agent === "claude" && memHint(w.mem);
   if (mh) {
@@ -341,6 +343,86 @@ function SidePanel({ target }) {
       containerClass="detail-side"
       idPrefix="detail"
     />
+  );
+}
+
+// Contextual recovery banner when a Claude pane hits an API error or high
+// memory/context pressure, replacing passive badges with direct one-click
+// recovery actions.
+export function PaneRecoveryBar({ w }) {
+  const [busy, setBusy] = useState(false);
+  const mh = w.agent === "claude" && memHint(w.mem);
+  const highCtx = w.agent === "claude" && w.state === "idle" && ((w.context_pct ?? 0) >= 85 || mh?.cls === "mem-bad");
+  if (!w.api_error && !highCtx) return null;
+
+  const altIds = multiAccount() && w.agent === "claude" ? (moveTargets.value[w.pid] || []) : [];
+  const altAccounts = altIds.map((id) => ({ id, label: accounts.value.find((a) => a.id === id)?.label || accountLabel(id) }));
+
+  async function sendCommand(text) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const ok = await apiCall("send", `/api/send?${targetQuery(w.target)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paste: text }),
+      });
+      if (ok) {
+        await new Promise((r) => setTimeout(r, 200));
+        await apiCall("send", `/api/send?${targetQuery(w.target)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keys: ["Enter"] }),
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moveTo(id) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await movePaneAccount(w, id);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (w.api_error) {
+    return (
+      <div class="detail-recovery-bar is-error" role="alert">
+        <span class="detail-recovery-msg">
+          <strong>API error</strong> — Claude stopped after an upstream API error.
+        </span>
+        <span class="detail-recovery-actions">
+          {altAccounts.map((a) => (
+            <button key={a.id} type="button" class="detail-recovery-btn is-primary" disabled={busy} onClick={() => moveTo(a.id)}>
+              Move to account {a.label}
+            </button>
+          ))}
+          <button type="button" class="detail-recovery-btn" disabled={busy} onClick={() => sendCommand("continue")}>
+            Send “continue”
+          </button>
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div class="detail-recovery-bar is-warn" role="status">
+      <span class="detail-recovery-msg">
+        {mh?.cls === "mem-bad"
+          ? <><strong>High memory ({mh.label})</strong> — compacting or cycling frees RSS.</>
+          : <><strong>Context at {ctxHeaderText(w)}</strong> — compacting keeps turns fast and cheap.</>}
+      </span>
+      <span class="detail-recovery-actions">
+        <button type="button" class="detail-recovery-btn" disabled={busy} onClick={() => sendCommand("/compact")}>
+          Run /compact
+        </button>
+      </span>
+    </div>
   );
 }
 
@@ -446,86 +528,6 @@ function PaneDetail({ w }) {
   // not what the window is called — the rail row already shows the name,
   // and a strip of AI-minted titles reads as noise next to the file tabs.
   const label = w.track_name || paneLabel(w);
-
-// Contextual recovery banner when a Claude pane hits an API error or high
-// memory/context pressure, replacing passive badges with direct one-click
-// recovery actions.
-function PaneRecoveryBar({ w }) {
-  const [busy, setBusy] = useState(false);
-  const mh = w.agent === "claude" && memHint(w.mem);
-  const highCtx = w.agent === "claude" && w.state === "idle" && ((w.context_pct ?? 0) >= 85 || mh?.cls === "mem-bad");
-  if (!w.api_error && !highCtx) return null;
-
-  const altIds = multiAccount() && w.agent === "claude" ? (moveTargets.value[w.pid] || []) : [];
-  const altAccounts = altIds.map((id) => ({ id, label: accounts.value.find((a) => a.id === id)?.label || accountLabel(id) }));
-
-  async function sendCommand(text) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const ok = await apiCall("send", `/api/send?${targetQuery(w.target)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ paste: text }),
-      });
-      if (ok) {
-        await new Promise((r) => setTimeout(r, 200));
-        await apiCall("send", `/api/send?${targetQuery(w.target)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ keys: ["Enter"] }),
-        });
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function moveTo(id) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await movePaneAccount(w, id);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (w.api_error) {
-    return (
-      <div class="detail-recovery-bar is-error" role="alert">
-        <span class="detail-recovery-msg">
-          <strong>API error</strong> — Claude stopped after an upstream API error.
-        </span>
-        <span class="detail-recovery-actions">
-          {altAccounts.map((a) => (
-            <button key={a.id} type="button" class="detail-recovery-btn is-primary" disabled={busy} onClick={() => moveTo(a.id)}>
-              Move to account {a.label}
-            </button>
-          ))}
-          <button type="button" class="detail-recovery-btn" disabled={busy} onClick={() => sendCommand("continue")}>
-            Send “continue”
-          </button>
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <div class="detail-recovery-bar is-warn" role="status">
-      <span class="detail-recovery-msg">
-        {mh?.cls === "mem-bad"
-          ? <><strong>High memory ({mh.label})</strong> — compacting or cycling frees RSS.</>
-          : <><strong>Context at {w.context_pct}%</strong> — compacting keeps turns fast and cheap.</>}
-      </span>
-      <span class="detail-recovery-actions">
-        <button type="button" class="detail-recovery-btn" disabled={busy} onClick={() => sendCommand("/compact")}>
-          Run /compact
-        </button>
-      </span>
-    </div>
-  );
-}
 
   return (
     <div id="detail-pane" class="detail-pane">
@@ -676,7 +678,7 @@ function EmptyDetail() {
     <div id="detail-empty" class="detail-empty">
       <div class="detail-empty-card">
         <p>
-          Select a tab on the left, or{" "}
+          Select a pane on the left, or{" "}
           <button id="detail-empty-add" onClick={() => window.__periscopeOpenOmnibox?.()}>
             + open
           </button>{" "}

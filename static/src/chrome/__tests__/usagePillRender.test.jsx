@@ -119,6 +119,20 @@ describe("<UsagePill>", () => {
     expect(render(<UsagePill />)).toContain("→ not anchored");
   });
 
+  it("explains the 🔥 burn-pace threshold on a visible hot meter's tooltip (THI-427)", () => {
+    usage.value = {
+      plan: {
+        default: {
+          available: true, fetched_at: NOW(),
+          meters: { week_all: { label: "week_all", percent: 50, hot: true } },
+        },
+      },
+      fallback: null,
+    };
+    const html = render(<UsagePill />);
+    expect(html).toContain("🔥 burning ≥2× the even-burn pace for this window");
+  });
+
   it("marks a collapsed account 🔥 for a hot meter it doesn't draw, as Clawd sees it", () => {
     usage.value = {
       plan: {

@@ -1,7 +1,7 @@
 // The header's Claude tamagotchi (Tamagotchi.jsx): the pure parts, so the
 // day schedule and the sprite unit-test without a clock or a DOM.
 
-import { isStale, meterLabel, meterMood } from "./usageRules.js";
+import { HOT_PACE_MULT, isStale, LIMIT_PROJECTION_PCT, meterLabel, meterMood } from "./usageRules.js";
 
 // What Claude is up to, by local hour. Each window runs [from, to); every
 // boundary is on the hour, so the hour alone finds the window. `coffee` keeps
@@ -438,6 +438,13 @@ export function moodReason({ mood, meter, atLimit }, accountName) {
   const why = mood === "grumpy" && atLimit ? "has hit its limit" : MOODS[mood].why;
   return `${meterLabel(meter)} usage${on} ${why}`;
 }
+
+// One-line mood legend for the hover when Clawd is calmly coding.
+// LIMIT_PROJECTION_PCT comes from usageRules.projectsPastLimit; HOT_PACE_MULT
+// mirrors periscope/usage.py:attach_projections and keeps this tooltip
+// aligned with UsagePill.jsx.
+export const CALM_MOOD_RULE =
+  `mood: calm (grumpy at ≥${LIMIT_PROJECTION_PCT}% projected, furious at ≥${HOT_PACE_MULT}× burn pace)`;
 
 // A window edge, in hours: 17 → "5pm", 17.5 → "5:30pm".
 export function hourLabel(h) {

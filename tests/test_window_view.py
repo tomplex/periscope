@@ -1725,3 +1725,83 @@ def test_miss_logger_ignores_already_retired_rows_in_lookback_band(mocker, clean
     # [985, 995), but it was already retired so it must not log "too narrow?".
     assert pending_permission_row("%5", "needs-input", "permission prompt", 1000) is None
     assert not [r for r in caplog.records if "too narrow" in r.getMessage()]
+
+
+def test_view_stamps_ctx_window_from_status_line_model(mocker, clean_state):
+    """THI-427: STATUS_RE model labels expose ctx_window (1M vs 200k) even
+    before transcript cost pressure attaches; non-Claude panes stay None."""
+    from periscope.window_view import build_window_view
+
+    _stub_subsystems(
+        mocker,
+        pane_content="hello\n  24% | ↑235k ↓479 | $17.04 | Opus 4.7 (1M context)\n",
+    )
+    view_1m, _ = build_window_view(_window(pid="p1", pane_id="%1", index=0), now_ts=1000)
+    assert view_1m["ctx_window"] == 1_000_000
+
+    _stub_subsystems(
+        mocker,
+        pane_content="hello\n  42% | ↑84k ↓479 | $1.20 | Sonnet 4.6\n",
+    )
+    view_200k, _ = build_window_view(_window(pid="p2", pane_id="%2", index=1), now_ts=1000)
+    assert view_200k["ctx_window"] == 200_000
+
+    _stub_subsystems(mocker, pane_content="$ ls\n")
+    view_shell, _ = build_window_view(_window(pid="p3", pane_id="%3", index=2), now_ts=1000)
+    assert view_shell["ctx_window"] is None
+
+
+# --- verbatim question on live needs-input panes ----------------------------
+
+
+def test_view_publishes_verbatim_question_from_screen_or_transcript_only_while_waiting(mocker, clean_state):
+    from periscope import window_view
+    from periscope.window_view import build_window_view
+
+    _stub_subsystems(mocker, pane_content="x")
+    mocker.patch.object(window_view, "session_id_for_pane", return_value="sid-1")
+    mocker.patch.object(
+        window_view,
+        "session_state_for",
+        return_value={"state": "needs-input", "status": "waiting", "waiting_for": "approve AskUserQuestion"},
+    )
+    ask_q = mocker.patch.object(window_view, "pending_question_for_session", return_value="Transcript question?")
+    # Screen dialog question wins over transcript fallback (handles active multi-tab questions).
+    mocker.patch.object(
+        window_view,
+        "parse_pane",
+        return_value={
+            "agent": "claude",
+            "state": "needs-input",
+            "needs_input": True,
+            "asked_question": False,
+            "question": "Screen question?",
+        },
+    )
+    view, _ = build_window_view(_window(), now_ts=1001)
+    assert view["question"] == "Screen question?"
+    ask_q.assert_not_called()
+
+    # When screen has no dialog question yet, stale soft question is cleared and transcript fallback provides it.
+    mocker.patch.object(
+        window_view,
+        "parse_pane",
+        return_value={
+            "agent": "claude",
+            "state": "needs-input",
+            "needs_input": True,
+            "asked_question": True,
+            "question": "Stale soft question?",
+        },
+    )
+    view2, _ = build_window_view(_window(activity=2), now_ts=1002)
+    assert view2["question"] == "Transcript question?"
+
+    # Leaving needs-input clears question.
+    mocker.patch.object(
+        window_view,
+        "session_state_for",
+        return_value={"state": "working", "status": "busy", "waiting_for": None},
+    )
+    view3, _ = build_window_view(_window(activity=3), now_ts=1003)
+    assert view3["question"] is None

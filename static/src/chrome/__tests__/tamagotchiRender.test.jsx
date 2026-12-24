@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prefsSignal } from "../../prefs.js";
-import { accounts, usage, wallSpans, walls } from "../../store.js";
+import { accounts, usage, wallSpans, walls, windows } from "../../store.js";
 import {
   CLAWD_HEIGHT, CRITTER_HEIGHT, CRITTERS, cheerGlyphs, critterById, hatTransform, holdTip, holdTipInScene, hueRotate,
   limbGlyphs, placement, r4, sceneToSprite, spriteBox, sweatGlyph,
@@ -13,7 +13,7 @@ import {
 import { BELL_REACH, KEYS_REACH } from "../TamaDuty.jsx";
 import { Tamagotchi, TamaScene } from "../Tamagotchi.jsx";
 import { BASS_FRET, Bass, FRIEND_HUE, PASTIME_SCENES } from "../TamaPastimes.jsx";
-import { activityAt, activityLabel, BRUNCH, MEALS, PASTIMES, SCHEDULE, SKIN, Y0 } from "../tamagotchi.js";
+import { activityAt, activityLabel, BRUNCH, CALM_MOOD_RULE, MEALS, PASTIMES, SCHEDULE, SKIN, Y0 } from "../tamagotchi.js";
 
 const ids = [...new Set([...SCHEDULE.map((s) => s.id).filter(Boolean), ...PASTIMES.map((p) => p.id)])];
 
@@ -310,6 +310,7 @@ describe("<Tamagotchi>", () => {
     accounts.value = [];
     walls.value = null;
     wallSpans.value = [];
+    windows.value = [];
   });
 
   it("codes furiously, naming the account, when one of several burns", () => {
@@ -445,6 +446,40 @@ describe("<Tamagotchi>", () => {
     const html = render(<Tamagotchi />);
     expect(html).not.toContain("data-mood");
     expect(html).not.toContain("burning");
+    expect(html).not.toContain(CALM_MOOD_RULE);
+  });
+
+  it("explains the calm / grumpy / furious mood rule on hover when calmly coding (THI-427)", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(at(14, 30));
+    const html = render(<Tamagotchi />);
+    expect(html).toContain(CALM_MOOD_RULE);
+
+    // When grumpy, the active reason replaces the calm rule.
+    const now = at(14, 30).getTime() / 1000;
+    usage.value = {
+      plan: { default: { available: true, fetched_at: now - 60, meters: { week_all: { percent: 50, projected_percent: 120, hot: false } } } },
+    };
+    const grumpyHtml = render(<Tamagotchi />);
+    expect(grumpyHtml).toContain("on track to hit its limit");
+    expect(grumpyHtml).not.toContain(CALM_MOOD_RULE);
+
+    // When furious, the active reason replaces the calm rule.
+    furiousB();
+    expect(render(<Tamagotchi />)).not.toContain(CALM_MOOD_RULE);
+
+    // When on duty at the desk (mood hidden), omit the calm rule too.
+    usage.value = null;
+    windows.value = [{
+      pid: "p1", name: "worker", agent: "claude", state: "needs-input",
+      waiting_for: "permission prompt", needs_since: at(14, 25).getTime() / 1000,
+    }];
+    expect(render(<Tamagotchi />)).not.toContain(CALM_MOOD_RULE);
+
+    // Outside coding hours (lunch), omit the calm rule.
+    windows.value = [];
+    vi.setSystemTime(at(12, 10));
+    expect(render(<Tamagotchi />)).not.toContain(CALM_MOOD_RULE);
   });
 });
 

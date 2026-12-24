@@ -6,14 +6,28 @@
 // attention.js. Out-of-tree rows use `attn-row` classes (NOT child-row) so they
 // never enter the tree's connector-adjacency CSS.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { nextWords } from "../notify/copy.js";
+import { ageTitle, blipReason, nextWords } from "../notify/copy.js";
 import * as prefs from "../prefs.js";
 import { dismissedNeedsPids, dismissedReadyPids, windows } from "../store.js";
 import { AGENT_META, paneLabel, relTime, shortestUniqueSuffix } from "../util.js";
-import { alertItems, dismissalFor, markDoneCardsSeen, openNextEntry, revealPane, selectPane } from "./alertFeed.js";
-import { buildActivity, prunedStateDismissals, waitTier } from "./attention.js";
-import { SectionHeader } from "./SectionHeader.jsx";
+import {
+  attnCursorKey,
+  clearAttentionCursor,
+  clearReplyFocusRequest,
+  dismissalFor,
+  markDoneCardsSeen,
+  openNextEntry,
+  permActionStatus,
+  replyFocusRequest,
+  revealPane,
+  selectPane,
+} from "./alertFeed.js";
+import { prunedPermActionStatus, prunedStateDismissals, waitTier } from "./attention.js";
+import { PaneInlineActions } from "./PaneInlineActions.jsx";
 import { isPaneMenuOpen, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
+import { railHidden } from "./panels.js";
+import { onRowActivateKey } from "./railNav.js";
+import { SectionHeader } from "./SectionHeader.jsx";
 
 // Cards shown before the rest fold into "+N".
 const NEXT_SHOWN = 3;
@@ -32,14 +46,19 @@ function entryName(e) {
 // The whole card opens its pane on click; the name is the button a keyboard or
 // screen reader reaches (a role=button card would hide its × and ⋯ from them),
 // and its click bubbles to the card's.
-function NextCard({ e, blip, track, nowS, selected, onOpen, onDismiss, onContextMenu, onOpenMenu }) {
+function NextCard({ e, blip, track, nowS, selected, isAttnActive, onOpen, onDismiss, onActed, onContextMenu, onOpenMenu }) {
   const { lead, code, reason } = nextWords(e);
   const meta = AGENT_META[e.w?.agent] || AGENT_META.claude;
   const label = entryName(e);
   const menuOpen = Boolean(e.w && isPaneMenuOpen(e.w.pid));
+  const age = e.since ? relTime(e.since) : null;
+  const ageAria = age
+    ? `, ${e.kind === "asks" ? `waiting ${age}` : `finished ${age} ago`}`
+    : "";
   return (
     <div
-      class={`next-card pane-blip-${blip}${selected ? " selected" : ""}${tabColourClass(e.w && shownTabColour(e.w.pid))}${menuOpen ? " is-menu-open" : ""}`}
+      class={`next-card pane-blip-${blip}${selected ? " selected" : ""}${isAttnActive ? " is-attn-active" : ""}${tabColourClass(e.w && shownTabColour(e.w.pid))}${menuOpen ? " is-menu-open" : ""}`}
+      data-attn-key={e.key}
       onClick={onOpen}
       onContextMenu={onContextMenu}
     >
@@ -49,12 +68,15 @@ function NextCard({ e, blip, track, nowS, selected, onOpen, onDismiss, onContext
         <button
           class="next-name"
           aria-current={selected ? "true" : undefined}
-          aria-label={`${label}, ${reason}: ${lead}${code ? ` ${code}` : ""}`}
+          aria-label={`${label}, ${reason}: ${lead}${code ? ` ${code}` : ""}${ageAria}`}
         >
           {label}
         </button>
-        {e.since ? (
-          <span class={`rail-age${e.kind === "asks" ? ` wait-${waitTier(e.since, nowS)}` : ""}`}>{relTime(e.since)}</span>
+        {age ? (
+          <span
+            class={`rail-age${e.kind === "asks" ? ` wait-${waitTier(e.since, nowS)}` : ""}`}
+            title={ageTitle(e.kind)}
+          >{age}</span>
         ) : null}
         {onOpenMenu && (
           <button
@@ -84,6 +106,7 @@ function NextCard({ e, blip, track, nowS, selected, onOpen, onDismiss, onContext
         <span aria-hidden="true">·</span>
         <span class={`next-why why-${e.kind}`}>{reason}</span>
       </div>
+      <PaneInlineActions key={e.key} e={e} onOpen={onOpen} onActed={onActed} />
     </div>
   );
 }
@@ -107,14 +130,16 @@ export function NextQueue({ entries, stale, collapsed, onToggle, blipOf, trackOf
     refocusAt.current = null;
   });
 
-  // Prune episode-scoped dismissals for panes that have left the relevant
-  // state, so the next question/completion re-surfaces. Runs after render
-  // (no signal write during it).
+  // Prune episode-scoped dismissals and answered permission ids for panes that
+  // have left the relevant state, so the next question/completion re-surfaces
+  // and permActionStatus stays bounded. Runs after render (no signal write during it).
   useEffect(() => {
     const nextNeeds = prunedStateDismissals(dismissedNeedsPids.value, live, "needs-input");
     if (nextNeeds.size !== dismissedNeedsPids.value.size) dismissedNeedsPids.value = nextNeeds;
     const nextReady = prunedStateDismissals(dismissedReadyPids.value, live, "done");
     if (nextReady.size !== dismissedReadyPids.value.size) dismissedReadyPids.value = nextReady;
+    const nextPerm = prunedPermActionStatus(permActionStatus.peek(), live);
+    if (nextPerm !== permActionStatus.peek()) permActionStatus.value = nextPerm;
   }, [windows.value]);
 
   function dismissFor(e, at) {
@@ -127,8 +152,39 @@ export function NextQueue({ entries, stale, collapsed, onToggle, blipOf, trackOf
 
   // Collapsed from its title, as Pinned and Activity are; the lean blip column's
   // next group reads the same key. The title row stays: count, ⌘J, mark all seen.
-  const shown = collapsed ? [] : showAll ? entries : entries.slice(0, NEXT_SHOWN);
+  const cursorKey = attnCursorKey.value;
+  const replyReq = replyFocusRequest.value;
+  const isRailHidden = railHidden.value;
+  const cursorIdx = cursorKey ? entries.findIndex((e) => e.key === cursorKey) : -1;
+  const expanded = showAll || cursorIdx >= NEXT_SHOWN;
+  const shown = collapsed ? [] : expanded ? entries : entries.slice(0, NEXT_SHOWN);
   const folded = collapsed ? [] : entries.slice(NEXT_SHOWN);
+
+  useEffect(() => {
+    if (!cursorKey || !section.current || isRailHidden || collapsed) return;
+    const card = [...section.current.querySelectorAll(".next-card")].find(
+      (el) => el.dataset.attnKey === cursorKey,
+    );
+    if (!card) return;
+    card.scrollIntoView?.({ block: "nearest" });
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (!replyFocusRequest.peek() && !card.contains(active)) {
+      card.querySelector(".next-name")?.focus?.({ preventScroll: false });
+    }
+  }, [cursorKey, collapsed, expanded, isRailHidden]);
+
+  useEffect(() => {
+    if (!replyReq || !section.current || isRailHidden) return;
+    const card = [...section.current.querySelectorAll(".next-card")].find(
+      (el) => el.dataset.attnKey === replyReq.key,
+    );
+    const input = card?.querySelector(".next-reply-input");
+    if (!input) return;
+    input.scrollIntoView?.({ block: "nearest" });
+    input.focus();
+    clearReplyFocusRequest(replyReq.seq);
+  }, [replyReq, entries.length, collapsed, expanded, isRailHidden]);
+
   // The cards on screen, folded ones included; a pane that finished while the
   // queue was held hasn't been seen. One card's × already does this.
   const done = entries.filter((e) => e.kind === "done");
@@ -166,15 +222,28 @@ export function NextQueue({ entries, stale, collapsed, onToggle, blipOf, trackOf
           track={e.w ? trackOf(e.w) : e.row?.session || ""}
           nowS={nowS}
           selected={Boolean(e.w && selectedKey === `pane:${e.w.pid}`)}
+          isAttnActive={e.key === cursorKey}
           onOpen={() => openNextEntry(e)}
           onDismiss={dismissFor(e, at)}
+          onActed={({ fromKeyboard } = {}) => { if (fromKeyboard) refocusAt.current = at; }}
           onContextMenu={e.w ? (ev) => onPaneMenu(e.w, ev) : undefined}
           onOpenMenu={e.w ? (rect) => onPaneMenuAt(e.w, rect) : undefined}
         />
       ))}
       {folded.length > 0 && (
-        <button class="next-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-          {showAll ? "show fewer" : (
+        <button
+          class="next-more"
+          aria-expanded={expanded}
+          onClick={() => {
+            if (expanded) {
+              if (cursorIdx >= NEXT_SHOWN) clearAttentionCursor();
+              setShowAll(false);
+            } else {
+              setShowAll(true);
+            }
+          }}
+        >
+          {expanded ? "show fewer" : (
             <>
               <span class="next-more-n">+{folded.length}</span>
               <span class="next-more-list">{folded.map((e) => `${entryName(e)} ${nextWords(e).reason}`).join(" · ")}</span>
@@ -187,44 +256,55 @@ export function NextQueue({ entries, stale, collapsed, onToggle, blipOf, trackOf
 }
 
 // The panes you pinned, above the tree. `pinned` is pre-filtered by <Rail> so
-// panes already shown in Next aren't duplicated here.
-export function PinnedSection({ pinned, collapsed, onToggle, blipOf, trackOf, selectedKey, onPaneMenu, onPaneMenuAt }) {
+// panes already shown in Next aren't duplicated here, and collapse state comes
+// from <Rail> so the tree model and render never diverge.
+export function PinnedSection({
+  pinned, collapsed, onToggle, blipOf, trackOf, selectedKey, activeRowKey, onPaneMenu, onPaneMenuAt,
+}) {
   if (!pinned.length) return null;
   return (
     <>
       <SectionHeader
         icon="★" label="PINNED" count={pinned.length}
         collapsed={collapsed}
+        rowKey="sec:pinned"
+        tabIndex={activeRowKey === "sec:pinned" ? 0 : -1}
         onToggle={onToggle}
       />
       {!collapsed && pinned.map((w) => {
+        const rowKey = `pin:${w.pid}`;
         const sel = selectedKey === `pane:${w.pid}`;
+        const tabIndex = activeRowKey === rowKey ? 0 : -1;
+        const innerTabIndex = tabIndex === 0 ? undefined : -1;
+        const blip = blipOf(w);
+        const stateLabel = blipReason(w, blip);
+        const trackName = trackOf(w);
         const label = paneLabel(w);
+        const ariaLabel = [label, stateLabel, trackName].filter(Boolean).join(", ");
         const menuOpen = isPaneMenuOpen(w.pid);
         return (
           <div
-            key={`pin:${w.pid}`}
+            key={rowKey}
             class={`rail-row attn-row attn-pinned${sel ? " selected" : ""}${tabColourClass(shownTabColour(w.pid))}${menuOpen ? " is-menu-open" : ""}`}
             role="treeitem"
+            aria-level={2}
+            aria-label={ariaLabel}
             aria-selected={sel}
             aria-current={sel ? "true" : undefined}
-            tabIndex={0}
+            tabIndex={tabIndex}
+            data-row-key={rowKey}
+            data-parent-key="sec:pinned"
             onClick={() => selectPane(w)}
-            onKeyDown={(e) => {
-              if (e.target !== e.currentTarget) return;
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                selectPane(w);
-              }
-            }}
+            onKeyDown={onRowActivateKey(() => selectPane(w))}
             onContextMenu={(e) => onPaneMenu(w, e)}
           >
-            <span class={`blip blip-${blipOf(w)}`} aria-hidden="true"></span>
+            <span class={`blip blip-${blip}`} aria-hidden="true"></span>
             <span class="attn-label">{label}</span>
-            <span class="attn-reason">{trackOf(w)}</span>
+            <span class="attn-reason">{trackName}</span>
             <button
               type="button"
               class="rail-more"
+              tabIndex={innerTabIndex}
               aria-label={`More actions for ${label}`}
               title="more: color, move account, freeze name, editor"
               aria-haspopup="menu"
@@ -239,43 +319,41 @@ export function PinnedSection({ pinned, collapsed, onToggle, blipOf, trackOf, se
 }
 
 // ACTIVITY — bottom of the rail, below the project tree. Default collapsed.
-export function ActivitySection() {
-  prefs.prefsSignal.value;
-  const items = alertItems.value || [];
-  const collapsed = prefs.getRailCollapsed();
+// Receives already-built activity rows and collapse state from Rail.
+export function ActivitySection({ activity, collapsed, activeRowKey }) {
   // Suffix-shortener over every live session name, so a label only grows a
   // segment when it would actually collide with another open session.
   const sessions = [...new Set((windows.value || []).map((w) => w.session).filter(Boolean))];
-
-  const activity = buildActivity(items);
-  const activityCollapsed = collapsed["sec:activity"] !== false;  // absent → collapsed
 
   return (
     <>
       <SectionHeader
         label="ACTIVITY" count={activity.length || null}
-        collapsed={activityCollapsed}
-        onToggle={() => toggle("sec:activity", activityCollapsed)}
+        collapsed={collapsed}
+        rowKey="sec:activity"
+        tabIndex={activeRowKey === "sec:activity" ? 0 : -1}
+        onToggle={() => toggle("sec:activity", collapsed)}
       />
-      {!activityCollapsed && activity.map((r) => (
-        <div
-          key={`act:${r.id}`}
-          class={`rail-row attn-row attn-activity attn-${r.kind}`}
-          role="treeitem"
-          tabIndex={0}
-          onClick={() => revealPane(r.target)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              revealPane(r.target);
-            }
-          }}
-        >
-          <span class="attn-ico">{r.kind === "done" ? "✓" : "•"}</span>
-          <span class="attn-label">{`${shortestUniqueSuffix(r.session || "", sessions)} · ${r.name || ""}`}</span>
-          <span class="attn-reason">{relTime(r.ts)}</span>
-        </div>
-      ))}
+      {!collapsed && activity.map((r) => {
+        const rowKey = `act:${r.id}`;
+        return (
+          <div
+            key={rowKey}
+            class={`rail-row attn-row attn-activity attn-${r.kind}`}
+            role="treeitem"
+            aria-level={2}
+            tabIndex={activeRowKey === rowKey ? 0 : -1}
+            data-row-key={rowKey}
+            data-parent-key="sec:activity"
+            onClick={() => revealPane(r.target)}
+            onKeyDown={onRowActivateKey(() => revealPane(r.target))}
+          >
+            <span class="attn-ico" aria-hidden="true">{r.kind === "done" ? "✓" : "•"}</span>
+            <span class="attn-label">{`${shortestUniqueSuffix(r.session || "", sessions)} · ${r.name || ""}`}</span>
+            <span class="attn-reason">{relTime(r.ts)}</span>
+          </div>
+        );
+      })}
     </>
   );
 }

@@ -392,6 +392,102 @@ def test_last_reply_for_session_is_none_without_a_transcript(tmp_path, monkeypat
     assert turns.last_reply_for_session("sid-gone") is None
 
 
+# ── pending_question: verbatim question for live needs-input ─────────────
+
+
+def _ask_tool(*questions):
+    return _said(
+        {
+            "type": "tool_use",
+            "id": "ask1",
+            "name": "AskUserQuestion",
+            "input": {"questions": [{"question": q, "header": "Q"} for q in questions]},
+        }
+    )
+
+
+def test_pending_question_reads_ask_user_question_tool_use(tmp_path):
+    path = _transcript(
+        tmp_path,
+        _prompt("pick a db"),
+        _said(_text("Let me check with you.")),
+        _ask_tool("Which database should I use?"),
+        *_BOOKKEEPING,
+    )
+    assert turns.pending_question(path) == "Which database should I use?"
+
+
+def test_pending_question_stops_at_non_ask_tool_use_or_user_reply(tmp_path):
+    # A pending Bash call must never pull an older prose question.
+    bash_pending = _transcript(tmp_path, _said(_text("Should I run it?")), _TOOL_USE)
+    assert turns.pending_question(bash_pending) is None
+
+    # Same when text and a non-AskUserQuestion tool_use share one assistant message.
+    mixed = _transcript(
+        tmp_path,
+        _said(_text("Should I run it?"), {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "ls"}}),
+    )
+    assert turns.pending_question(mixed) is None
+
+    # Once a tool_result or prompt follows AskUserQuestion, it is already answered.
+    answered = _transcript(tmp_path, _ask_tool("Which database?"), _TOOL_RESULT)
+    assert turns.pending_question(answered) is None
+
+
+def test_pending_question_reads_assistant_prose_question_and_last_paragraph(tmp_path):
+    short = _transcript(tmp_path, _said(_text("Found two configs. Which one should I use?")), *_BOOKKEEPING)
+    assert turns.pending_question(short) == "Found two configs. Which one should I use?"
+
+    long_prose = (
+        "I inspected every service in the cluster and summarized all the diffs "
+        "across twelve configuration files so we can decide how to proceed cleanly.\n\n"
+        "Should I roll out **staging** first?"
+    )
+    assert turns.pending_question(_transcript(tmp_path, _said(_text(long_prose)))) == "Should I roll out staging first?"
+
+    # Statement without trailing '?' (both short and >140-char multi-paragraph) returns None.
+    assert turns.pending_question(_transcript(tmp_path, _said(_text("All tests pass.")))) is None
+    long_statement = (
+        "I inspected every service in the cluster and summarized all the diffs "
+        "across twelve configuration files so everything is ready for review.\n\n"
+        "All checks are green."
+    )
+    assert turns.pending_question(_transcript(tmp_path, _said(_text(long_statement)))) is None
+
+    # Fenced code block containing a blank line and '?' must not fabricate a question.
+    code_false_pos = "Done updating the config.\n\n```python\n# What if x is None?\n\nx = 1?\n```"
+    assert turns.pending_question(_transcript(tmp_path, _said(_text(code_false_pos)))) is None
+
+    # >140-char question followed by a fenced code block containing a blank line still resolves.
+    code_false_neg = (
+        "I inspected all twelve configuration files across staging and production and verified "
+        "every single timeout, retry policy, and connection pool setting. Should I apply staging first?\n\n"
+        "```sh\nkubectl diff -f staging.yaml\n\nkubectl apply -f staging.yaml\n```"
+    )
+    assert turns.pending_question(_transcript(tmp_path, _said(_text(code_false_neg)))) == (
+        "I inspected all twelve configuration files across staging and production and verified "
+        "every single timeout, retry policy, and connection pool setting. Should I apply staging first?"
+    )
+
+
+def test_pending_question_for_session_caches_by_size(tmp_path, monkeypatch):
+    monkeypatch.setattr(activity, "_PROJECTS_DIR", tmp_path)
+    monkeypatch.setattr(turns, "_question_cache", {})
+    (tmp_path / "-Users-tom-dev-x").mkdir()
+    path = _transcript(tmp_path / "-Users-tom-dev-x", _ask_tool("First?"), name="sid-Q.jsonl")
+    reads = []
+    real = turns.pending_question
+    monkeypatch.setattr(turns, "pending_question", lambda p: reads.append(p) or real(p))
+
+    assert turns.pending_question_for_session("sid-Q") == "First?"
+    assert turns.pending_question_for_session("sid-Q") == "First?"
+    assert len(reads) == 1
+    with path.open("a") as f:
+        f.write(json.dumps(_TOOL_RESULT) + "\n")
+    assert turns.pending_question_for_session("sid-Q") is None
+    assert len(reads) == 2
+
+
 # ── resume_refusal: the one answer to "can periscope resume this?" ───────
 
 

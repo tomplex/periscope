@@ -15,11 +15,11 @@ export const SWATCHES = TAB_COLOURS.length + 1;
 export function paneMenuItems({ pinned, namePinned, move, editor }) {
   return [
     { id: "rename", key: "r", label: "Rename colors…" },
-    { id: "pin", key: "p", label: pinned ? "Unpin tab" : "Pin tab", sep: true },
+    { id: "pin", key: "p", label: pinned ? "Unpin pane" : "Pin pane", sep: true },
     move && { id: "move", key: "m", label: `Move to account ${move}` },
     { id: "name", key: "n", label: "Freeze name", checked: Boolean(namePinned) },
     editor && { id: "editor", key: "e", label: `Open in ${editor}` },
-    { id: "kill", label: "Kill tab", sep: true },
+    { id: "kill", label: "Kill pane", sep: true },
   ].filter(Boolean);
 }
 

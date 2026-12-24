@@ -13,18 +13,30 @@ import { PanelIcon } from "../chrome/PanelToggles.jsx";
 import { Tamagotchi } from "../chrome/Tamagotchi.jsx";
 import { TopbarPills } from "../chrome/TopbarPills.jsx";
 import { updatePopoverOpen } from "../chrome/UpdatePill.jsx";
-import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { useEscape } from "../hooks/useEscape.js";
+import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
+import { nextWords } from "../notify/copy.js";
+import { openShortcutsModal } from "../overlays/ShortcutsModal.jsx";
 import * as prefs from "../prefs.js";
 import { unresolvedTotal } from "../review/walkthrough.js";
 import { lastStateAt, projects, railSelection, reviews, tmuxRunning, tracks, windows, workspaces } from "../store.js";
 import { formatFreshness, paneLabel, prStateMeta, prUrl } from "../util.js";
-import { nextEntries, openNextEntry, selectPane, selectReviewsQueue, waitingSince } from "./alertFeed.js";
-import { paneBlip } from "./attention.js";
+import {
+  attnCursorKey,
+  clearReplyFocusRequest,
+  nextEntries,
+  openNextEntry,
+  replyFocusRequest,
+  selectPane,
+  selectReviewsQueue,
+  waitingSince,
+} from "./alertFeed.js";
+import { cardActionKind, paneBlip } from "./attention.js";
 import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
 import { linearTicket } from "./linearTicket.js";
-import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
+import { PaneInlineActions } from "./PaneInlineActions.jsx";
 import { openPaneMenuAtEvent, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
+import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
 import { closePane, openLauncher, paneMenuActions, renamePane } from "./Rail.jsx";
 import { PrChipText, RenameInput } from "./RailRows.jsx";
 import { mergeLiveAndPrefs, sonarRows, tildify } from "./railTree.js";
@@ -46,10 +58,84 @@ function GitLine({ w, fields }) {
   );
 }
 
-// `tile`: { key, w, blip, words, narration, open }.
-function Tile({ tile, isSel, wide, fly }) {
+// Hover / focus state machine for the lean column's flyout, extracted so its
+// WebKit blur, pointer-hijack, 150ms leave timer, focus restoration, and scoped
+// onActed guards unit-test without a browser.
+export function createFlyoutController({
+  getFlyEl,
+  getActiveEl = () => (typeof document !== "undefined" ? document.activeElement : null),
+  getFlyAt,
+  setFlyAt,
+  setTimeoutFn = setTimeout,
+  clearTimeoutFn = clearTimeout,
+}) {
+  let hovered = false;
+  let timer = 0;
+  let triggerEl = null;
+
+  const hasFocus = () => {
+    const el = getFlyEl();
+    const act = getActiveEl();
+    return !!(el && act && el.contains(act));
+  };
+
+  const hide = () => {
+    if (hasFocus()) return;
+    clearTimeoutFn(timer);
+    timer = setTimeoutFn(() => {
+      if (!hasFocus()) {
+        triggerEl = null;
+        setFlyAt(null);
+      }
+    }, 150);
+  };
+
+  const close = ({ restoreFocus = false } = {}) => {
+    hovered = false;
+    clearTimeoutFn(timer);
+    if (hasFocus()) getActiveEl()?.blur?.();
+    const back = triggerEl;
+    triggerEl = null;
+    setFlyAt(null);
+    if (restoreFocus && back?.isConnected) back.focus?.();
+  };
+
+  return {
+    hasFocus,
+    show: (at, { fromPointer = false } = {}) => {
+      if (fromPointer && hasFocus()) return;
+      clearTimeoutFn(timer);
+      if (at?.trigger) triggerEl = at.trigger;
+      setFlyAt({ key: at.key, rect: at.rect });
+    },
+    keep: () => clearTimeoutFn(timer),
+    enter: () => {
+      hovered = true;
+      clearTimeoutFn(timer);
+    },
+    leave: () => {
+      hovered = false;
+      hide();
+    },
+    blur: (relatedTarget) => {
+      if (hovered) return;
+      if (relatedTarget && getFlyEl()?.contains(relatedTarget)) return;
+      hide();
+    },
+    hide,
+    close,
+    acted: (key, { fromKeyboard = false } = {}) => {
+      if (getFlyAt()?.key !== key) return;
+      close({ restoreFocus: fromKeyboard });
+    },
+  };
+}
+
+// `tile`: { key, w, blip, words, narration, open, entry? }.
+function Tile({ tile, isSel, isAttnActive, wide, fly, flyout }) {
   const { w, blip, words, narration } = tile;
   const narrationId = useId();
+  const attnKey = tile.key.startsWith("next:") ? tile.entry?.key : undefined;
   // What the wide tile shows besides the name (Settings).
   const fields = prefs.getBlipTileFields();
   const lin = wide && fields.linear && linearTicket(w);
@@ -62,7 +148,10 @@ function Tile({ tile, isSel, wide, fly }) {
   const [renaming, setRenaming] = useState(false);
   const doneRenaming = useCallback(() => setRenaming(false), []);
   const Box = renaming ? "div" : "button";
-  const show = (e) => fly.show({ key: tile.key, rect: e.currentTarget.getBoundingClientRect() });
+  const showAt = (fromPointer) => (e) => fly.show(
+    { key: tile.key, rect: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget },
+    { fromPointer },
+  );
   const openMenu = (e) => {
     if (openPaneMenuAtEvent(w, e, paneMenuActions(w))) fly.close();
   };
@@ -71,10 +160,12 @@ function Tile({ tile, isSel, wide, fly }) {
   const label = [`${paneLabel(w)}: ${words}`, tildify(w.cwd), w.branch, w.git !== "clean" && w.git, w.pr && `PR #${w.pr}`,
     colour && `color ${prefs.getTabColourName(colour)}`].filter(Boolean).join(", ");
   const button = (
-    <Box type={renaming ? undefined : "button"} class={`blip-col-tile${isSel ? " is-selected" : ""}${lin || prHref ? " has-links" : ""}${tabColourClass(colour)}`}
+    <Box type={renaming ? undefined : "button"} class={`blip-col-tile${isSel ? " is-selected" : ""}${isAttnActive ? " is-attn-active" : ""}${lin || prHref ? " has-links" : ""}${tabColourClass(colour)}`}
+            data-attn-key={attnKey}
             onClick={renaming ? undefined : tile.open} onContextMenu={openMenu}
             aria-label={label} aria-describedby={narration ? narrationId : undefined} aria-current={isSel ? "true" : undefined}
-            onPointerEnter={show} onFocus={show} onPointerLeave={fly.hide} onBlur={fly.close}>
+            onPointerEnter={showAt(true)} onFocus={showAt(false)} onPointerLeave={fly.hide}
+            onBlur={(e) => fly.blur(e.relatedTarget)}>
       <span class={`blip blip-${blip}`} aria-hidden="true"></span>
       {narration && <span id={narrationId} hidden>{narration}</span>}
       {wide && (
@@ -89,11 +180,15 @@ function Tile({ tile, isSel, wide, fly }) {
       )}
     </Box>
   );
-  // A narrow tile is too small to hold a second button.
-  if (!wide) return button;
+  // A narrow tile is too small to hold a second button; render the active
+  // flyout directly after the button so Tab reaches its inline controls.
+  if (!wide) {
+    return flyout ? <>{button}{flyout}</> : button;
+  }
   return (
     <div class="blip-col-tile-wrap">
       {button}
+      {flyout}
       {/* Beside the tile's button, not in it: a link can't sit inside a button. */}
       {lin && <a class="blip-col-linear" href={lin.href} target="_blank" rel="noopener" title={lin.tip}>{lin.id}</a>}
       {prHref && (
@@ -101,25 +196,55 @@ function Tile({ tile, isSel, wide, fly }) {
            title={`PR #${w.pr}${prMeta.suffix}`}><PrChipText w={w} /></a>
       )}
       {/* Not while renaming: it would sit over the end of the field. */}
-      {!renaming && <button type="button" class="blip-col-close" title="kill this tab" aria-label={`Close ${paneLabel(w)}`}
+      {!renaming && <button type="button" class="blip-col-close" title="kill this pane" aria-label={`Close ${paneLabel(w)}`}
                             onClick={() => closePane(w)}>×</button>}
     </div>
   );
 }
 
 // The hovered or focused tile's full card, beside the column: below the tile
-// in the top half of the window, above it in the bottom half.
-function Flyout({ tile, rect, fly }) {
-  const { w, words, narration } = tile;
-  const place = rect.top < innerHeight / 2 ? { top: `${rect.top - 6}px` } : { bottom: `${innerHeight - rect.bottom - 6}px` };
+// in the top half of the window, above it in the bottom half. For `asks` tiles,
+// shows the verbatim question / permission summary and inline Allow / Deny /
+// Reply controls; stays open while focus is inside it so moving the pointer
+// mid-reply doesn't dismiss it.
+export function Flyout({ tile, rect, fly, flyRef }) {
+  const { w, words, narration, entry } = tile;
+  const askWords = entry?.kind === "asks" ? nextWords(entry) : null;
+  const interactive = !!cardActionKind(entry);
+  const vh = typeof innerHeight === "number" ? innerHeight : 800;
+  const place = rect.top < vh / 2 ? { top: `${rect.top - 6}px` } : { bottom: `${vh - rect.bottom - 6}px` };
   return (
-    <div class="blip-fly" style={place} aria-hidden="true" onPointerEnter={fly.keep} onPointerLeave={fly.hide}>
+    <section
+      ref={flyRef}
+      class="blip-fly"
+      style={place}
+      aria-hidden={interactive ? undefined : "true"}
+      aria-label={paneLabel(w)}
+      onPointerEnter={fly.enter}
+      onPointerLeave={fly.leave}
+      onFocusIn={fly.keep}
+      onFocusOut={(ev) => { if (!ev.currentTarget.contains(ev.relatedTarget)) fly.blur(ev.relatedTarget); }}
+    >
       <div class="blip-fly-name">{paneLabel(w)}</div>
       <div class="blip-fly-words">{words}</div>
       {w.cwd && <div class="blip-col-dir">{tildify(w.cwd)}</div>}
       <GitLine w={w} />
-      {narration && <div class="blip-fly-narration">{narration}</div>}
-    </div>
+      {askWords ? (
+        <div class="blip-fly-ask" title={askWords.code ? `${askWords.lead} ${askWords.code}` : askWords.lead}>
+          {askWords.lead}{askWords.code && <> <code class="next-code">{askWords.code}</code></>}
+        </div>
+      ) : (
+        narration && <div class="blip-fly-narration">{narration}</div>
+      )}
+      {interactive && (
+        <PaneInlineActions
+          key={entry.key}
+          e={entry}
+          onOpen={() => { fly.close(); tile.open(); }}
+          onActed={(info) => fly.acted(tile.key, info)}
+        />
+      )}
+    </section>
   );
 }
 
@@ -135,8 +260,8 @@ function Group({ label, isTrack, collapsed, onToggle, onNew, children }) {
         : <span class={cls} title={label}>{label}</span>}
       <span class="blip-col-blips">
         {children}
-        {onNew && <button type="button" class="blip-col-add" title={`new tab in ${label}`}
-                          aria-label={`new tab in ${label}`} onClick={onNew}>+</button>}
+        {onNew && <button type="button" class="blip-col-add" title={`new pane in ${label}`}
+                          aria-label={`new pane in ${label}`} onClick={onNew}>+</button>}
       </span>
     </div>
   );
@@ -163,46 +288,111 @@ export function BlipColumn() {
   const nextCollapsed = prefs.getRailCollapsed()["sec:next"] === true;
   const narrator = (w) => w.status_rail || w.status_line;
 
+  const askSummary = (entry) => {
+    const { lead, code } = nextWords(entry);
+    return code ? `${lead} ${code}` : lead;
+  };
   // A done entry's time is its notify(done) event's, as the rail's Next card shows.
   const nextTiles = next.map((e) => ({
     key: `next:${e.key}`, w: e.w, blip: e.kind, words: blipWords(e.w, e.kind, e.since),
-    narration: e.message || narrator(e.w), open: () => openNextEntry(e),
+    narration: e.kind === "asks" ? askSummary(e) : (e.message || narrator(e.w)),
+    open: () => openNextEntry(e), entry: e,
   }));
   // Hide panes shown in expanded Next from their track group so each pane
   // appears once. Computed from frozen `next` so a layout freeze never hides a
   // pane from both or duplicates it. Collapsing Next returns them to tracks.
   const hoistedInNext = nextCollapsed ? new Set() : new Set(next.map((e) => e.w.pid));
+  const asksByPid = new Map(next.filter((e) => e.kind === "asks" && e.w?.pid).map((e) => [e.w.pid, e]));
   const groups = [];
   for (const { t, w } of sonar) {
     if (t) { groups.push({ ...t, tiles: [] }); continue; }
     if (hoistedInNext.has(w.pid)) continue;
     const blip = paneBlip(w, nowS, waiting.has(w.pid));
-    groups.at(-1).tiles.push({ key: `pane:${w.pid}`, w, blip, words: blipWords(w, blip), narration: narrator(w), open: () => selectPane(w) });
+    const askEntry = blip === "asks" ? asksByPid.get(w.pid) || null : null;
+    groups.at(-1).tiles.push({
+      key: `pane:${w.pid}`, w, blip, words: blipWords(w, blip),
+      narration: askEntry ? askSummary(askEntry) : narrator(w),
+      open: () => selectPane(w), entry: askEntry,
+    });
   }
 
   // The card shows its tile's current data, and goes when the tile does. It
-  // stays while the pointer crosses from the tile onto it, and Escape closes
-  // it. Not over the open rail, whose rows say the same.
+  // stays while the pointer crosses from the tile onto it or while focus sits
+  // inside its inline controls, and Escape closes it (restoring focus to the
+  // triggering tile when Escape came from inside the flyout). Not over the
+  // open rail, whose rows say the same.
   const [flyAt, setFlyAt] = useState(null);
+  const flyAtRef = useRef(null);
+  flyAtRef.current = flyAt;
+  const flyRef = useRef(null);
+  const flyCtrlRef = useRef(null);
+  if (!flyCtrlRef.current) {
+    flyCtrlRef.current = createFlyoutController({
+      getFlyEl: () => flyRef.current,
+      getFlyAt: () => flyAtRef.current,
+      setFlyAt,
+    });
+  }
+  const fly = flyCtrlRef.current;
+  const navRef = useRef(null);
+  const cursorKey = attnCursorKey.value;
+  const replyReq = replyFocusRequest.value;
   const flyTile = !railOpen && flyAt && [...(nextCollapsed ? [] : nextTiles), ...groups.flatMap((g) => g.tiles)].find((t) => t.key === flyAt.key);
-  const flyTimer = useRef(0);
-  const closeFly = useCallback(() => { clearTimeout(flyTimer.current); setFlyAt(null); }, []);
-  const fly = {
-    show: (at) => { clearTimeout(flyTimer.current); setFlyAt(at); },
-    keep: () => clearTimeout(flyTimer.current),
-    hide: () => { clearTimeout(flyTimer.current); flyTimer.current = setTimeout(() => setFlyAt(null), 150); },
-    close: closeFly,
-  };
+  const flyoutFor = (t) => (flyTile && flyTile.key === t.key
+    ? <Flyout key={t.key} tile={flyTile} rect={flyAt.rect} fly={fly} flyRef={flyRef} />
+    : null);
+
+  // Sync the keyboard attention cursor (`j`/`k`/`r`/`Esc`) with the lean
+  // column: scroll the highlighted Next tile into view, move DOM focus to it
+  // (when not handing focus to the reply input), and open its flyout so its
+  // prompt and inline Allow/Deny/Reply controls stay reachable without a mouse.
+  const prevCursorRef = useRef(null);
+  useEffect(() => {
+    const prev = prevCursorRef.current;
+    prevCursorRef.current = cursorKey;
+    if (railOpen) return;
+    if (!cursorKey) {
+      if (prev && flyAtRef.current?.key?.startsWith("next:") && !fly.hasFocus()) fly.close();
+      return;
+    }
+    if (nextCollapsed || !navRef.current) return;
+    const tile = nextTiles.find((t) => t.entry.key === cursorKey);
+    if (!tile) return;
+    const el = [...navRef.current.querySelectorAll("[data-attn-key]")].find(
+      (node) => node.dataset.attnKey === cursorKey,
+    );
+    if (!el) return;
+    el.scrollIntoView?.({ block: "nearest" });
+    fly.show({ key: tile.key, rect: el.getBoundingClientRect(), trigger: el }, { fromPointer: false });
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (!replyFocusRequest.peek() && active !== el && !flyRef.current?.contains(active)) {
+      el.focus?.();
+    }
+  }, [cursorKey, replyReq?.seq, nextCollapsed, railOpen, next.length, fly]);
+
+  useEffect(() => {
+    if (railOpen || !replyReq || !flyRef.current) return;
+    if (flyTile?.key !== `next:${replyReq.key}`) return;
+    const input = flyRef.current.querySelector(".next-reply-input");
+    if (!input) return;
+    input.focus();
+    clearReplyFocusRequest(replyReq.seq);
+  }, [replyReq, flyTile?.key, railOpen]);
   // Not on the Escape stack: hover alone shows the card, and a stack entry
   // would take Shift+Esc from the terminal (it interrupts Claude). Bubble
   // phase, so the terminal and the stack's overlays see Escape first.
   const flyShown = !!flyTile;
   useEffect(() => {
     if (!flyShown) return;
-    const onKey = (e) => { if (e.key === "Escape") closeFly(); };
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        const fromFly = fly.hasFocus() || !!(flyRef.current && e.target && flyRef.current.contains(e.target));
+        fly.close({ restoreFocus: fromFly });
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [flyShown, closeFly]);
+  }, [flyShown, fly]);
 
   // The slid-out rail closes on a pick (selectKey, selectPane), a click or
   // focus outside it, or Escape. A click on a pane's name picks it one
@@ -255,7 +445,7 @@ export function BlipColumn() {
   const refreshHomeTitle = (e) => { e.currentTarget.title = buildHomeTitle(); };
 
   return (
-    <nav class={`blip-col${wide ? " is-wide" : ""}`} aria-label="Panes"
+    <nav class={`blip-col${wide ? " is-wide" : ""}`} aria-label="Panes" ref={navRef}
          {...freezeLatch} onMouseLeave={(e) => { freezeLatch.onMouseLeave(e); fly.hide(); }}>
       {/* The paused sign: its cursor turns into a pause mark. Here, not on
           Next's label, so it shows when Next was empty and moves no tile. */}
@@ -269,13 +459,13 @@ export function BlipColumn() {
         {nextTiles.length > 0 && (
           <Group label="next" collapsed={nextCollapsed} onToggle={() => prefs.setRailCollapsedKey("sec:next", !nextCollapsed)}>
             {!nextCollapsed && nextTiles.map((t) => (
-              <Tile key={t.key} tile={t} isSel={selected === `pane:${t.w.pid}`} wide={wide} fly={fly} />
+              <Tile key={t.key} tile={t} isSel={selected === `pane:${t.w.pid}`} isAttnActive={cursorKey === t.entry.key} wide={wide} fly={fly} flyout={flyoutFor(t)} />
             ))}
           </Group>
         )}
         {groups.map((g) => (
           <Group key={g.id} label={g.label} isTrack onNew={() => openLauncher(g.id)}>
-            {g.tiles.map((t) => <Tile key={t.key} tile={t} isSel={selected === t.key} wide={wide} fly={fly} />)}
+            {g.tiles.map((t) => <Tile key={t.key} tile={t} isSel={selected === t.key} wide={wide} fly={fly} flyout={flyoutFor(t)} />)}
           </Group>
         ))}
         {wide && !tmuxRunning.value && nextTiles.length === 0 && groups.length === 0 && (
@@ -310,6 +500,9 @@ export function BlipColumn() {
               <button type="button" id="cleanup-btn" class="tb-dd-item" title="archive worktrees with merged PRs, deleted branches, or idle activity">cleanup</button>
               <button type="button" id="settings-btn" class="tb-dd-item">settings</button>
               <button type="button" id="open-commands" class="tb-dd-item" title="edit + claude / + shell / + ... commands">commands</button>
+              <button type="button" class="tb-dd-item" title="Keyboard shortcuts (?)" onClick={openShortcutsModal}>
+                shortcuts <span class="ps-kbd">?</span>
+              </button>
             </div>
           </div>
         </div>
@@ -319,7 +512,6 @@ export function BlipColumn() {
         </button>
         <Tamagotchi />
       </div>
-      {flyTile && <Flyout tile={flyTile} rect={flyAt.rect} fly={fly} />}
     </nav>
   );
 }

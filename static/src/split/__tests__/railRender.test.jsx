@@ -12,8 +12,8 @@ import {
   accounts, alerts, currentFilter, dismissedAlertIds, dismissedNeedsPids, dismissedReadyPids, moveTargets, projects, railSelection, reviews, tracks, windows,
 } from "../../store.js";
 import { prefsSignal } from "../../prefs.js";
-import { markReadySeen, nextEntries, openNextEntry } from "../alertFeed.js";
-import { PaneHeader } from "../Detail.jsx";
+import { attnCursorKey, clearAttentionCursor, markReadySeen, nextEntries, openNextEntry, permActionStatus } from "../alertFeed.js";
+import { PaneHeader, PaneRecoveryBar } from "../Detail.jsx";
 import { closePaneMenu, openPaneMenu, PaneMenu } from "../PaneMenu.jsx";
 import { Rail } from "../Rail.jsx";
 import { paneRowClick } from "../RailRows.jsx";
@@ -31,6 +31,8 @@ afterEach(() => {
   dismissedReadyPids.value = new Set();
   accounts.value = [];
   moveTargets.value = {};
+  clearAttentionCursor();
+  permActionStatus.value = {};
   railSelection.value = null;
   prefsSignal.value = { ...prefsSignal.value, ui: {} };
 });
@@ -65,9 +67,12 @@ describe("<Rail> render smoke", () => {
 
     expect(html).toContain("myproj");        // single-branch track row label
     expect(html).toContain("Feature");       // multi-branch track row label
-    expect(html).toContain("⧉ other/master"); // off-repo chip on a track tab
+    expect(html).toContain("⌂ other/master"); // off-repo chip on a track pane (distinct from goal track ⧉)
+    expect(html).not.toContain("⧉ other/master");
     expect(html).not.toContain("wt-row");    // no branch rows: no branch is shared
     expect(html.split("rail-track-add").length - 1).toBe(2);  // + on each track header
+    expect(html).toContain('aria-label="new pane in myproj"');
+    expect(html).toContain('title="kill this pane"');
     expect(html).toContain('<span class="rail-icon icon-claude" title="Claude">✻</span>');
   });
 
@@ -235,8 +240,38 @@ describe("<Rail> render smoke", () => {
 
     expect(html.split("sts2-seed-finder").length - 1).toBeGreaterThanOrEqual(2);  // labels collide
     expect(html).toContain('title="project"');   // repo-default icon
-    expect(html).toContain('title="track"');     // goal-track icon
+    expect(html).toContain('title="track">⧉</span>');     // goal-track icon keeps ⧉
     expect(html.split("rail-track-menu-btn").length - 1).toBe(1);  // goal track only
+  });
+
+  it("dims non-matching panes under a state filter while keeping a selected dimmed pane expanded", () => {
+    projects.value = [];
+    tracks.value = [];
+    const pane = (over) => ({
+      session: "managed", agent: "claude", state: "idle", track_id: "/dev/myproj", track_name: "myproj",
+      repo_key: "/dev/myproj", repo_label: "myproj", branch: "master", cwd: "/dev/myproj",
+      worktree_affiliation: aff("at-pin"), status_rail: "waiting quietly", ...over,
+    });
+    windows.value = [
+      pane({ pid: "w1", index: 0, target: "managed:0", name: "active-work", state: "working", pane_id: "%1" }),
+      pane({ pid: "i1", index: 1, target: "managed:1", name: "idle-unselected", state: "idle", pane_id: "%2" }),
+      pane({ pid: "i2", index: 2, target: "managed:2", name: "idle-selected", state: "idle", pane_id: "%3" }),
+    ];
+    currentFilter.value = "working";
+    railSelection.value = "pane:i2";
+
+    const html = render(<Rail />);
+    const paneRows = [...html.matchAll(/<div class="(rail-row child-row pane-row [^"]*)"/g)].map((m) => m[1]);
+    expect(paneRows).toHaveLength(3);
+    // Matching working pane: neither dimmed nor expanded.
+    expect(paneRows[0]).not.toContain("rail-dim");
+    expect(paneRows[0]).not.toContain("pane-expanded");
+    // Unselected idle pane: dimmed and NOT expanded (so CSS compacts it).
+    expect(paneRows[1]).toContain("rail-dim");
+    expect(paneRows[1]).not.toContain("pane-expanded");
+    // Selected idle pane: dimmed AND expanded (keeps metadata/footer visible).
+    expect(paneRows[2]).toContain("rail-dim");
+    expect(paneRows[2]).toContain("pane-expanded");
   });
 });
 
@@ -269,14 +304,14 @@ describe("<Rail> awaiting-reply marker", () => {
     const html = render(<Rail />);
     expect(html).toContain("next-card pane-blip-asks");
     expect(html).not.toContain("pane-row");
-    expect(html).toContain('<span class="rail-age wait-fresh">');
+    expect(html).toContain('<span class="rail-age wait-fresh" title="how long it has waited for you">');
     expect(html).toContain("which branch?");   // the agent's words, on its Next card
     expect(html).toContain('<button class="blip blip-asks" aria-label="claude: asked you something"');
     expect(html).toContain('<button class="next-x" title="dismiss" aria-label="dismiss claude">');
 
     // Over an hour later, same unanswered ask -> urgent.
     vi.setSystemTime((1000 + 3700) * 1000);
-    expect(render(<Rail />)).toContain('<span class="rail-age wait-urgent">');
+    expect(render(<Rail />)).toContain('<span class="rail-age wait-urgent" title="how long it has waited for you">');
 
     // When Next is collapsed, the tree row carries the same marker and age.
     prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
@@ -308,6 +343,42 @@ describe("<Rail> awaiting-reply marker", () => {
     expect(html).toContain('<button type="button" class="next-title" aria-expanded="false"');
     expect(html).toContain('<span class="next-count count-asks">1</span>');
     expect(html).not.toContain("next-card");
+  });
+
+  it("renders inline Allow/Deny on verifiable permissions, Reply on need_human/soft questions, and verbatim questions on AskUserQuestion", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [ask({ target: "managed:1", name: "event-pane", ts: 120, message: "Ship staging first?" })];
+    windows.value = [
+      paneWin({
+        pid: "perm", index: 0, target: "managed:0", name: "perm-pane", state: "needs-input",
+        waiting_for: "permission prompt", needs_since: 100,
+        pending_permission: { request_id: "req1", tool: "Bash", summary: "uv run pytest" },
+      }),
+      paneWin({ pid: "ev", index: 1, target: "managed:1", pane_id: "%2", name: "event-pane", state: "idle" }),
+      paneWin({
+        pid: "soft", index: 2, target: "managed:2", pane_id: "%3", name: "soft-pane", state: "needs-input",
+        asked_question: true, waiting_for: null, needs_since: 150, question: "Revert timeout to 5s?",
+      }),
+      paneWin({
+        pid: "ask", index: 3, target: "managed:3", pane_id: "%4", name: "ask-pane", state: "needs-input",
+        waiting_for: "approve AskUserQuestion", needs_since: 200, question: "Which database should I use?",
+      }),
+    ];
+    // Fold limit is 3: test perm + ev + soft visible (reply on both ev and soft), then ask alone.
+    const html = render(<Rail />);
+    expect(html).toContain('data-action="allow"');
+    expect(html).toContain('data-action="deny"');
+    expect(html).toContain("Revert timeout to 5s?");
+    expect(html.split('data-action="allow"').length - 1).toBe(1);
+    expect(html.split('class="next-reply-input"').length - 1).toBe(2);
+
+    // AskUserQuestion shows its verbatim question and offers no inline controls (open-only).
+    alerts.value = [];
+    windows.value = [windows.value[3]];
+    const askHtml = render(<Rail />);
+    expect(askHtml).toContain("Which database should I use?");
+    expect(askHtml).not.toContain("next-actions");
   });
 
   it("stops asking on the row and in the strip once its soft question is opened, as Next does", () => {
@@ -360,7 +431,7 @@ describe("<Rail> Next queue", () => {
     expect(html).not.toContain("need_human");
     // The name is the card's button; a role=button card would hide its × from
     // a screen reader.
-    expect(html).toContain('<button class="next-name" aria-label="weighting, needs approval: Allow Bash: uv run pytest -x">');
+    expect(html).toMatch(/<button class="next-name" aria-label="weighting, needs approval: Allow Bash: uv run pytest -x, waiting [^"]+">/);
     expect(html).not.toContain('role="button"');
     expect(html).not.toContain("next-x");   // a live question leaves on its own
   });
@@ -401,6 +472,30 @@ describe("<Rail> Next queue", () => {
     expect(html).toContain('<button class="next-all-seen" title="mark all 5 finished cards seen without opening them">mark all seen</button>');
   });
 
+  it("explains the NextCard age chip on hover and in aria-label for asks and done cards (THI-427)", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    const now = Math.floor(Date.now() / 1000);
+    windows.value = [
+      paneWin({
+        pid: "a1", index: 0, target: "managed:0", name: "asking", pane_id: "%1",
+        state: "needs-input", waiting_for: "permission prompt", needs_since: now - 180,
+      }),
+      paneWin({
+        pid: "d1", index: 1, target: "managed:1", name: "finished", pane_id: "%2",
+        state: "done", completed_at: now - 300,
+      }),
+    ];
+    const html = render(<Rail />);
+    const cards = html.split('<div class="next-card ').slice(1).map((c) => c.split('<div class="next-words"')[0]);
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toContain('<span class="rail-age wait-fresh" title="how long it has waited for you">3m</span>');
+    expect(cards[0]).toContain('aria-label="asking, needs approval: Waiting for your approval., waiting 3m"');
+    expect(cards[1]).toContain('<span class="rail-age" title="since its last turn finished">5m</span>');
+    expect(cards[1]).toContain('aria-label="finished, done: Finished., finished 5m ago"');
+  });
+
   it("offers mark all seen only with two or more done cards: one card's × already does it", () => {
     projects.value = [];
     tracks.value = [];
@@ -408,6 +503,46 @@ describe("<Rail> Next queue", () => {
     const now = Math.floor(Date.now() / 1000);
     windows.value = [paneWin({ pid: "d1", index: 0, target: "managed:0", name: "done-1", pane_id: "%1", state: "done", completed_at: now - 60 })];
     expect(render(<Rail />)).not.toContain("next-all-seen");
+  });
+
+  it("highlights the active keyboard attention card and expands folded cards when cursor lands past NEXT_SHOWN", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    const now = Math.floor(Date.now() / 1000);
+    windows.value = [1, 2, 3, 4, 5].map((i) => paneWin({
+      pid: `d${i}`, index: i, target: `managed:${i}`, name: `done-${i}`, pane_id: `%${i}`,
+      state: "done", completed_at: now - 120 * i,
+    }));
+
+    // Highlight first visible card.
+    attnCursorKey.value = "done:pid:d1";
+    const firstHtml = render(<Rail />);
+    expect(firstHtml).toContain('class="next-card pane-blip-done is-attn-active" data-attn-key="done:pid:d1"');
+    expect(firstHtml.split('class="next-card').length - 1).toBe(3);
+
+    // Highlight 5th card (folded past NEXT_SHOWN = 3): NextQueue expands automatically.
+    attnCursorKey.value = "done:pid:d5";
+    const expandedHtml = render(<Rail />);
+    expect(expandedHtml.split('class="next-card').length - 1).toBe(5);
+    expect(expandedHtml).toContain('class="next-card pane-blip-done is-attn-active" data-attn-key="done:pid:d5"');
+    expect(expandedHtml).toContain("show fewer");
+  });
+
+  it("reflects shared permActionStatus (Allowing… / disabled) on a Next permission card", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [paneWin({
+      pid: "p1", index: 0, target: "managed:0", name: "perm", pane_id: "%1",
+      state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
+      pending_permission: { request_id: "r-sync", tool: "Bash", summary: "npm test" },
+    })];
+    permActionStatus.value = { "r-sync": "allow" };
+    const html = render(<Rail />);
+    expect(html).toContain(">Allowing…</button>");
+    expect(html).toContain('data-action="allow" disabled');
+    expect(html).toContain('data-action="deny" disabled');
   });
 });
 
@@ -542,6 +677,35 @@ describe("delegation lineage placement", () => {
     expect(errHtml).toContain('class="header-state-unknown"');
     expect(errHtml).toContain("dashboard can't observe this pane (capture failed)");
   });
+
+  it("spells out the context window denominator and hover tooltip in the detail header (THI-427)", () => {
+    const base = { pid: "p1", index: 0, target: "managed:0", pane_id: "%1" };
+
+    const with200k = render(<PaneHeader w={paneWin({ ...base, context_pct: 42, ctx_window: 200000 })} />);
+    expect(with200k).toContain('<span class="header-ctx" title="42% of 200k context window used">42% of 200k</span>');
+
+    const with1M = render(<PaneHeader w={paneWin({
+      ...base, context_pct: 66, ctx_window: 1000000,
+      ctx_hint: "carrying 664k of a 1M context; clearing pays back in ~2 calls",
+    })} />);
+    expect(with1M).toContain(
+      '<span class="header-ctx" title="carrying 664k of a 1M context; clearing pays back in ~2 calls">66% of 1M</span>',
+    );
+
+    const noWindow = render(<PaneHeader w={paneWin({ ...base, context_pct: 42 })} />);
+    expect(noWindow).toContain('<span class="header-ctx" title="42% of context window used">42%</span>');
+  });
+
+  it("spells out the context window denominator in PaneRecoveryBar when known (THI-427)", () => {
+    const base = { pid: "p1", index: 0, target: "managed:0", pane_id: "%1", agent: "claude", state: "idle", context_pct: 90 };
+
+    const with200k = render(<PaneRecoveryBar w={paneWin({ ...base, ctx_window: 200000 })} />);
+    expect(with200k).toContain("Context at 90% of 200k");
+
+    const withoutWindow = render(<PaneRecoveryBar w={paneWin({ ...base, ctx_window: null })} />);
+    expect(withoutWindow).toContain("Context at 90%</strong>");
+    expect(withoutWindow).not.toContain("90% of ");
+  });
 });
 
 describe("<Rail> unobservable (unknown) panes", () => {
@@ -600,9 +764,28 @@ describe("<Rail> context chip", () => {
     expect(html).toContain("ctx-hot");
     expect(html).toContain("clearing pays for itself");
   });
+
+  it("shows the window denominator and tooltip on compact and expanded rail context chips (THI-427)", () => {
+    projects.value = [];
+    tracks.value = [];
+    windows.value = [{
+      pid: "p1", session: "managed", index: 0, target: "managed:0", name: "worker",
+      agent: "claude", state: "idle", track_id: "t1", track_name: "myproj",
+      repo_key: "/dev/myproj", repo_label: "myproj", branch: "master",
+      cwd: "/dev/myproj", worktree_affiliation: aff("at-pin"), pane_id: "%1",
+      context_pct: 65, ctx_window: 200000,
+    }];
+    const compact = render(<Rail />);
+    expect(compact).toContain('<span class="pane-mini-ctx ctx-warn" title="65% of 200k context window used">65%/200k</span>');
+
+    railSelection.value = "pane:p1";
+    const expanded = render(<Rail />);
+    railSelection.value = null;
+    expect(expanded).toContain('<span class="pane-pill pane-pill-ctx ctx-warn" title="65% of 200k context window used">65%/200k</span>');
+  });
 });
 
-import { ctxClass } from "../ctxBand.js";
+import { ctxClass, ctxTitle, ctxWindowLabel } from "../ctxBand.js";
 import { ctxChipText } from "../RailRows.jsx";
 
 describe("ctxClass", () => {
@@ -634,12 +817,39 @@ describe("ctxChipText", () => {
     expect(ctxChipText({ context_pct: 72, ctx_tokens: 600000 })).toBe("72%");
   });
 
+  it("appends the context window denominator when ctx_window is provided", () => {
+    expect(ctxChipText({ context_pct: 42, ctx_window: 200000 })).toBe("42%/200k");
+    expect(ctxChipText({ context_pct: 42, ctx_window: 1000000 })).toBe("42%/1M");
+    expect(ctxChipText({ context_pct: 42, model: "Opus 4.8 (1M context)", ctx_window: 1000000 })).toBe("42%/1M");
+    expect(ctxChipText({ context_pct: null, ctx_tokens: 664000, ctx_window: 1000000 })).toBe("664k/1M");
+  });
+
   it("falls back to tokens when the status line did not parse", () => {
     expect(ctxChipText({ context_pct: null, ctx_tokens: 600000 })).toBe("600k ctx");
   });
 
   it("returns null when there is nothing to show", () => {
     expect(ctxChipText({})).toBe(null);
+  });
+});
+
+describe("ctxWindowLabel and ctxTitle", () => {
+  it("formats ctx_window directly and ignores unparsed model strings", () => {
+    expect(ctxWindowLabel({ ctx_window: 200000 })).toBe("200k");
+    expect(ctxWindowLabel({ ctx_window: 1000000 })).toBe("1M");
+    expect(ctxWindowLabel({ ctx_window: 2000000 })).toBe("2M");
+    expect(ctxWindowLabel({ ctx_window: 1500000 })).toBe("1500k");
+    expect(ctxWindowLabel({ ctx_window: 0 })).toBe(null);
+    expect(ctxWindowLabel({ ctx_window: -100 })).toBe(null);
+    expect(ctxWindowLabel({ model: "Opus 4.7 (1M context)" })).toBe(null);
+    expect(ctxWindowLabel({ model: "Sonnet 4.6" })).toBe(null);
+  });
+
+  it("prefers ctx_hint and falls back to a human sentence with the denominator", () => {
+    expect(ctxTitle({ context_pct: 42, ctx_window: 200000, ctx_hint: "custom hint" })).toBe("custom hint");
+    expect(ctxTitle({ context_pct: 42, ctx_window: 200000 })).toBe("42% of 200k context window used");
+    expect(ctxTitle({ context_pct: 42 })).toBe("42% of context window used");
+    expect(ctxTitle({})).toBe("context window used");
   });
 });
 
@@ -689,10 +899,10 @@ describe("<Rail> tab colours", () => {
     railSelection.value = "pane:p1";
     withPrefs({ p1: { colour: "iris" } }, { tab_colour_names: { iris: "ci" } });
     let html = render(<Rail />);
-    expect(html).toContain('<span class="pane-pill pane-pill-colour" title="this tab\'s color">ci</span>');
+    expect(html).toContain('<span class="pane-pill pane-pill-colour" title="this pane\'s color">ci</span>');
     withPrefs({ p1: { colour: "iris" } });
     html = render(<Rail />);
-    expect(html).toContain('title="this tab\'s color">Iris</span>');
+    expect(html).toContain('title="this pane\'s color">Iris</span>');
   });
 
   it("names no colour on a plain selected card", () => {
@@ -718,7 +928,7 @@ describe("<Rail> tab colours", () => {
     const html = render(<><Rail /><PaneMenu /></>);
     expect(html).toContain("Actions for <b>worker</b>");
     expect(html).toMatch(/aria-checked="true" aria-label="ci"[^>]*class="pane-menu-swatch active"/);
-    expect(html).toContain("<b>ci</b><span>Iris</span><span>· 2 tabs</span>");
+    expect(html).toContain("<b>ci</b><span>Iris</span><span>· 2 panes</span>");
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain("rail-row child-row pane-row pane-blip-idle tab-colour tab-colour-iris is-menu-open");
     expect(html.match(/role="menuitemradio"/g)).toHaveLength(7);   // six colours + No colour
@@ -855,11 +1065,12 @@ describe("<Rail> shows each session once (THI-423)", () => {
     expect(nextSelHtml).not.toContain('class="next-card pane-blip-broken selected" aria-current="true"');
     expect(nextSelHtml).toContain('<button class="next-name" aria-current="true"');
     expect(nextSelHtml).toContain('class="rail-more" aria-label="More actions for broken"');
-    expect(nextSelHtml).toContain('class="rail-more" aria-label="More actions for pinned"');
+    expect(nextSelHtml).toContain('class="rail-more" tabindex="-1" aria-label="More actions for pinned"');
 
     railSelection.value = "pane:p2";
     const pinSelHtml = render(<Rail />);
-    expect(pinSelHtml).toContain('class="rail-row attn-row attn-pinned selected" role="treeitem" aria-selected="true" aria-current="true"');
+    expect(pinSelHtml).toMatch(/class="rail-row attn-row attn-pinned selected"[^>]*aria-selected="true" aria-current="true" tabindex="0"/);
+    expect(pinSelHtml).toContain('class="rail-more" aria-label="More actions for pinned"');
   });
 
   it("keeps a hoisted track's header without an empty drop-zone card, while keeping empty goal tracks and review rows", () => {
@@ -877,11 +1088,11 @@ describe("<Rail> shows each session once (THI-423)", () => {
 
     const html = render(<Rail />);
     // /dev/solo keeps its TrackRow (+/rename/drop) but renders no empty track card.
-    expect(html).toContain('aria-label="new tab in solo"');
+    expect(html).toContain('aria-label="new pane in solo"');
     // Empty goal track still renders with its + and drop-zone card.
-    expect(html).toContain('aria-label="new tab in Empty goal"');
+    expect(html).toContain('aria-label="new pane in Empty goal"');
     // /dev/rev still renders its review row even though its pane is hoisted to Next.
-    expect(html).toContain('aria-label="new tab in rev"');
+    expect(html).toContain('aria-label="new pane in rev"');
     expect(html).toContain("review · 2 stops");
     // Only 2 rail-track-card boxes: Empty goal + rev (NOT solo).
     expect(countMatches(html, /rail-track-card/g)).toBe(2);
@@ -905,7 +1116,7 @@ describe("<Rail> shows each session once (THI-423)", () => {
     expect(countMatches(html, /rail-track-card/g)).toBe(0);
     // TRACKS header and the track's header row stay reachable for +.
     expect(html).toContain(">TRACKS<");
-    expect(html).toContain('aria-label="new tab in fdy"');
+    expect(html).toContain('aria-label="new pane in fdy"');
   });
 
   it("flattens a derived branch cluster when hoisting leaves only one pane on that branch", () => {
@@ -1001,6 +1212,218 @@ describe("<Rail> shows each session once (THI-423)", () => {
     const collapsedHtml = render(<Rail />);
     expect(collapsedHtml).toContain('class="rail-row repo-row"');
     expect(collapsedHtml).not.toContain('class="rail-row repo-row rail-dim"');
+  });
+});
+
+describe("<Rail> tree semantics, roving tabindex, and state labels (THI-458)", () => {
+  const paneWin = (over = {}) => ({
+    session: "managed", agent: "claude", state: "idle", track_id: "t1", track_name: "fdy",
+    repo_key: "/dev/fdy", repo_label: "fdy", branch: "master", cwd: "/dev/fdy",
+    worktree_affiliation: aff("at-pin"), focused_at: 0, acted_at: 0, ...over,
+  });
+
+  afterEach(() => {
+    railSelection.value = null;
+    reviews.value = [];
+    tracks.value = [];
+  });
+
+  it("places role=tree on .rail-tree (outside SonarStrip and NextQueue) and renders SectionHeader buttons at level 1", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [paneWin({ pid: "p1", index: 0, target: "managed:0", name: "worker", pane_id: "%1" })];
+    prefsSignal.value = { ...prefsSignal.value, ui: { pinned_pids: ["p1"] } };
+
+    const html = render(<Rail />);
+    const treePos = html.indexOf('<div class="rail-tree" role="tree" aria-label="Tracks and panes">');
+    expect(treePos).toBeGreaterThan(-1);
+    expect(html.indexOf('<div class="sonar"')).toBeLessThan(treePos);
+    expect(html.indexOf('<section class="next"')).toBeLessThan(treePos);
+    expect(html).not.toMatch(/<div class="rail-scroll"[^>]*role="tree"/);
+
+    expect(html).not.toMatch(/<div[^>]*class="rail-row section-header"/);
+    const headers = [...html.matchAll(/<button type="button" class="rail-row section-header" role="treeitem"[^>]*>/g)];
+    expect(headers).toHaveLength(3); // PINNED, TRACKS, ACTIVITY
+    expect(headers[0][0]).toContain('aria-level="1"');
+    expect(headers[0][0]).toContain('aria-expanded="true"');
+    expect(headers[0][0]).toContain('data-row-key="sec:pinned"');
+    expect(headers[0][0]).toContain('data-collapse-key="sec:pinned"');
+    expect(headers[1][0]).toContain('aria-level="1"');
+    expect(headers[1][0]).toContain('aria-expanded="true"');
+    expect(headers[1][0]).toContain('data-row-key="sec:projects"');
+    expect(headers[1][0]).toContain('data-collapse-key="sec:projects"');
+    expect(headers[2][0]).toContain('aria-level="1"');
+    expect(headers[2][0]).toContain('aria-expanded="false"');
+    expect(headers[2][0]).toContain('data-row-key="sec:activity"');
+    expect(headers[2][0]).toContain('data-collapse-key="sec:activity"');
+  });
+
+  it("enforces roving tabindex, aria-level depths 1-4, ReviewRow & goal-track inner-action tabIndex, and TrackRow/pinned labels", () => {
+    projects.value = [];
+    tracks.value = [{ id: "tk_goal", name: "Goal Track", repo: "/dev/fdy" }];
+    alerts.value = [{ id: "a1", kind: "done", target: "managed:99", ts: 1000, session: "managed", name: "alpha" }];
+    windows.value = [
+      paneWin({
+        pid: "p0", index: 0, target: "managed:0", name: "pinned-alpha", state: "working",
+        track_id: "tk_goal", track_name: "Goal Track", track_kind: "goal",
+        branch: "pin-br", pane_id: "%0",
+      }),
+      paneWin({
+        pid: "p1", index: 1, target: "managed:1", name: "alpha", state: "working",
+        track_id: "tk_goal", track_name: "Goal Track", track_kind: "goal",
+        branch: "feat", pane_id: "%1",
+        repo_slug: "org/fdy", pr: 42, linked_linear: "THI-458",
+      }),
+      paneWin({
+        pid: "p2", index: 2, target: "managed:2", name: "beta", state: "idle",
+        track_id: "tk_goal", track_name: "Goal Track", track_kind: "goal",
+        branch: "feat", pane_id: "%2",
+        repo_slug: "org/fdy", pr: 43, linked_linear: "THI-459",
+      }),
+      paneWin({
+        pid: "p3", index: 3, target: "managed:3", name: "gamma", state: "idle",
+        track_id: "tk_goal", track_name: "Goal Track", track_kind: "goal",
+        branch: "other", pane_id: "%3",
+      }),
+    ];
+    reviews.value = [
+      { repo: "fdy", branch: "feat", slug: "feat", walkthrough: { stops: 3, stale_by: 0 }, unresolved: 1 },
+      { repo: "fdy", branch: "other", slug: "other", walkthrough: { stops: 2, stale_by: 0 }, unresolved: 0 },
+    ];
+    prefsSignal.value = {
+      ...prefsSignal.value,
+      ui: { pinned_pids: ["p0"], rail_collapsed: { "sec:activity": false } },
+    };
+
+    const rowTags = (html) => [...html.matchAll(/<(?:div|button)[^>]*class="rail-row[^"]*"[^>]*>/g)].map((m) => m[0]);
+    const rowByKey = (rows, key) => rows.find((t) => t.includes(`data-row-key="${key}"`));
+
+    // Nothing selected: first visible row (sec:pinned) gets tabIndex=0.
+    const defaultHtml = render(<Rail />);
+    const defaultRows = rowTags(defaultHtml);
+    expect(defaultRows.filter((t) => t.includes('tabindex="0"'))).toHaveLength(1);
+    expect(defaultRows.filter((t) => t.includes('tabindex="-1"'))).toHaveLength(defaultRows.length - 1);
+    expect(defaultRows.find((t) => t.includes('tabindex="0"'))).toContain('data-row-key="sec:pinned"');
+
+    // Verify aria-level across all 4 depths, data-parent-key, data-collapse-key, and labels.
+    const pinRow = rowByKey(defaultRows, "pin:p0");
+    expect(pinRow).toContain('aria-level="2"');
+    expect(pinRow).toContain('data-parent-key="sec:pinned"');
+    expect(pinRow).toContain('aria-label="pinned-alpha, working, Goal Track"');
+
+    const trackRow = rowByKey(defaultRows, "track:tk_goal");
+    expect(trackRow).toContain('aria-level="2"');
+    expect(trackRow).toContain('aria-label="Goal Track"');
+    expect(trackRow).toContain('data-parent-key="sec:projects"');
+    expect(trackRow).toContain('data-collapse-key="repo:tk_goal"');
+
+    const branchRow = rowByKey(defaultRows, "wt:tk_goal::feat");
+    expect(branchRow).toContain('aria-level="3"');
+    expect(branchRow).toContain('data-parent-key="track:tk_goal"');
+    expect(branchRow).toContain('data-collapse-key="wt:tk_goal::feat"');
+
+    const flatReviewRow = rowByKey(defaultRows, "review:fdy/other");
+    expect(flatReviewRow).toContain('aria-level="3"');
+    expect(flatReviewRow).toContain('data-parent-key="track:tk_goal"');
+
+    const clusteredReviewRow = rowByKey(defaultRows, "review:fdy/feat");
+    expect(clusteredReviewRow).toContain('aria-level="4"');
+    expect(clusteredReviewRow).toContain('data-parent-key="wt:tk_goal::feat"');
+
+    const flatPaneRow = rowByKey(defaultRows, "pane:p3");
+    expect(flatPaneRow).toContain('aria-level="3"');
+    expect(flatPaneRow).toContain('data-parent-key="track:tk_goal"');
+
+    const clusteredPaneRow = rowByKey(defaultRows, "pane:p2");
+    expect(clusteredPaneRow).toContain('aria-level="4"');
+    expect(clusteredPaneRow).toContain('data-parent-key="wt:tk_goal::feat"');
+
+    const actRow = rowByKey(defaultRows, "act:a1");
+    expect(actRow).toContain('aria-level="2"');
+    expect(actRow).toContain('data-parent-key="sec:activity"');
+
+    // Decorative chevrons & icons carry aria-hidden="true".
+    expect(defaultHtml).toContain('<span class="rail-chev" aria-hidden="true">▾</span>');
+    expect(defaultHtml).toContain('<span class="rail-icon icon-worktree" aria-hidden="true">⎇</span>');
+    expect(defaultHtml).toContain('<span class="rail-icon icon-review" aria-hidden="true">◉</span>');
+    expect(defaultHtml).toContain('<span class="attn-ico" aria-hidden="true">✓</span>');
+
+    // Inactive goal track's + and ⋯ buttons carry tabindex="-1"; when active, they stay tabbable.
+    expect(defaultHtml).toMatch(/<button type="button" class="rail-track-add" tabindex="-1"/);
+    expect(defaultHtml).toMatch(/<button type="button" class="rail-track-menu-btn" tabindex="-1"/);
+
+    railSelection.value = "track:tk_goal";
+    const activeTrackHtml = render(<Rail />);
+    expect(activeTrackHtml).toMatch(/<button type="button" class="rail-track-add" title="new pane in Goal Track"/);
+    expect(activeTrackHtml).toMatch(/<button type="button" class="rail-track-menu-btn" aria-label="Actions for track Goal Track"/);
+
+    // Selected visible pane: that PaneRow gets tabIndex=0, its inner links/actions stay
+    // tabbable (no tabindex="-1"), while inactive PaneRows' links/actions have tabindex="-1".
+    railSelection.value = "pane:p2";
+    const selHtml = render(<Rail />);
+    const selRows = rowTags(selHtml);
+    expect(selRows.filter((t) => t.includes('tabindex="0"'))).toHaveLength(1);
+    expect(selRows.find((t) => t.includes('tabindex="0"'))).toContain('data-row-key="pane:p2"');
+
+    expect(selHtml).toMatch(/<button class="rail-pin" type="button" aria-label="Pin beta"/);
+    expect(selHtml).toMatch(/<button class="rail-more" type="button" aria-label="More actions for beta"/);
+    expect(selHtml).toMatch(/<button class="rail-close" type="button" aria-label="Close beta"/);
+    expect(selHtml).toMatch(/<a class="pane-pill pane-pill-pr[^"]*" href="https:\/\/github\.com\/org\/fdy\/pull\/43"[^>]*title="PR #43"/);
+    expect(selHtml).not.toMatch(/<a class="pane-pill pane-pill-pr[^"]*" href="https:\/\/github\.com\/org\/fdy\/pull\/43"[^>]*tabindex="-1"/);
+    expect(selHtml).toMatch(/<a class="pane-pill pane-pill-linear"[^>]*>THI-459<\/a>/);
+    expect(selHtml).not.toMatch(/<a class="pane-pill pane-pill-linear"[^>]*tabindex="-1"[^>]*>THI-459<\/a>/);
+
+    expect(selHtml).toMatch(/<button class="rail-pin" type="button" tabindex="-1" aria-label="Pin alpha"/);
+    expect(selHtml).toMatch(/<button class="rail-more" type="button" tabindex="-1" aria-label="More actions for alpha"/);
+    expect(selHtml).toMatch(/<button class="rail-close" type="button" tabindex="-1" aria-label="Close alpha"/);
+    expect(selHtml).toMatch(/<a class="pane-pill pane-pill-pr[^"]*" href="https:\/\/github\.com\/org\/fdy\/pull\/42"[^>]*tabindex="-1"/);
+    expect(selHtml).toMatch(/<a class="pane-pill pane-pill-linear"[^>]*tabindex="-1"[^>]*>THI-458<\/a>/);
+
+    // Selected ReviewRow gets tabindex="0".
+    railSelection.value = "review:fdy/feat";
+    const reviewSelRows = rowTags(render(<Rail />));
+    expect(reviewSelRows.filter((t) => t.includes('tabindex="0"'))).toHaveLength(1);
+    expect(reviewSelRows.find((t) => t.includes('tabindex="0"'))).toContain('data-row-key="review:fdy/feat"');
+
+    // If the selected row's track collapses, tabIndex=0 falls back to the first visible row.
+    prefsSignal.value = {
+      ...prefsSignal.value,
+      ui: { pinned_pids: ["p0"], rail_collapsed: { "repo:tk_goal": true } },
+    };
+    const collapsedRows = rowTags(render(<Rail />));
+    expect(collapsedRows.filter((t) => t.includes('tabindex="0"'))).toHaveLength(1);
+    expect(collapsedRows.find((t) => t.includes('tabindex="0"'))).toContain('data-row-key="sec:pinned"');
+  });
+
+  it("includes each PaneRow's state in its accessible name", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    // Collapse Next so asking/done/broken panes render as tree PaneRows.
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
+    windows.value = [
+      paneWin({
+        pid: "p1", index: 0, target: "managed:0", name: "persona-naming", pane_id: "%1",
+        state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
+        pending_permission: { request_id: "r1", tool: "Bash", summary: "pytest" },
+      }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", name: "runner", pane_id: "%2", state: "working" }),
+      paneWin({ pid: "p3", index: 2, target: "managed:2", name: "finisher", pane_id: "%3", state: "done", completed_at: 100 }),
+      paneWin({ pid: "p4", index: 3, target: "managed:3", name: "quiet", pane_id: "%4", state: "idle" }),
+      paneWin({ pid: "p5", index: 4, target: "managed:4", name: "sh", agent: null, state: "shell", pane_id: "%5" }),
+      paneWin({ pid: "p6", index: 5, target: "managed:5", name: "mystery", agent: "codex", state: "unknown", pane_id: "%6" }),
+      paneWin({ pid: "p7", index: 6, target: "managed:6", name: "gcp", state: "idle", api_error: true, pane_id: "%7" }),
+    ];
+
+    const html = render(<Rail />);
+    expect(html).toContain('aria-label="persona-naming, needs approval"');
+    expect(html).toContain('aria-label="runner, working"');
+    expect(html).toContain('aria-label="finisher, done"');
+    expect(html).toContain('aria-label="quiet, idle"');
+    expect(html).toContain('aria-label="sh, shell"');
+    expect(html).toContain('aria-label="mystery, state unknown"');
+    expect(html).toContain('aria-label="gcp, API error"');
   });
 });
 

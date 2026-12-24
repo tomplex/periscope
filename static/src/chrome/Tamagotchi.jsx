@@ -46,9 +46,9 @@ import {
   BASS_FRET, Bass, CoffeeMug, Controller, CritterHeld, Goggles, PASTIME_SCENES, Scarf, Spoon, Sprite, sweatsOnRun,
 } from "./TamaPastimes.jsx";
 import {
-  activityAt, activityLabel, BODY, clockLabel, codingMood, dayFlags, dayKey, EYE, EYES, gridCells, headlineAt,
-  hourLabel, LEGS, MOODS, moodReason, msUntilNextChange, noteKey, occasionShown, SKIN, sceneKey, seasonAt, upNext,
-  walledAt, Y0,
+  activityAt, activityLabel, BODY, CALM_MOOD_RULE, clockLabel, codingMood, dayFlags, dayKey, EYE, EYES, gridCells,
+  headlineAt, hourLabel, LEGS, MOODS, moodReason, msUntilNextChange, noteKey, occasionShown, SKIN, sceneKey, seasonAt,
+  upNext, walledAt, Y0,
 } from "./tamagotchi.js";
 
 // Where the mascot stands per activity: centred on its feet by default; the
@@ -941,6 +941,7 @@ export function Tamagotchi() {
     ...(view.moodShown && reason ? [reason] : []),
     ...(headline ? [headline] : []),
     ...(next ? [`up next at ${clockLabel(next.at)}: ${activityLabel(next.activity)}`] : []),
+    ...(view.moodShown && mood === "calm" ? [CALM_MOOD_RULE] : []),
   ];
   // Clawd keeps its banner name; any other critter goes by its own.
   const label = `${critter.sprite ? critter.name : "Claude"} is ${doing} (${hourLabel(a.from)}–${hourLabel(a.to)})${parts.map((x) => ` · ${x}`).join("")}`

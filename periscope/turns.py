@@ -122,6 +122,7 @@ _REPLY_CHARS = 400
 # read runs once per turn. Cleared past _REPLY_SESSIONS (one row per session
 # the server has seen finish).
 _reply_cache: dict[str, tuple[Path, int, int, str | None]] = {}
+_question_cache: dict[str, tuple[Path, int, int, str | None]] = {}
 _reply_lock = threading.Lock()
 _REPLY_SESSIONS = 256
 
@@ -214,12 +215,15 @@ def last_turn_at(path) -> float | None:
     return None
 
 
-def last_reply_for_session(session_id: str | None) -> str | None:
-    """last_reply of the session's transcript, re-read only when it changes."""
+def _cached_session_read(
+    cache: dict[str, tuple[Path, int, int, str | None]],
+    session_id: str | None,
+    reader,
+) -> str | None:
     if not session_id:
         return None
     with _reply_lock:
-        hit = _reply_cache.get(session_id)
+        hit = cache.get(session_id)
     path = hit[0] if hit else jsonl_for_session(session_id)
     if path is None:
         return None
@@ -227,16 +231,99 @@ def last_reply_for_session(session_id: str | None) -> str | None:
         st = path.stat()
     except OSError:
         with _reply_lock:
-            _reply_cache.pop(session_id, None)
+            cache.pop(session_id, None)
         return None
     if hit and hit[1:3] == (st.st_size, st.st_mtime_ns):
         return hit[3]
-    reply = last_reply(path)
+    value = reader(path)
     with _reply_lock:
-        if len(_reply_cache) >= _REPLY_SESSIONS:
-            _reply_cache.clear()
-        _reply_cache[session_id] = (path, st.st_size, st.st_mtime_ns, reply)
-    return reply
+        if len(cache) >= _REPLY_SESSIONS:
+            cache.clear()
+        cache[session_id] = (path, st.st_size, st.st_mtime_ns, value)
+    return value
+
+
+def last_reply_for_session(session_id: str | None) -> str | None:
+    """last_reply of the session's transcript, re-read only when it changes."""
+    return _cached_session_read(_reply_cache, session_id, last_reply)
+
+
+def _ask_question_from_blocks(msg) -> tuple[str | None, bool]:
+    """Extract an AskUserQuestion tool_use's question from a message's content
+    blocks. Returns (question, saw_tool_use): a non-AskUserQuestion tool_use
+    returns (None, True) so the caller stops and never falls back to an earlier
+    assistant text block from before a Bash/Edit permission prompt."""
+    if not isinstance(msg, dict):
+        return None, False
+    content = msg.get("content")
+    if not isinstance(content, list):
+        return None, False
+    saw_tool = False
+    for block in content:
+        if not isinstance(block, dict) or block.get("type") != "tool_use":
+            continue
+        saw_tool = True
+        if block.get("name") != "AskUserQuestion":
+            continue
+        inp = block.get("input")
+        qs = inp.get("questions") if isinstance(inp, dict) else None
+        if not isinstance(qs, list):
+            continue
+        for q in qs:
+            if isinstance(q, dict) and isinstance(q.get("question"), str):
+                text = " ".join(q["question"].split())[:_REPLY_CHARS]
+                if text:
+                    return text, True
+    return None, saw_tool
+
+
+def _question_from_text(md: str) -> str | None:
+    """The verbatim question from an assistant text reply that ends with `?`.
+    Strips fenced code blocks before splitting paragraphs so blank lines inside
+    fences never fabricate or hide trailing question paragraphs. For long
+    multi-paragraph replies, returns the final question paragraph so cards
+    don't truncate before reaching the question."""
+    body = _FENCE_RE.sub("", md)
+    whole = _plain(body)
+    if not whole:
+        return None
+    if len(whole) <= 140 and whole.endswith("?"):
+        return whole
+    paras = [p for p in re.split(r"\n\s*\n", body.strip()) if p.strip()]
+    for p in reversed(paras):
+        cleaned = _plain(p)
+        if cleaned:
+            return cleaned if cleaned.endswith("?") else None
+    return None
+
+
+def pending_question(path) -> str | None:
+    """The verbatim question a waiting Claude pane is asking, from its
+    transcript: a pending AskUserQuestion tool_use's question, or the newest
+    assistant prose ending with `?` when no tool call or user turn followed it.
+    None once a user turn/tool_result or a non-AskUserQuestion tool call
+    follows."""
+    try:
+        for ev in filter(_is_turn_event, _events_from_end(path)):
+            if ev["type"] == "user":
+                return None
+            msg = ev.get("message")
+            q, saw_tool = _ask_question_from_blocks(msg)
+            if q:
+                return q
+            if saw_tool:
+                return None
+            text = _message_text(msg)
+            if text.strip():
+                return _question_from_text(text)
+    except OSError:
+        pass
+    return None
+
+
+def pending_question_for_session(session_id: str | None) -> str | None:
+    """pending_question of the session's transcript, re-read only when it changes."""
+    return _cached_session_read(_question_cache, session_id, pending_question)
 
 
 # Delivered channel pushes render into the recipient's context as a meta user

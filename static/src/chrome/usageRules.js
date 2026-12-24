@@ -15,6 +15,14 @@ export function isStale(entry, nowSec) {
   return !!entry?.fetched_at && nowSec - entry.fetched_at > STALE_AFTER_S;
 }
 
+// Thresholds shared by the usage pill's tooltip and Clawd's calm-mood legend.
+// LIMIT_PROJECTION_PCT is also enforced by projectsPastLimit() below;
+// HOT_PACE_MULT mirrors the server's `hot` threshold in
+// periscope/usage.py:attach_projections (`rate >= 2 * 100.0 / window`) and
+// keeps the two JS tooltips aligned with each other.
+export const LIMIT_PROJECTION_PCT = 100;
+export const HOT_PACE_MULT = 2;
+
 // On track to hit the limit by either projection heuristic: the pill's red
 // arrow and Clawd's grumpy. No arrow when the projection adds nothing over
 // the bar itself, which is also why a meter already pinned at 100% only stays
@@ -23,7 +31,7 @@ export function projectsPastLimit(m) {
   const cands = [m?.projected_percent, m?.projected_recent].filter((v) => v != null);
   if (!cands.length) return false;
   const hi = Math.max(...cands);
-  return hi > (m.percent ?? 0) && hi >= 100;
+  return hi > (m.percent ?? 0) && hi >= LIMIT_PROJECTION_PCT;
 }
 
 // A meter's mood, the one rule: burning (hot) is furious, on track to hit its

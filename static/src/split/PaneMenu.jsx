@@ -87,7 +87,7 @@ function placeMenu(rect, box) {
   };
 }
 
-const tabs = (n) => `${n} ${n === 1 ? "tab" : "tabs"}`;
+const panes = (n) => `${n} ${n === 1 ? "pane" : "panes"}`;
 
 function Menu({ m }) {
   const ref = useRef(null);
@@ -118,9 +118,9 @@ function Menu({ m }) {
   // cwd, so a pane in a subdirectory still opens the whole project.
   const titles = {
     move: move && `re-open this session on Claude account ${move.label}: spawns a resumed pane there and leaves this one running`,
-    name: w.name_pinned ? "name frozen: choose it to let periscope rename this tab again" : "freeze this name, so periscope won't rename this tab",
+    name: w.name_pinned ? "name frozen: choose it to let periscope rename this pane again" : "freeze this name, so periscope won't rename this pane",
     editor: editorName && openInEditorTitle(w, editorName),
-    kill: "kill this tab's tmux window (asks first)",
+    kill: "kill this pane's tmux window (asks first)",
   };
 
   // Measured, so the first frame is unseen; placed, then focused (a
@@ -263,7 +263,7 @@ function Menu({ m }) {
   return (
     <div {...root} role="menu" aria-label={`actions for ${label}`} onMouseLeave={() => { preview.value = null; }}>
       <div class="pane-menu-head">Actions for <b>{label}</b></div>
-      <div class="pane-menu-swatches" role="group" aria-label="tab color">
+      <div class="pane-menu-swatches" role="group" aria-label="pane color">
         {[...TAB_COLOURS.map((c) => c.id), null].map((id, i) => (
           <button
             key={id || "none"}
@@ -271,7 +271,7 @@ function Menu({ m }) {
             role="menuitemradio"
             aria-checked={current === id}
             aria-label={swatchName(id)}
-            title={id ? `${swatchName(id)}${names[id] ? ` (${hue(id)})` : ""} · ${tabs(counts[id] || 0)} · ${i + 1}` : "No color · 0"}
+            title={id ? `${swatchName(id)}${names[id] ? ` (${hue(id)})` : ""} · ${panes(counts[id] || 0)} · ${i + 1}` : "No color · 0"}
             tabIndex={-1}
             class={`pane-menu-swatch${current === id ? " active" : ""}${cursor === i ? " is-cursor" : ""}`}
             onMouseEnter={hover(id)}
@@ -284,7 +284,7 @@ function Menu({ m }) {
       <div class="pane-menu-readout" aria-hidden="true">
         <b>{swatchName(shown)}</b>
         {shown && names[shown] && <span>{hue(shown)}</span>}
-        {shown && <span>· {tabs(counts[shown] || 0)}</span>}
+        {shown && <span>· {panes(counts[shown] || 0)}</span>}
         <kbd class="ps-kbd">1–6</kbd>
       </div>
       {items.map((it, i) => (
