@@ -3138,6 +3138,53 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 .next-meta { display: flex; align-items: center; gap: 5px; margin: 5px 0 0 21px; font-size: 11px; line-height: 1; color: var(--fg-2); }
 .next-track { color: var(--effort); }
 .next-why.why-broken { color: var(--s-danger); }
+/* Inline Allow / Deny / Reply bar on asks NextCards and lean Flyouts. */
+.next-actions {
+  display: flex; align-items: center; gap: 6px; margin: 7px 0 0 21px;
+}
+.next-act {
+  flex: 0 0 auto; height: 22px; padding: 0 9px; border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--bg-2); color: var(--fg-1);
+  font: 500 11px/1 var(--sans); cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+}
+.next-act:hover:not(:disabled) { background: var(--bg-3); color: var(--fg-0); }
+.next-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.next-act:disabled { opacity: 0.5; cursor: default; }
+.next-act-allow {
+  background: color-mix(in oklch, var(--s-done) 16%, transparent);
+  border-color: color-mix(in oklch, var(--s-done) 45%, transparent);
+  color: var(--s-done);
+}
+.next-act-allow:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--s-done) 26%, transparent);
+  color: var(--fg-0);
+}
+.next-act-deny {
+  background: transparent; border-color: var(--line); color: var(--fg-2);
+}
+.next-act-deny:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--s-danger) 20%, transparent);
+  border-color: color-mix(in srgb, var(--s-danger) 50%, transparent);
+  color: var(--fg-0);
+}
+.next-reply-form { gap: 5px; }
+.next-reply-input {
+  flex: 1; min-width: 0; height: 22px; padding: 0 7px; border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong); background: var(--bg-0); color: var(--fg-0);
+  font: 400 11px/1.4 var(--sans); outline: none; transition: border-color 0.12s;
+}
+.next-reply-input::placeholder { color: var(--fg-3); }
+.next-reply-input:focus { border-color: var(--accent); }
+.next-reply-input:disabled { opacity: 0.5; }
+.next-act-send:not(:disabled) {
+  background: color-mix(in oklch, var(--accent) 16%, transparent);
+  border-color: color-mix(in oklch, var(--accent) 45%, transparent);
+  color: var(--fg-0);
+}
+.next-act-send:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--accent) 26%, transparent);
+}
 .next-more {
   display: flex; align-items: center; gap: 6px; width: calc(100% - 16px); margin: 0 8px 4px;
   padding: 5px 8px 5px 14px; background: none; border: 0; border-radius: var(--r-sm);
@@ -4719,12 +4766,18 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 /* One row of actions at the bottom, nearest the ⋯ button that opened them. */
 .blip-col-actions { display: flex; flex-wrap: wrap; gap: 2px; padding-top: 6px; margin-left: -8px; }
 .blip-col-actions .tb-dd-item { padding: 4px 8px; text-decoration: none; }
-.blip-fly { max-width: 340px; padding: 6px 10px; }
+.blip-fly { max-width: min(340px, calc(100vw - var(--blip-col-w) - 12px)); padding: 6px 10px; }
+.blip-fly:has(.next-actions) { min-width: min(230px, calc(100vw - var(--blip-col-w) - 12px)); }
 .blip-fly-name { color: var(--fg-0); font-weight: 600; overflow-wrap: anywhere; }
 .blip-fly-words { color: var(--fg-2); font-size: 12px; margin-bottom: 4px; }
 .blip-fly .blip-col-dir { direction: ltr; white-space: normal; overflow-wrap: anywhere; }
 .blip-fly .blip-col-git { flex-wrap: wrap; white-space: normal; }
 .blip-fly-narration { color: var(--fg-1); font-size: 12px; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.blip-fly-ask {
+  color: var(--fg-1); font-size: 12px; line-height: 1.45; margin-top: 4px;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.blip-fly .next-actions { margin: 7px 0 0; }
 
 /* Wide: a tile per pane with its name, working directory and git line, the
    track names across, and Clawd as wide as the column. */

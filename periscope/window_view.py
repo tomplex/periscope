@@ -47,7 +47,7 @@ from periscope.session_status import claude_proc_for, session_state_for
 from periscope.store import SessionSetting, get_accounts, get_window, linear_team_keys
 from periscope.tmux import capture
 from periscope.tracks import resolve_track_for_window, track_kind, track_label
-from periscope.turns import last_reply_for_session, session_id_for_pane
+from periscope.turns import last_reply_for_session, pending_question_for_session, session_id_for_pane
 from periscope.worktrees import affiliation
 
 # Cache of the parsed-pane dict, keyed by (target, pane_id). Skips
@@ -136,6 +136,7 @@ def _apply_codex_state(
             state=observation.state,
             needs_input=False,
             asked_question=False,
+            question=None,
             waiting_for=None,
         )
         record_agent_state_transition(
@@ -158,7 +159,7 @@ def _apply_codex_state(
         parsed["state"] = last[0].state
     else:
         parsed["state"] = "unknown"
-    parsed.update(needs_input=False, asked_question=False, waiting_for=None)
+    parsed.update(needs_input=False, asked_question=False, question=None, waiting_for=None)
     return False
 
 
@@ -529,6 +530,7 @@ def build_window_view(
                 state=antigravity_state(content) if content is not None else "unknown",
                 needs_input=False,
                 asked_question=False,
+                question=None,
                 waiting_for=None,
                 spinner=None,
                 pending_input=None,
@@ -565,11 +567,14 @@ def build_window_view(
     sid = session_id_for_pane(w.get("pane_id", ""))
     sess = session_state_for(sid)
     if sess:
+        had_dialog = bool(parsed.get("needs_input") and not parsed.get("asked_question"))
         parsed["agent"] = "claude"
         parsed["state"] = sess["state"]
         parsed["needs_input"] = sess["state"] == "needs-input"
         parsed["asked_question"] = False
         parsed["waiting_for"] = sess.get("waiting_for")
+        if not had_dialog:
+            parsed["question"] = None
 
     # done-vs-idle refinement. Uses per-pid stamps (persisted via
     # state.json) so a server restart preserves the "Claude finished
@@ -712,6 +717,15 @@ def build_window_view(
         "last_reply": last_reply_for_session(sid)
         if parsed.get("state") == "done" and parsed.get("agent") == "claude"
         else None,
+        # Verbatim question for a waiting Claude pane (AskUserQuestion dialog,
+        # file-permission question, or soft question), falling back to the
+        # transcript's pending AskUserQuestion / question turn when the screen
+        # hasn't caught up or wrapped away from it.
+        "question": (
+            (parsed.get("question") or pending_question_for_session(sid))
+            if parsed.get("state") == "needs-input" and parsed.get("agent") == "claude"
+            else None
+        ),
         # The request a banner's Allow / Deny would answer (or null: Open only).
         "pending_permission": pending_permission,
         "mem": mem_signal(claude_proc_for(sid)),

@@ -13,8 +13,9 @@ import { AGENT_META, paneLabel, relTime, shortestUniqueSuffix } from "../util.js
 import { alertItems, dismissalFor, markDoneCardsSeen, nextEntries, openNextEntry, revealPane, selectPane } from "./alertFeed.js";
 import { buildActivity, prunedStateDismissals, resolvePinned, waitTier } from "./attention.js";
 import { useFrozenRows } from "./layoutFreeze.js";
-import { SectionHeader } from "./SectionHeader.jsx";
+import { PaneInlineActions } from "./PaneInlineActions.jsx";
 import { shownTabColour, tabColourClass } from "./PaneMenu.jsx";
+import { SectionHeader } from "./SectionHeader.jsx";
 
 // Cards shown before the rest fold into "+N".
 const NEXT_SHOWN = 3;
@@ -33,7 +34,7 @@ function entryName(e) {
 // The whole card opens its pane on click; the name is the button a keyboard or
 // screen reader reaches (a role=button card would hide its × from them), and
 // its click bubbles to the card's.
-function NextCard({ e, blip, track, nowS, onOpen, onDismiss }) {
+function NextCard({ e, blip, track, nowS, onOpen, onDismiss, onActed }) {
   const { lead, code, reason } = nextWords(e);
   const meta = AGENT_META[e.w?.agent] || AGENT_META.claude;
   return (
@@ -64,6 +65,7 @@ function NextCard({ e, blip, track, nowS, onOpen, onDismiss }) {
         <span aria-hidden="true">·</span>
         <span class={`next-why why-${e.kind}`}>{reason}</span>
       </div>
+      <PaneInlineActions key={e.key} e={e} onOpen={onOpen} onActed={onActed} />
     </div>
   );
 }
@@ -150,6 +152,7 @@ export function NextQueue({ blipOf, trackOf }) {
           nowS={nowS}
           onOpen={() => openNextEntry(e)}
           onDismiss={dismissFor(e, at)}
+          onActed={({ fromKeyboard } = {}) => { if (fromKeyboard) refocusAt.current = at; }}
         />
       ))}
       {folded.length > 0 && (

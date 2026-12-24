@@ -4,7 +4,7 @@ import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prefsSignal } from "../../prefs.js";
 import { alerts, connectionState, dismissedAlertIds, lastStateAt, projects, railSelection, tracks, windows } from "../../store.js";
-import { BlipColumn } from "../BlipColumn.jsx";
+import { BlipColumn, createFlyoutController, Flyout } from "../BlipColumn.jsx";
 import { freezeReleases } from "../layoutFreeze.js";
 import { closePane } from "../Rail.jsx";
 
@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 describe("<BlipColumn> tiles", () => {
-  it("names a pane that asks the same in Next and in its track, and describes it with the ask", () => {
+  it("names a pane that asks the same in Next and in its track, and describes it from nextWords", () => {
     projects.value = [];
     tracks.value = [];
     alerts.value = [{ id: "q1", kind: "need_human", target: "managed:0", ts: 1, session: "managed", name: "weighting", message: "may I run the tests?" }];
@@ -44,8 +44,30 @@ describe("<BlipColumn> tiles", () => {
     const [next, track] = labels(html);
     expect(next).toBe("weighting: needs approval, /dev/myproj, master");
     expect(track).toBe(next);
-    const described = attr(tileTags(html)[0], "aria-describedby");
-    expect(html).toContain(`<span id="${described}" hidden>may I run the tests?</span>`);
+    // Both Next and track tiles describe the active permission via nextWords.
+    for (const tag of tileTags(html)) {
+      const described = attr(tag, "aria-describedby");
+      expect(html).toContain(`<span id="${described}" hidden>Allow Bash: uv run pytest -x</span>`);
+    }
+  });
+
+  it("describes an AskUserQuestion tile with its verbatim question and never leaks w.question onto non-asks tiles", () => {
+    projects.value = [];
+    tracks.value = [];
+    windows.value = [
+      paneWin({ pid: "p1", index: 0, target: "managed:0", name: "asker", state: "needs-input",
+        waiting_for: "approve AskUserQuestion", needs_since: 1, question: "Which database should I use?" }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", pane_id: "%2", name: "quiet", state: "idle",
+        question: "Stale question?", status_line: "Quiet narration" }),
+    ];
+    const html = render(<BlipColumn />);
+    const tags = tileTags(html);
+    // p1 appears in Next and in its track; both carry its verbatim question.
+    expect(html).toContain(`<span id="${attr(tags[0], "aria-describedby")}" hidden>Which database should I use?</span>`);
+    expect(html).toContain(`<span id="${attr(tags[1], "aria-describedby")}" hidden>Which database should I use?</span>`);
+    // p2 is idle (not asks): uses its narrator line, never stale w.question.
+    expect(html).toContain(`<span id="${attr(tags[2], "aria-describedby")}" hidden>Quiet narration</span>`);
+    expect(html).not.toContain("Stale question?");
   });
 
   it("names a broken pane the same in Next and in its track", () => {
@@ -258,5 +280,139 @@ describe("closing a tile with × (closePane)", () => {
 
     expect(windows.value.map((w) => w.pid)).toEqual(["p1"]);
     expect(freezeReleases.value).toBe(releasesBefore);
+  });
+});
+
+describe("<Flyout> inline actions and verbatim questions", () => {
+  const noopFly = { keep: () => {}, enter: () => {}, leave: () => {}, blur: () => {}, hide: () => {}, close: () => {}, acted: () => {} };
+  const rect = { top: 80, bottom: 100 };
+
+  it("renders Allow / Deny and permission command on an interactive permission flyout without aria-hidden", () => {
+    const w = paneWin({
+      state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
+      pending_permission: { request_id: "r1", tool: "Bash", summary: "uv run pytest -x" },
+    });
+    const entry = { key: "asks:pid:p1", kind: "asks", w, row: { kind: "live", w }, since: 1, message: null };
+    const html = render(<Flyout tile={{ key: "next:asks:pid:p1", w, words: "needs approval", narration: null, entry, open: () => {} }} rect={rect} fly={noopFly} />);
+    expect(html).not.toContain('aria-hidden="true"');
+    expect(html).toContain("Allow Bash:");
+    expect(html).toContain("uv run pytest -x");
+    expect(html).toContain('data-action="allow"');
+    expect(html).toContain('data-action="deny"');
+  });
+
+  it("renders inline Reply input and question text on a need_human flyout without aria-hidden", () => {
+    const w = paneWin({ state: "idle" });
+    const entry = { key: "asks:pid:p1", kind: "asks", w, row: { kind: "event", target: w.target }, since: 1, message: "Deploy staging?" };
+    const html = render(<Flyout tile={{ key: "next:asks:pid:p1", w, words: "asked you something", narration: "Deploy staging?", entry, open: () => {} }} rect={rect} fly={noopFly} />);
+    expect(html).not.toContain('aria-hidden="true"');
+    expect(html).toContain("Deploy staging?");
+    expect(html).toContain('class="next-reply-input" data-action="reply"');
+    expect(html).toContain('data-action="send"');
+  });
+
+  it("shows verbatim question on an AskUserQuestion flyout and stays passive (aria-hidden) when open-only", () => {
+    const w = paneWin({ state: "needs-input", waiting_for: "approve AskUserQuestion", question: "Which database should I use?" });
+    const entry = { key: "asks:pid:p1", kind: "asks", w, row: { kind: "live", w }, since: 1, message: null };
+    const html = render(<Flyout tile={{ key: "next:asks:pid:p1", w, words: "needs answer", narration: w.question, entry, open: () => {} }} rect={rect} fly={noopFly} />);
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain("Which database should I use?");
+    expect(html).not.toContain("next-actions");
+  });
+});
+
+describe("createFlyoutController", () => {
+  function setup() {
+    let flyAt = null;
+    const setFlyAt = vi.fn((v) => { flyAt = v; });
+    let activeEl = null;
+    const insideEl = { blur: vi.fn() };
+    const outsideEl = { blur: vi.fn() };
+    const flyEl = { contains: (el) => el === insideEl };
+    const triggerA = { isConnected: true, focus: vi.fn() };
+    const triggerB = { isConnected: true, focus: vi.fn() };
+    const ctrl = createFlyoutController({
+      getFlyEl: () => flyEl,
+      getActiveEl: () => activeEl,
+      getFlyAt: () => flyAt,
+      setFlyAt,
+    });
+    return {
+      ctrl, setFlyAt, getFlyAt: () => flyAt,
+      focusInside: () => { activeEl = insideEl; },
+      focusOutside: () => { activeEl = outsideEl; },
+      insideEl, outsideEl, triggerA, triggerB,
+    };
+  }
+
+  it("blocks pointer-driven show when focus is inside the flyout, but allows keyboard focus show", () => {
+    const s = setup();
+    s.ctrl.show({ key: "a", rect: { top: 10 }, trigger: s.triggerA }, { fromPointer: true });
+    expect(s.getFlyAt()?.key).toBe("a");
+
+    s.focusInside();
+    s.ctrl.show({ key: "b", rect: { top: 50 }, trigger: s.triggerB }, { fromPointer: true });
+    expect(s.getFlyAt()?.key).toBe("a");
+
+    // Keyboard focus explicitly moving to tile B still switches.
+    s.ctrl.show({ key: "b", rect: { top: 50 }, trigger: s.triggerB }, { fromPointer: false });
+    expect(s.getFlyAt()?.key).toBe("b");
+  });
+
+  it("survives WebKit blur(null) while hovered over the flyout, and hides 150ms after leaving", () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup();
+      s.ctrl.show({ key: "a", rect: { top: 10 }, trigger: s.triggerA });
+      s.ctrl.enter();
+      // WebKit fires blur with relatedTarget === null on mousedown inside flyout.
+      s.ctrl.blur(null);
+      vi.advanceTimersByTime(300);
+      expect(s.getFlyAt()?.key).toBe("a");
+
+      // Tabbing from tile into flyout (relatedTarget inside flyout) also stays open.
+      s.ctrl.leave();
+      vi.advanceTimersByTime(50);
+      s.ctrl.blur(s.insideEl);
+      s.focusInside();
+      vi.advanceTimersByTime(200);
+      expect(s.getFlyAt()?.key).toBe("a");
+
+      // Once focus leaves and pointer is outside, 150ms timer closes it.
+      s.focusOutside();
+      s.ctrl.blur(s.outsideEl);
+      vi.advanceTimersByTime(149);
+      expect(s.getFlyAt()?.key).toBe("a");
+      vi.advanceTimersByTime(1);
+      expect(s.getFlyAt()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("blurs active flyout control before unmounting, restores focus on Escape/keyboard act, and scopes acted() by tile key", () => {
+    const s = setup();
+    const order = [];
+    s.insideEl.blur.mockImplementation(() => order.push("blur"));
+    s.setFlyAt.mockImplementation((v) => {
+      if (v === null) order.push("unmount");
+    });
+    s.triggerA.focus.mockImplementation(() => order.push("focus-trigger"));
+
+    s.ctrl.show({ key: "a", rect: { top: 10 }, trigger: s.triggerA });
+    s.focusInside();
+    s.ctrl.close({ restoreFocus: true });
+    expect(order).toEqual(["blur", "unmount", "focus-trigger"]);
+
+    // Scoped acted(): a late-resolving action from tile A must not close tile B's flyout.
+    const s2 = setup();
+    s2.ctrl.show({ key: "b", rect: { top: 50 }, trigger: s2.triggerB });
+    s2.ctrl.acted("a", { fromKeyboard: true });
+    expect(s2.getFlyAt()?.key).toBe("b");
+    expect(s2.triggerB.focus).not.toHaveBeenCalled();
+
+    s2.ctrl.acted("b", { fromKeyboard: true });
+    expect(s2.getFlyAt()).toBeNull();
+    expect(s2.triggerB.focus).toHaveBeenCalledTimes(1);
   });
 });

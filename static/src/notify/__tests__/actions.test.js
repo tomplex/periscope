@@ -7,8 +7,9 @@ vi.mock("../../tauri.js", () => ({
   inTauri: () => false, notify: vi.fn(), onNotificationClick: vi.fn(), onNotificationOpened: vi.fn(),
   onNotificationAction: vi.fn(), openExternal: vi.fn(), setBadgeCount: vi.fn(), setNotifyCategories: vi.fn(async () => {}),
 }));
+const { notify } = await import("../../tauri.js");
 const { windows } = await import("../../store.js");
-const { categories, fixMessage, runAction, OPENERS } = await import("../actions.js");
+const { categories, fixMessage, runAction, sendPanePermission, sendPaneReply, OPENERS } = await import("../actions.js");
 
 const openers = () => ({
   openExternal: vi.fn(), openUsageDetails: vi.fn(), pickSpawnAccount: vi.fn(), openCleanupModal: vi.fn(),
@@ -18,6 +19,7 @@ const openers = () => ({
 
 afterEach(() => {
   windows.value = [];
+  notify.mockClear();
   vi.restoreAllMocks();
 });
 
@@ -417,4 +419,95 @@ describe("runAction: the follow-up notice on a failed background press", () => {
   // the same shape copy.js's needs_input banner already uses; feed.test.js's
   // openFromBanner suite covers selecting the pane by pid or revealing the
   // target from it.
+});
+
+describe("sendPanePermission / sendPaneReply (in-app inline actions)", () => {
+  const pane = { pid: "p1", target: "s:1", pending_permission: { request_id: "req1", tool: "Bash", summary: "ls" } };
+
+  it("Allow and Deny answer the dialog without opening the pane or posting a desktop notice", async () => {
+    const post = vi.fn(async () => ({ ok: true, status: 200, detail: "" }));
+    const onOpen = vi.fn();
+    const toast = vi.fn();
+    expect(await sendPanePermission(pane, "allow", { post, onOpen, toast })).toEqual({ ok: true, status: 200 });
+    expect(post).toHaveBeenCalledWith("/api/pane/permission", { pid: "p1", request_id: "req1", choice: "allow" });
+    expect(await sendPanePermission(pane, "deny", { post, onOpen, toast })).toEqual({ ok: true, status: 200 });
+    expect(post).toHaveBeenLastCalledWith("/api/pane/permission", { pid: "p1", request_id: "req1", choice: "deny" });
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("opens the pane with an info toast when the dialog changed (409), without posting a desktop notice", async () => {
+    const post = vi.fn(async () => ({ ok: false, status: 409, detail: "the pane is asking about a different request now" }));
+    const onOpen = vi.fn();
+    const toast = vi.fn();
+    const res = await sendPanePermission(pane, "allow", { post, onOpen, toast });
+    expect(res).toEqual({ ok: false, status: 409, detail: "the pane is asking about a different request now" });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith("the pane is asking about a different request now", "info", 4000);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("opens the pane with a bad toast on non-409 failure or missing request_id, without posting a desktop notice", async () => {
+    const post = vi.fn(async () => ({ ok: false, status: 500, detail: "tmux died" }));
+    const onOpen = vi.fn();
+    const toast = vi.fn();
+    expect(await sendPanePermission(pane, "deny", { post, onOpen, toast })).toMatchObject({ ok: false, status: 500 });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith("Deny failed: tmux died", "bad", 6000);
+    expect(notify).not.toHaveBeenCalled();
+
+    post.mockClear();
+    onOpen.mockClear();
+    expect(await sendPanePermission({ pid: "p1" }, "allow", { post, onOpen, toast })).toEqual({ ok: false, status: 409 });
+    expect(post).not.toHaveBeenCalled();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("never rejects when post rejects or onOpen/toast throws, calls each once, and posts no desktop notice", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const post = vi.fn(async () => { throw new Error("network down"); });
+    const onOpen = vi.fn(() => { throw new Error("open broke"); });
+    const toast = vi.fn();
+    const res = await sendPanePermission(pane, "allow", { post, onOpen, toast });
+    expect(res).toEqual({ ok: false, status: 0, detail: "network down" });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith("Allow failed: network down", "bad", 6000);
+    expect(notify).not.toHaveBeenCalled();
+
+    // Throwing toast on a 500 must not re-call onOpen or toast a second time.
+    const post500 = vi.fn(async () => ({ ok: false, status: 500, detail: "tmux died" }));
+    const onOpen2 = vi.fn();
+    const badToast = vi.fn(() => { throw new Error("toast broke"); });
+    const res2 = await sendPanePermission(pane, "deny", { post: post500, onOpen: onOpen2, toast: badToast });
+    expect(res2).toEqual({ ok: false, status: 500, detail: "tmux died" });
+    expect(onOpen2).toHaveBeenCalledTimes(1);
+    expect(badToast).toHaveBeenCalledTimes(1);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("sendPaneReply trims and posts text without opening on success, rejects empty/missing pid, opens on 409", async () => {
+    const post = vi.fn(async () => ({ ok: true, status: 200, detail: "" }));
+    const onOpen = vi.fn();
+    const toast = vi.fn();
+    expect(await sendPaneReply(pane, "   ", { post, onOpen, toast })).toEqual({ ok: false, status: 400 });
+    expect(post).not.toHaveBeenCalled();
+
+    expect(await sendPaneReply({ pid: "" }, "hi", { post, onOpen, toast })).toEqual({ ok: false, status: 409 });
+    expect(post).not.toHaveBeenCalled();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    onOpen.mockClear();
+
+    expect(await sendPaneReply(pane, "  yes, ship it  ", { post, onOpen, toast })).toEqual({ ok: true, status: 200 });
+    expect(post).toHaveBeenCalledWith("/api/pane/reply", { pid: "p1", text: "yes, ship it" });
+    expect(onOpen).not.toHaveBeenCalled();
+
+    const stalePost = vi.fn(async () => ({ ok: false, status: 409, detail: "the pane has a dialog open — answer it first" }));
+    const res = await sendPaneReply(pane, "yes", { post: stalePost, onOpen, toast });
+    expect(res).toMatchObject({ ok: false, status: 409 });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(toast).toHaveBeenCalledWith("the pane has a dialog open — answer it first", "info", 4000);
+    expect(notify).not.toHaveBeenCalled();
+  });
 });
