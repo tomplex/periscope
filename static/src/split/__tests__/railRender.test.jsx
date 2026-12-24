@@ -9,10 +9,10 @@
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  accounts, alerts, currentFilter, dismissedAlertIds, dismissedNeedsPids, moveTargets, projects, railSelection, reviews, tracks, windows,
+  accounts, alerts, currentFilter, dismissedAlertIds, dismissedNeedsPids, dismissedReadyPids, moveTargets, projects, railSelection, reviews, tracks, windows,
 } from "../../store.js";
 import { prefsSignal } from "../../prefs.js";
-import { attnCursorKey, clearAttentionCursor, permActionStatus } from "../alertFeed.js";
+import { attnCursorKey, clearAttentionCursor, markReadySeen, nextEntries, openNextEntry, permActionStatus } from "../alertFeed.js";
 import { PaneHeader, PaneRecoveryBar } from "../Detail.jsx";
 import { closePaneMenu, openPaneMenu, PaneMenu } from "../PaneMenu.jsx";
 import { Rail } from "../Rail.jsx";
@@ -24,9 +24,11 @@ const aff = (kind, label = null) => ({ kind, label });
 afterEach(() => {
   vi.useRealTimers();
   alerts.value = [];
+  reviews.value = null;
   currentFilter.value = "all";
   dismissedAlertIds.value = new Set();
   dismissedNeedsPids.value = new Set();
+  dismissedReadyPids.value = new Set();
   accounts.value = [];
   moveTargets.value = {};
   clearAttentionCursor();
@@ -296,13 +298,12 @@ describe("<Rail> awaiting-reply marker", () => {
     windows.value = [paneWin()];
     dismissedAlertIds.value = new Set();
 
-    // Just asked -> quiet tier.
+    // Just asked -> quiet tier, shown once (in Next, not duplicated in TRACKS).
     vi.setSystemTime(1000 * 1000);
     alerts.value = [ask()];
-    // The row's own stripe and age: the Next card renders the same classes,
-    // so these assert the strings only the tree row carries.
     const html = render(<Rail />);
-    expect(html).toContain("pane-row pane-blip-asks");
+    expect(html).toContain("next-card pane-blip-asks");
+    expect(html).not.toContain("pane-row");
     expect(html).toContain('<span class="rail-age wait-fresh" title="how long it has waited for you">');
     expect(html).toContain("which branch?");   // the agent's words, on its Next card
     expect(html).toContain('<button class="blip blip-asks" aria-label="claude: asked you something"');
@@ -311,6 +312,12 @@ describe("<Rail> awaiting-reply marker", () => {
     // Over an hour later, same unanswered ask -> urgent.
     vi.setSystemTime((1000 + 3700) * 1000);
     expect(render(<Rail />)).toContain('<span class="rail-age wait-urgent" title="how long it has waited for you">');
+
+    // When Next is collapsed, the tree row carries the same marker and age.
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
+    const collapsedHtml = render(<Rail />);
+    expect(collapsedHtml).toContain("pane-row pane-blip-asks");
+    expect(collapsedHtml).toContain('<span class="rail-age wait-urgent" title="how long it has waited for you">');
   });
 
   it("drops the marker once the user has engaged the pane", () => {
@@ -379,7 +386,9 @@ describe("<Rail> awaiting-reply marker", () => {
     tracks.value = [];
     alerts.value = [];
     windows.value = [paneWin({ state: "needs-input", asked_question: true, waiting_for: null, needs_since: 1 })];
-    expect(render(<Rail />)).toContain("pane-row pane-blip-asks");
+    const askingHtml = render(<Rail />);
+    expect(askingHtml).toContain("next-card pane-blip-asks");
+    expect(askingHtml).not.toContain("pane-row");
     dismissedNeedsPids.value = new Set(["aa11"]);
     const html = render(<Rail />);
     expect(html).toContain("pane-row pane-blip-idle");
@@ -436,8 +445,12 @@ describe("<Rail> Next queue", () => {
     // The strip's button, not its legend, which always shows every blip.
     expect(html).toContain('<button class="blip blip-broken" aria-label="gcp: API error"');
     expect(html).toContain('<span class="next-why why-broken">API error</span>');
-    expect(html).toContain('<span class="rail-why why-broken">API error</span>');
+    expect(html).not.toContain("pane-row");
     expect(html).not.toContain("next-x");   // a broken pane leaves once fixed
+
+    // When Next is collapsed, the tree row carries the same broken reason.
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
+    expect(render(<Rail />)).toContain('<span class="rail-why why-broken">API error</span>');
   });
 
   it("folds everything past the third card into +N", () => {
@@ -560,8 +573,11 @@ describe("<Rail> compact row", () => {
 
   it("ages a waiting pane from its needs-input stamp, a working one as now, an idle one from its last turn", () => {
     const now = Math.floor(Date.now() / 1000);
+    // Collapse Next so the waiting pane renders as a tree PaneRow.
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
     expect(one({ state: "needs-input", waiting_for: "permission prompt", needs_since: now - 900 }))
       .toContain('<span class="rail-age wait-stale" title="how long it has waited for you">15m</span>');
+    prefsSignal.value = { ...prefsSignal.value, ui: {} };
     expect(one({ state: "working" })).toContain('<span class="rail-age" title="working now">now</span>');
     expect(one({ completed_at: now - 7200 }))
       .toContain('<span class="rail-age" title="since its last turn finished">2h</span>');
@@ -897,7 +913,7 @@ describe("<Rail> tab colours", () => {
 
   it("tints the pane's Next card and its PINNED row, never its blip", () => {
     twoPanes({ state: "needs-input", waiting_for: "question", needs_since: 1 });
-    withPrefs({ p1: { colour: "rose" } }, { pinned_pids: ["p1"] });
+    withPrefs({ p1: { colour: "rose" }, p2: { colour: "sky" } }, { pinned_pids: ["p2"] });
     const html = render(<Rail />);
     expect(tinted(html, "next-card pane-blip-asks")).toHaveLength(1);
     expect(tinted(html, "rail-row attn-row attn-pinned")).toHaveLength(1);
@@ -971,6 +987,234 @@ describe("paneRowClick", () => {
   });
 });
 
+describe("<Rail> shows each session once (THI-423)", () => {
+  const paneWin = (over = {}) => ({
+    session: "managed", agent: "claude", state: "idle", track_id: "t1", track_name: "fdy",
+    repo_key: "/dev/fdy", repo_label: "fdy", branch: "master", cwd: "/dev/fdy",
+    worktree_affiliation: aff("at-pin"), focused_at: 0, acted_at: 0, ...over,
+  });
+  const countMatches = (html, re) => (html.match(re) || []).length;
+
+  it("hides a Next pane from both PINNED and TRACKS while keeping its sonar blip", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [
+      paneWin({ pid: "p1", index: 0, target: "managed:0", name: "asking", pane_id: "%1",
+        state: "needs-input", waiting_for: "permission prompt", needs_since: 1 }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", name: "pinned-idle", pane_id: "%2" }),
+      paneWin({ pid: "p3", index: 2, target: "managed:2", name: "regular", pane_id: "%3" }),
+    ];
+    prefsSignal.value = { ...prefsSignal.value, ui: { pinned_pids: ["p1", "p2"] } };
+
+    const html = render(<Rail />);
+
+    // Next has p1 only; PINNED has p2 only; TRACKS has p3 only.
+    expect(countMatches(html, /class="next-card /g)).toBe(1);
+    expect(countMatches(html, /class="rail-row attn-row attn-pinned/g)).toBe(1);
+    expect(countMatches(html, /class="rail-row child-row pane-row /g)).toBe(1);
+    // SonarStrip still shows every pane as an overview blip.
+    expect(countMatches(html, /<button class="blip blip-/g)).toBe(3);
+    expect(html).toContain(">asking</button>");
+    expect(html).toContain('<span class="attn-label">pinned-idle</span>');
+    expect(html).toContain('<span class="rail-label">regular</span>');
+  });
+
+  it("returns hoisted panes to PINNED or TRACKS when Next or PINNED is collapsed", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [
+      paneWin({ pid: "p1", index: 0, target: "managed:0", name: "asking-pinned", pane_id: "%1",
+        state: "needs-input", waiting_for: "permission prompt", needs_since: 1 }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", name: "asking-plain", pane_id: "%2",
+        state: "needs-input", waiting_for: "permission prompt", needs_since: 2 }),
+    ];
+    prefsSignal.value = { ...prefsSignal.value, ui: { pinned_pids: ["p1"], rail_collapsed: { "sec:next": true } } };
+
+    // Next collapsed -> p1 drops into PINNED, p2 drops into TRACKS. Still one row each.
+    const nextCollapsedHtml = render(<Rail />);
+    expect(countMatches(nextCollapsedHtml, /class="next-card /g)).toBe(0);
+    expect(countMatches(nextCollapsedHtml, /class="rail-row attn-row attn-pinned/g)).toBe(1);
+    expect(countMatches(nextCollapsedHtml, /class="rail-row child-row pane-row /g)).toBe(1);
+
+    // Both Next and PINNED collapsed -> both drop into TRACKS.
+    prefsSignal.value = {
+      ...prefsSignal.value,
+      ui: { pinned_pids: ["p1"], rail_collapsed: { "sec:next": true, "sec:pinned": true } },
+    };
+    const bothCollapsedHtml = render(<Rail />);
+    expect(countMatches(bothCollapsedHtml, /class="next-card /g)).toBe(0);
+    expect(countMatches(bothCollapsedHtml, /class="rail-row attn-row attn-pinned/g)).toBe(0);
+    expect(countMatches(bothCollapsedHtml, /class="rail-row child-row pane-row /g)).toBe(2);
+  });
+
+  it("marks a selected pane on its Next card button or PINNED row, and offers a keyboard-focusable ⋯ menu trigger on both", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [
+      paneWin({ pid: "p1", index: 0, target: "managed:0", name: "broken", pane_id: "%1", api_error: true }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", name: "pinned", pane_id: "%2" }),
+    ];
+    prefsSignal.value = { ...prefsSignal.value, ui: { pinned_pids: ["p2"] } };
+
+    railSelection.value = "pane:p1";
+    const nextSelHtml = render(<Rail />);
+    expect(nextSelHtml).toContain('class="next-card pane-blip-broken selected"');
+    expect(nextSelHtml).not.toContain('class="next-card pane-blip-broken selected" aria-current="true"');
+    expect(nextSelHtml).toContain('<button class="next-name" aria-current="true"');
+    expect(nextSelHtml).toContain('class="rail-more" aria-label="More actions for broken"');
+    expect(nextSelHtml).toContain('class="rail-more" tabindex="-1" aria-label="More actions for pinned"');
+
+    railSelection.value = "pane:p2";
+    const pinSelHtml = render(<Rail />);
+    expect(pinSelHtml).toMatch(/class="rail-row attn-row attn-pinned selected"[^>]*aria-selected="true" aria-current="true" tabindex="0"/);
+    expect(pinSelHtml).toContain('class="rail-more" aria-label="More actions for pinned"');
+  });
+
+  it("keeps a hoisted track's header without an empty drop-zone card, while keeping empty goal tracks and review rows", () => {
+    projects.value = [];
+    tracks.value = [{ id: "tk_empty", name: "Empty goal", repo: "/dev/fdy" }];
+    alerts.value = [];
+    windows.value = [
+      paneWin({ pid: "p1", index: 0, target: "managed:0", name: "hoisted", pane_id: "%1",
+        track_id: "/dev/solo", track_name: "solo", repo_key: "/dev/solo", repo_label: "solo", api_error: true }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", name: "reviewed", pane_id: "%2",
+        track_id: "/dev/rev", track_name: "rev", repo_key: "/dev/rev", repo_label: "rev",
+        branch: "feat/x", api_error: true }),
+    ];
+    reviews.value = [{ repo: "rev", branch: "feat/x", slug: "feat--x", walkthrough: { stops: 2 } }];
+
+    const html = render(<Rail />);
+    // /dev/solo keeps its TrackRow (+/rename/drop) but renders no empty track card.
+    expect(html).toContain('aria-label="new pane in solo"');
+    // Empty goal track still renders with its + and drop-zone card.
+    expect(html).toContain('aria-label="new pane in Empty goal"');
+    // /dev/rev still renders its review row even though its pane is hoisted to Next.
+    expect(html).toContain('aria-label="new pane in rev"');
+    expect(html).toContain("review · 2 stops");
+    // Only 2 rail-track-card boxes: Empty goal + rev (NOT solo).
+    expect(countMatches(html, /rail-track-card/g)).toBe(2);
+    expect(countMatches(html, /class="rail-row child-row pane-row /g)).toBe(0);
+  });
+
+  it("hides folded +N Next panes from TRACKS too so none are duplicated", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    const now = Math.floor(Date.now() / 1000);
+    windows.value = [1, 2, 3, 4, 5].map((i) => paneWin({
+      pid: `d${i}`, index: i, target: `managed:${i}`, name: `done-${i}`, pane_id: `%${i}`,
+      state: "done", completed_at: now - 120 * i,
+    }));
+
+    const html = render(<Rail />);
+    expect(countMatches(html, /class="next-card /g)).toBe(3);
+    expect(html).toContain('<span class="next-more-n">+2</span>');
+    expect(countMatches(html, /class="rail-row child-row pane-row /g)).toBe(0);
+    expect(countMatches(html, /rail-track-card/g)).toBe(0);
+    // TRACKS header and the track's header row stay reachable for +.
+    expect(html).toContain(">TRACKS<");
+    expect(html).toContain('aria-label="new pane in fdy"');
+  });
+
+  it("flattens a derived branch cluster when hoisting leaves only one pane on that branch", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [
+      paneWin({ pid: "a", index: 0, target: "managed:0", name: "a", branch: "td/shared", pane_id: "%1" }),
+      paneWin({ pid: "b", index: 1, target: "managed:1", name: "b", branch: "td/other", pane_id: "%2" }),
+      paneWin({ pid: "c", index: 2, target: "managed:2", name: "c", branch: "td/shared", pane_id: "%3", api_error: true }),
+    ];
+
+    const html = render(<Rail />);
+    expect(countMatches(html, /class="next-card /g)).toBe(1);
+    expect(countMatches(html, /class="rail-row child-row pane-row /g)).toBe(2);
+    expect(html).not.toContain("wt-row");
+  });
+
+  it("keeps a collapsed branch cluster's review row hidden and renders it once inside the subgroup when expanded", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [
+      paneWin({ pid: "a", index: 0, target: "managed:0", name: "a", branch: "feat/x", pane_id: "%1" }),
+      paneWin({ pid: "b", index: 1, target: "managed:1", name: "b", branch: "feat/x", pane_id: "%2" }),
+      paneWin({ pid: "c", index: 2, target: "managed:2", name: "c", branch: "master", pane_id: "%3" }),
+    ];
+    reviews.value = [{ repo: "fdy", branch: "feat/x", slug: "feat--x", walkthrough: { stops: 3 } }];
+
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "wt:t1::feat/x": true } } };
+    const collapsedHtml = render(<Rail />);
+    expect(collapsedHtml).toContain("wt-row");
+    expect(collapsedHtml).not.toContain("review · 3 stops");
+
+    prefsSignal.value = { ...prefsSignal.value, ui: {} };
+    const expandedHtml = render(<Rail />);
+    expect(countMatches(expandedHtml, /review · 3 stops/g)).toBe(1);
+    expect(expandedHtml.indexOf('class="rail-subgroup"')).toBeLessThan(expandedHtml.indexOf("review · 3 stops"));
+  });
+
+  it("returns an acked Next pane once to PINNED (if pinned) or TRACKS with selection intact (if opened)", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    const now = Math.floor(Date.now() / 1000);
+    const pinnedDone = paneWin({ pid: "p1", index: 0, target: "managed:0", name: "pinned-done", pane_id: "%1",
+      state: "done", completed_at: now - 60 });
+    const plainDone = paneWin({ pid: "p2", index: 1, target: "managed:1", name: "plain-done", pane_id: "%2",
+      state: "done", completed_at: now - 30 });
+    windows.value = [pinnedDone, plainDone];
+    prefsSignal.value = { ...prefsSignal.value, ui: { pinned_pids: ["p1"] } };
+
+    // Both start once in Next.
+    const before = render(<Rail />);
+    expect(countMatches(before, /class="next-card /g)).toBe(2);
+    expect(countMatches(before, /class="rail-row attn-row attn-pinned/g)).toBe(0);
+    expect(countMatches(before, /class="rail-row child-row pane-row /g)).toBe(0);
+
+    // Ack pinnedDone via markReadySeen -> moves once to PINNED (still 0 pane-rows).
+    markReadySeen(pinnedDone);
+    const afterPinAck = render(<Rail />);
+    expect(countMatches(afterPinAck, /class="next-card /g)).toBe(1);
+    expect(countMatches(afterPinAck, /class="rail-row attn-row attn-pinned/g)).toBe(1);
+    expect(countMatches(afterPinAck, /class="rail-row child-row pane-row /g)).toBe(0);
+
+    // Open plainDone via openNextEntry -> acks + selects it, moving once to TRACKS as selected.
+    const entry = nextEntries.value.find((e) => e.w?.pid === "p2");
+    openNextEntry(entry);
+    const afterOpen = render(<Rail />);
+    expect(countMatches(afterOpen, /class="next-card /g)).toBe(0);
+    expect(countMatches(afterOpen, /class="rail-row attn-row attn-pinned/g)).toBe(1);
+    expect(countMatches(afterOpen, /class="rail-row child-row pane-row /g)).toBe(1);
+    expect(afterOpen).toContain('class="rail-row child-row pane-row pane-blip-done pane-expanded selected"');
+    expect(afterOpen).toContain('aria-current="true"');
+  });
+
+  it("dims a track row when its only filter-matching pane is hoisted to PINNED and undims when PINNED is collapsed", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [
+      paneWin({ pid: "p1", index: 0, target: "managed:0", name: "busy", pane_id: "%1", state: "working" }),
+      paneWin({ pid: "p2", index: 1, target: "managed:1", name: "quiet", pane_id: "%2", state: "idle" }),
+    ];
+    currentFilter.value = "working";
+    prefsSignal.value = { ...prefsSignal.value, ui: { pinned_pids: ["p1"] } };
+
+    // Only p2 (idle) remains under TRACKS, so the track row dims under the "working" filter.
+    expect(render(<Rail />)).toContain('class="rail-row repo-row rail-dim"');
+
+    // Collapsing PINNED returns p1 (working) to TRACKS, so the track row undims.
+    prefsSignal.value = { ...prefsSignal.value, ui: { pinned_pids: ["p1"], rail_collapsed: { "sec:pinned": true } } };
+    const collapsedHtml = render(<Rail />);
+    expect(collapsedHtml).toContain('class="rail-row repo-row"');
+    expect(collapsedHtml).not.toContain('class="rail-row repo-row rail-dim"');
+  });
+});
+
 describe("<Rail> tree semantics, roving tabindex, and state labels (THI-458)", () => {
   const paneWin = (over = {}) => ({
     session: "managed", agent: "claude", state: "idle", track_id: "t1", track_name: "fdy",
@@ -1018,22 +1262,27 @@ describe("<Rail> tree semantics, roving tabindex, and state labels (THI-458)", (
   it("enforces roving tabindex, aria-level depths 1-4, ReviewRow & goal-track inner-action tabIndex, and TrackRow/pinned labels", () => {
     projects.value = [];
     tracks.value = [{ id: "tk_goal", name: "Goal Track", repo: "/dev/fdy" }];
-    alerts.value = [{ id: "a1", kind: "done", target: "managed:0", ts: 1000, session: "managed", name: "alpha" }];
+    alerts.value = [{ id: "a1", kind: "done", target: "managed:99", ts: 1000, session: "managed", name: "alpha" }];
     windows.value = [
       paneWin({
-        pid: "p1", index: 0, target: "managed:0", name: "alpha", state: "working",
+        pid: "p0", index: 0, target: "managed:0", name: "pinned-alpha", state: "working",
+        track_id: "tk_goal", track_name: "Goal Track", track_kind: "goal",
+        branch: "pin-br", pane_id: "%0",
+      }),
+      paneWin({
+        pid: "p1", index: 1, target: "managed:1", name: "alpha", state: "working",
         track_id: "tk_goal", track_name: "Goal Track", track_kind: "goal",
         branch: "feat", pane_id: "%1",
         repo_slug: "org/fdy", pr: 42, linked_linear: "THI-458",
       }),
       paneWin({
-        pid: "p2", index: 1, target: "managed:1", name: "beta", state: "idle",
+        pid: "p2", index: 2, target: "managed:2", name: "beta", state: "idle",
         track_id: "tk_goal", track_name: "Goal Track", track_kind: "goal",
         branch: "feat", pane_id: "%2",
         repo_slug: "org/fdy", pr: 43, linked_linear: "THI-459",
       }),
       paneWin({
-        pid: "p3", index: 2, target: "managed:2", name: "gamma", state: "idle",
+        pid: "p3", index: 3, target: "managed:3", name: "gamma", state: "idle",
         track_id: "tk_goal", track_name: "Goal Track", track_kind: "goal",
         branch: "other", pane_id: "%3",
       }),
@@ -1044,7 +1293,7 @@ describe("<Rail> tree semantics, roving tabindex, and state labels (THI-458)", (
     ];
     prefsSignal.value = {
       ...prefsSignal.value,
-      ui: { pinned_pids: ["p1"], rail_collapsed: { "sec:activity": false } },
+      ui: { pinned_pids: ["p0"], rail_collapsed: { "sec:activity": false } },
     };
 
     const rowTags = (html) => [...html.matchAll(/<(?:div|button)[^>]*class="rail-row[^"]*"[^>]*>/g)].map((m) => m[0]);
@@ -1058,10 +1307,10 @@ describe("<Rail> tree semantics, roving tabindex, and state labels (THI-458)", (
     expect(defaultRows.find((t) => t.includes('tabindex="0"'))).toContain('data-row-key="sec:pinned"');
 
     // Verify aria-level across all 4 depths, data-parent-key, data-collapse-key, and labels.
-    const pinRow = rowByKey(defaultRows, "pin:p1");
+    const pinRow = rowByKey(defaultRows, "pin:p0");
     expect(pinRow).toContain('aria-level="2"');
     expect(pinRow).toContain('data-parent-key="sec:pinned"');
-    expect(pinRow).toContain('aria-label="alpha, working, Goal Track"');
+    expect(pinRow).toContain('aria-label="pinned-alpha, working, Goal Track"');
 
     const trackRow = rowByKey(defaultRows, "track:tk_goal");
     expect(trackRow).toContain('aria-level="2"');
@@ -1125,7 +1374,7 @@ describe("<Rail> tree semantics, roving tabindex, and state labels (THI-458)", (
     expect(selHtml).toMatch(/<a class="pane-pill pane-pill-linear"[^>]*>THI-459<\/a>/);
     expect(selHtml).not.toMatch(/<a class="pane-pill pane-pill-linear"[^>]*tabindex="-1"[^>]*>THI-459<\/a>/);
 
-    expect(selHtml).toMatch(/<button class="rail-pin pinned" type="button" tabindex="-1" aria-label="Unpin alpha"/);
+    expect(selHtml).toMatch(/<button class="rail-pin" type="button" tabindex="-1" aria-label="Pin alpha"/);
     expect(selHtml).toMatch(/<button class="rail-more" type="button" tabindex="-1" aria-label="More actions for alpha"/);
     expect(selHtml).toMatch(/<button class="rail-close" type="button" tabindex="-1" aria-label="Close alpha"/);
     expect(selHtml).toMatch(/<a class="pane-pill pane-pill-pr[^"]*" href="https:\/\/github\.com\/org\/fdy\/pull\/42"[^>]*tabindex="-1"/);
@@ -1140,7 +1389,7 @@ describe("<Rail> tree semantics, roving tabindex, and state labels (THI-458)", (
     // If the selected row's track collapses, tabIndex=0 falls back to the first visible row.
     prefsSignal.value = {
       ...prefsSignal.value,
-      ui: { pinned_pids: ["p1"], rail_collapsed: { "repo:tk_goal": true } },
+      ui: { pinned_pids: ["p0"], rail_collapsed: { "repo:tk_goal": true } },
     };
     const collapsedRows = rowTags(render(<Rail />));
     expect(collapsedRows.filter((t) => t.includes('tabindex="0"'))).toHaveLength(1);
@@ -1151,6 +1400,8 @@ describe("<Rail> tree semantics, roving tabindex, and state labels (THI-458)", (
     projects.value = [];
     tracks.value = [];
     alerts.value = [];
+    // Collapse Next so asking/done/broken panes render as tree PaneRows.
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
     windows.value = [
       paneWin({
         pid: "p1", index: 0, target: "managed:0", name: "persona-naming", pane_id: "%1",
@@ -1203,6 +1454,7 @@ describe("<Rail> non-color state shapes on PaneRow", () => {
       projects.value = [];
       tracks.value = [];
       alerts.value = [];
+      prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
       windows.value = [paneWin(over)];
 
       const html = render(<Rail />);

@@ -25,7 +25,7 @@ import { waitTier } from "./attention.js";
 import { ctxChipText, ctxClass, ctxTitle } from "./ctxBand.js";
 import { linearTicket } from "./linearTicket.js";
 import { LEAN } from "./panels.js";
-import { isPaneMenuOpen, openPaneMenu, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
+import { isPaneMenuOpen, openPaneMenu, openPaneMenuAtEvent, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
 import { onRowActivateKey } from "./railNav.js";
 
 // Narrator status dims after 15 min: the work moved on (or the pane went
@@ -252,12 +252,7 @@ export function PaneRow({
       onClick={(e) => paneRowClick(e, () => onSelect(k), nameWait)}
       onKeyDown={onRowActivateKey(() => onSelect(k))}
       onDblClickCapture={nameWait.cancel}
-      onContextMenu={(e) => {
-        // A link and a text field keep the browser's own menu: Copy Link, Paste.
-        if (e.target.closest("a, input, textarea")) return;
-        e.preventDefault();
-        openPaneMenu(w, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }, menuActions);
-      }}
+      onContextMenu={(e) => openPaneMenuAtEvent(w, e, menuActions)}
       {...dragProps}
     >
       <span class="pane-stripe" aria-hidden="true"></span>

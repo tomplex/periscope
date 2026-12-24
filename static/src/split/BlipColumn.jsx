@@ -35,7 +35,7 @@ import { cardActionKind, paneBlip } from "./attention.js";
 import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
 import { linearTicket } from "./linearTicket.js";
 import { PaneInlineActions } from "./PaneInlineActions.jsx";
-import { openPaneMenu, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
+import { openPaneMenuAtEvent, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
 import { closeLeanRail, railHidden, sideHidden, togglePanel } from "./panels.js";
 import { closePane, openLauncher, paneMenuActions, renamePane } from "./Rail.jsx";
 import { PrChipText, RenameInput } from "./RailRows.jsx";
@@ -153,9 +153,7 @@ function Tile({ tile, isSel, isAttnActive, wide, fly, flyout }) {
     { fromPointer },
   );
   const openMenu = (e) => {
-    e.preventDefault();
-    fly.close();
-    openPaneMenu(w, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }, paneMenuActions(w));
+    if (openPaneMenuAtEvent(w, e, paneMenuActions(w))) fly.close();
   };
   // What the wide tile and the flyout show, since a screen reader gets neither:
   // the facts as the name, the narrator line as the description.
@@ -300,10 +298,15 @@ export function BlipColumn() {
     narration: e.kind === "asks" ? askSummary(e) : (e.message || narrator(e.w)),
     open: () => openNextEntry(e), entry: e,
   }));
+  // Hide panes shown in expanded Next from their track group so each pane
+  // appears once. Computed from frozen `next` so a layout freeze never hides a
+  // pane from both or duplicates it. Collapsing Next returns them to tracks.
+  const hoistedInNext = nextCollapsed ? new Set() : new Set(next.map((e) => e.w.pid));
   const asksByPid = new Map(next.filter((e) => e.kind === "asks" && e.w?.pid).map((e) => [e.w.pid, e]));
   const groups = [];
   for (const { t, w } of sonar) {
     if (t) { groups.push({ ...t, tiles: [] }); continue; }
+    if (hoistedInNext.has(w.pid)) continue;
     const blip = paneBlip(w, nowS, waiting.has(w.pid));
     const askEntry = blip === "asks" ? asksByPid.get(w.pid) || null : null;
     groups.at(-1).tiles.push({
@@ -334,7 +337,7 @@ export function BlipColumn() {
   const navRef = useRef(null);
   const cursorKey = attnCursorKey.value;
   const replyReq = replyFocusRequest.value;
-  const flyTile = !railOpen && flyAt && [...nextTiles, ...groups.flatMap((g) => g.tiles)].find((t) => t.key === flyAt.key);
+  const flyTile = !railOpen && flyAt && [...(nextCollapsed ? [] : nextTiles), ...groups.flatMap((g) => g.tiles)].find((t) => t.key === flyAt.key);
   const flyoutFor = (t) => (flyTile && flyTile.key === t.key
     ? <Flyout key={t.key} tile={flyTile} rect={flyAt.rect} fly={fly} flyRef={flyRef} />
     : null);
@@ -456,7 +459,7 @@ export function BlipColumn() {
         {nextTiles.length > 0 && (
           <Group label="next" collapsed={nextCollapsed} onToggle={() => prefs.setRailCollapsedKey("sec:next", !nextCollapsed)}>
             {!nextCollapsed && nextTiles.map((t) => (
-              <Tile key={t.key} tile={t} isAttnActive={cursorKey === t.entry.key} wide={wide} fly={fly} flyout={flyoutFor(t)} />
+              <Tile key={t.key} tile={t} isSel={selected === `pane:${t.w.pid}`} isAttnActive={cursorKey === t.entry.key} wide={wide} fly={fly} flyout={flyoutFor(t)} />
             ))}
           </Group>
         )}

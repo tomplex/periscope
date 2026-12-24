@@ -32,6 +32,16 @@ export function openPaneMenu(w, rect, actions) {
   preview.value = null;
 }
 
+// Open the pane menu at a contextmenu event's pointer coordinates, unless the
+// right-click landed on a link or text field (which keep the browser's own
+// menu: Copy Link, Paste). Returns true when the menu opened.
+export function openPaneMenuAtEvent(w, e, actions) {
+  if (e.target?.closest?.("a, input, textarea")) return false;
+  e.preventDefault();
+  openPaneMenu(w, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }, actions);
+  return true;
+}
+
 // `refocus` is false when focus already went somewhere else on its own.
 export function closePaneMenu({ refocus = true } = {}) {
   const m = menu.value;

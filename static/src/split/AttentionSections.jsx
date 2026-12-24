@@ -16,7 +16,6 @@ import {
   clearReplyFocusRequest,
   dismissalFor,
   markDoneCardsSeen,
-  nextEntries,
   openNextEntry,
   permActionStatus,
   replyFocusRequest,
@@ -24,9 +23,8 @@ import {
   selectPane,
 } from "./alertFeed.js";
 import { prunedPermActionStatus, prunedStateDismissals, waitTier } from "./attention.js";
-import { useFrozenRows } from "./layoutFreeze.js";
 import { PaneInlineActions } from "./PaneInlineActions.jsx";
-import { shownTabColour, tabColourClass } from "./PaneMenu.jsx";
+import { isPaneMenuOpen, shownTabColour, tabColourClass } from "./PaneMenu.jsx";
 import { railHidden } from "./panels.js";
 import { onRowActivateKey } from "./railNav.js";
 import { SectionHeader } from "./SectionHeader.jsx";
@@ -46,26 +44,33 @@ function entryName(e) {
 }
 
 // The whole card opens its pane on click; the name is the button a keyboard or
-// screen reader reaches (a role=button card would hide its × from them), and
-// its click bubbles to the card's.
-function NextCard({ e, blip, track, nowS, isAttnActive, onOpen, onDismiss, onActed }) {
+// screen reader reaches (a role=button card would hide its × and ⋯ from them),
+// and its click bubbles to the card's.
+function NextCard({ e, blip, track, nowS, selected, isAttnActive, onOpen, onDismiss, onActed, onContextMenu, onOpenMenu }) {
   const { lead, code, reason } = nextWords(e);
   const meta = AGENT_META[e.w?.agent] || AGENT_META.claude;
+  const label = entryName(e);
+  const menuOpen = Boolean(e.w && isPaneMenuOpen(e.w.pid));
   const age = e.since ? relTime(e.since) : null;
   const ageAria = age
     ? `, ${e.kind === "asks" ? `waiting ${age}` : `finished ${age} ago`}`
     : "";
   return (
     <div
-      class={`next-card pane-blip-${blip}${isAttnActive ? " is-attn-active" : ""}${tabColourClass(e.w && shownTabColour(e.w.pid))}`}
+      class={`next-card pane-blip-${blip}${selected ? " selected" : ""}${isAttnActive ? " is-attn-active" : ""}${tabColourClass(e.w && shownTabColour(e.w.pid))}${menuOpen ? " is-menu-open" : ""}`}
       data-attn-key={e.key}
       onClick={onOpen}
+      onContextMenu={onContextMenu}
     >
       <span class="pane-stripe" aria-hidden="true"></span>
       <div class="next-head">
         <span class={`rail-icon ${meta.className}`} title={meta.label}>{meta.glyph}</span>
-        <button class="next-name" aria-label={`${entryName(e)}, ${reason}: ${lead}${code ? ` ${code}` : ""}${ageAria}`}>
-          {entryName(e)}
+        <button
+          class="next-name"
+          aria-current={selected ? "true" : undefined}
+          aria-label={`${label}, ${reason}: ${lead}${code ? ` ${code}` : ""}${ageAria}`}
+        >
+          {label}
         </button>
         {age ? (
           <span
@@ -73,11 +78,22 @@ function NextCard({ e, blip, track, nowS, isAttnActive, onOpen, onDismiss, onAct
             title={ageTitle(e.kind)}
           >{age}</span>
         ) : null}
+        {onOpenMenu && (
+          <button
+            type="button"
+            class="rail-more"
+            aria-label={`More actions for ${label}`}
+            title="more: color, move account, freeze name, editor"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(ev) => { ev.stopPropagation(); onOpenMenu(ev.currentTarget.getBoundingClientRect()); }}
+          >⋯</button>
+        )}
         {onDismiss && (
           <button
             class="next-x"
             title={e.kind === "done" ? "mark seen without opening it" : "dismiss"}
-            aria-label={e.kind === "done" ? `mark ${entryName(e)} seen` : `dismiss ${entryName(e)}`}
+            aria-label={e.kind === "done" ? `mark ${label} seen` : `dismiss ${label}`}
             onClick={(ev) => { ev.stopPropagation(); onDismiss(ev); }}
           >×</button>
         )}
@@ -95,16 +111,14 @@ function NextCard({ e, blip, track, nowS, isAttnActive, onOpen, onDismiss, onAct
   );
 }
 
-// What wants you, under the sonar strip. `blipOf` / `trackOf` are the rail's,
-// so a card's stripe matches its blip and its row.
-export function NextQueue({ blipOf, trackOf }) {
+// What wants you, under the sonar strip. `entries` / `stale` come from the
+// rail's single useFrozenRows call so Next and the tree below always agree on
+// which panes are hoisted during a layout freeze. `blipOf` / `trackOf` are the
+// rail's, so a card's stripe matches its blip and its row.
+export function NextQueue({ entries, stale, collapsed, onToggle, blipOf, trackOf, selectedKey, onPaneMenu, onPaneMenuAt }) {
   const live = windows.value || [];
   const nowS = Math.floor(Date.now() / 1000);
   const [showAll, setShowAll] = useState(false);
-  // Hold the queue's MEMBERSHIP still while the pointer is in the rail, so the
-  // card you're aiming at can't move out from under the cursor (layoutFreeze.js).
-  // Contents stay live.
-  const { rows: entries, stale } = useFrozenRows(nextEntries.value);
   const section = useRef(null);
   // Where focus goes once a card whose × had keyboard focus is gone: the
   // card that took its place, else the one above, else the title row.
@@ -138,7 +152,6 @@ export function NextQueue({ blipOf, trackOf }) {
 
   // Collapsed from its title, as Pinned and Activity are; the lean blip column's
   // next group reads the same key. The title row stays: count, ⌘J, mark all seen.
-  const collapsed = prefs.getRailCollapsed()["sec:next"] === true;
   const cursorKey = attnCursorKey.value;
   const replyReq = replyFocusRequest.value;
   const isRailHidden = railHidden.value;
@@ -179,7 +192,7 @@ export function NextQueue({ blipOf, trackOf }) {
     <section class="next" aria-label="what wants you" ref={section}>
       <div class="next-title-row" tabIndex={-1}>
         <button type="button" class="next-title" aria-expanded={!collapsed}
-                title={collapsed ? "show what wants you" : "hide the cards"} onClick={() => toggle("sec:next", collapsed)}>
+                title={collapsed ? "show what wants you" : "hide the cards"} onClick={onToggle}>
           <span class="next-chev" aria-hidden="true">{collapsed ? "▸" : "▾"}</span>Next
         </button>
         {entries.length > 0 && <span class={`next-count count-${entries[0].kind}`}>{entries.length}</span>}
@@ -208,10 +221,13 @@ export function NextQueue({ blipOf, trackOf }) {
           blip={e.w ? blipOf(e.w) : e.kind}
           track={e.w ? trackOf(e.w) : e.row?.session || ""}
           nowS={nowS}
+          selected={Boolean(e.w && selectedKey === `pane:${e.w.pid}`)}
           isAttnActive={e.key === cursorKey}
           onOpen={() => openNextEntry(e)}
           onDismiss={dismissFor(e, at)}
           onActed={({ fromKeyboard } = {}) => { if (fromKeyboard) refocusAt.current = at; }}
+          onContextMenu={e.w ? (ev) => onPaneMenu(e.w, ev) : undefined}
+          onOpenMenu={e.w ? (rect) => onPaneMenuAt(e.w, rect) : undefined}
         />
       ))}
       {folded.length > 0 && (
@@ -239,9 +255,12 @@ export function NextQueue({ blipOf, trackOf }) {
   );
 }
 
-// The panes you pinned, above the tree. Receives already-resolved pinned rows
-// and collapse state from Rail so the tree model and render never diverge.
-export function PinnedSection({ pinned, collapsed, blipOf, trackOf, activeRowKey }) {
+// The panes you pinned, above the tree. `pinned` is pre-filtered by <Rail> so
+// panes already shown in Next aren't duplicated here, and collapse state comes
+// from <Rail> so the tree model and render never diverge.
+export function PinnedSection({
+  pinned, collapsed, onToggle, blipOf, trackOf, selectedKey, activeRowKey, onPaneMenu, onPaneMenuAt,
+}) {
   if (!pinned.length) return null;
   return (
     <>
@@ -250,30 +269,48 @@ export function PinnedSection({ pinned, collapsed, blipOf, trackOf, activeRowKey
         collapsed={collapsed}
         rowKey="sec:pinned"
         tabIndex={activeRowKey === "sec:pinned" ? 0 : -1}
-        onToggle={() => toggle("sec:pinned", collapsed)}
+        onToggle={onToggle}
       />
       {!collapsed && pinned.map((w) => {
         const rowKey = `pin:${w.pid}`;
+        const sel = selectedKey === `pane:${w.pid}`;
+        const tabIndex = activeRowKey === rowKey ? 0 : -1;
+        const innerTabIndex = tabIndex === 0 ? undefined : -1;
         const blip = blipOf(w);
         const stateLabel = blipReason(w, blip);
         const trackName = trackOf(w);
-        const ariaLabel = [paneLabel(w), stateLabel, trackName].filter(Boolean).join(", ");
+        const label = paneLabel(w);
+        const ariaLabel = [label, stateLabel, trackName].filter(Boolean).join(", ");
+        const menuOpen = isPaneMenuOpen(w.pid);
         return (
           <div
             key={rowKey}
-            class={`rail-row attn-row attn-pinned${tabColourClass(shownTabColour(w.pid))}`}
+            class={`rail-row attn-row attn-pinned${sel ? " selected" : ""}${tabColourClass(shownTabColour(w.pid))}${menuOpen ? " is-menu-open" : ""}`}
             role="treeitem"
             aria-level={2}
             aria-label={ariaLabel}
-            tabIndex={activeRowKey === rowKey ? 0 : -1}
+            aria-selected={sel}
+            aria-current={sel ? "true" : undefined}
+            tabIndex={tabIndex}
             data-row-key={rowKey}
             data-parent-key="sec:pinned"
             onClick={() => selectPane(w)}
             onKeyDown={onRowActivateKey(() => selectPane(w))}
+            onContextMenu={(e) => onPaneMenu(w, e)}
           >
             <span class={`blip blip-${blip}`} aria-hidden="true"></span>
-            <span class="attn-label">{paneLabel(w)}</span>
+            <span class="attn-label">{label}</span>
             <span class="attn-reason">{trackName}</span>
+            <button
+              type="button"
+              class="rail-more"
+              tabIndex={innerTabIndex}
+              aria-label={`More actions for ${label}`}
+              title="more: color, move account, freeze name, editor"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={(e) => { e.stopPropagation(); onPaneMenuAt(w, e.currentTarget.getBoundingClientRect()); }}
+            >⋯</button>
           </div>
         );
       })}
