@@ -12,6 +12,7 @@ import {
   accounts, alerts, currentFilter, dismissedAlertIds, dismissedNeedsPids, moveTargets, projects, railSelection, tracks, windows,
 } from "../../store.js";
 import { prefsSignal } from "../../prefs.js";
+import { attnCursorKey, clearAttentionCursor, permActionStatus } from "../alertFeed.js";
 import { PaneHeader, PaneRecoveryBar } from "../Detail.jsx";
 import { closePaneMenu, openPaneMenu, PaneMenu } from "../PaneMenu.jsx";
 import { Rail } from "../Rail.jsx";
@@ -28,6 +29,8 @@ afterEach(() => {
   dismissedNeedsPids.value = new Set();
   accounts.value = [];
   moveTargets.value = {};
+  clearAttentionCursor();
+  permActionStatus.value = {};
   railSelection.value = null;
   prefsSignal.value = { ...prefsSignal.value, ui: {} };
 });
@@ -487,6 +490,46 @@ describe("<Rail> Next queue", () => {
     const now = Math.floor(Date.now() / 1000);
     windows.value = [paneWin({ pid: "d1", index: 0, target: "managed:0", name: "done-1", pane_id: "%1", state: "done", completed_at: now - 60 })];
     expect(render(<Rail />)).not.toContain("next-all-seen");
+  });
+
+  it("highlights the active keyboard attention card and expands folded cards when cursor lands past NEXT_SHOWN", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    const now = Math.floor(Date.now() / 1000);
+    windows.value = [1, 2, 3, 4, 5].map((i) => paneWin({
+      pid: `d${i}`, index: i, target: `managed:${i}`, name: `done-${i}`, pane_id: `%${i}`,
+      state: "done", completed_at: now - 120 * i,
+    }));
+
+    // Highlight first visible card.
+    attnCursorKey.value = "done:pid:d1";
+    const firstHtml = render(<Rail />);
+    expect(firstHtml).toContain('class="next-card pane-blip-done is-attn-active" data-attn-key="done:pid:d1"');
+    expect(firstHtml.split('class="next-card').length - 1).toBe(3);
+
+    // Highlight 5th card (folded past NEXT_SHOWN = 3): NextQueue expands automatically.
+    attnCursorKey.value = "done:pid:d5";
+    const expandedHtml = render(<Rail />);
+    expect(expandedHtml.split('class="next-card').length - 1).toBe(5);
+    expect(expandedHtml).toContain('class="next-card pane-blip-done is-attn-active" data-attn-key="done:pid:d5"');
+    expect(expandedHtml).toContain("show fewer");
+  });
+
+  it("reflects shared permActionStatus (Allowing… / disabled) on a Next permission card", () => {
+    projects.value = [];
+    tracks.value = [];
+    alerts.value = [];
+    windows.value = [paneWin({
+      pid: "p1", index: 0, target: "managed:0", name: "perm", pane_id: "%1",
+      state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
+      pending_permission: { request_id: "r-sync", tool: "Bash", summary: "npm test" },
+    })];
+    permActionStatus.value = { "r-sync": "allow" };
+    const html = render(<Rail />);
+    expect(html).toContain(">Allowing…</button>");
+    expect(html).toContain('data-action="allow" disabled');
+    expect(html).toContain('data-action="deny" disabled');
   });
 });
 

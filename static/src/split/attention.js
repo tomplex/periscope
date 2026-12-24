@@ -280,6 +280,79 @@ export function nextToOpen(entries, selectedPid, opened) {
   return elsewhere.find((e) => !opened.has(e.key)) || elsewhere[0] || null;
 }
 
+// Which inline control an attention entry offers:
+// - "permission": Allow / Deny (server named a verifiable permission prompt)
+// - "reply": inline reply input (live Claude pane with no blocking dialog:
+//   a need_human event or a soft asked_question)
+// - null: open-only (closed/non-Claude pane, or a blocking non-permission
+//   dialog such as AskUserQuestion where /api/pane/reply always 409s)
+export function cardActionKind(e) {
+  if (e?.kind !== "asks" || !e.w?.pid || e.w.agent !== "claude") return null;
+  if (e.w.pending_permission?.request_id) return "permission";
+  if (e.w.state !== "needs-input" || isSoftQuestion(e.w)) return "reply";
+  return null;
+}
+
+// Step the keyboard attention cursor forward (+1) or backward (-1) across
+// `entries`, wrapping cleanly at both ends. When unset or pointing at an entry
+// that has since left the queue, forward lands on the first entry and backward
+// lands on the last.
+export function stepNextCursor(entries, currentKey, delta) {
+  if (!entries?.length) return null;
+  const idx = currentKey ? entries.findIndex((e) => e.key === currentKey) : -1;
+  if (idx < 0) return delta < 0 ? entries[entries.length - 1].key : entries[0].key;
+  const nextIdx = (idx + delta + entries.length) % entries.length;
+  return entries[nextIdx].key;
+}
+
+export function resolveAttentionEntry(entries, cursorKey) {
+  if (!cursorKey || !entries?.length) return null;
+  return entries.find((e) => e.key === cursorKey) || null;
+}
+
+// Drop "answered" permission entries whose request_id is no longer live on any
+// window (keeping in-flight "allow"/"deny" entries intact) so the status map
+// never grows unbounded across long sessions.
+export function prunedPermActionStatus(statusMap, windows) {
+  const liveIds = new Set(
+    (windows || []).map((w) => w.pending_permission?.request_id).filter(Boolean),
+  );
+  let changed = false;
+  const next = {};
+  for (const [id, state] of Object.entries(statusMap || {})) {
+    if (state === "answered" && !liveIds.has(id)) {
+      changed = true;
+      continue;
+    }
+    next[id] = state;
+  }
+  return changed ? next : statusMap;
+}
+
+// Which entry keyboard `a` approves: when the cursor is set, ONLY that entry
+// (never silently falling through to another pane if it vanished); when no
+// cursor is set, the top entry only if it is a verifiable permission.
+export function permissionTargetFor(entries, cursorKey) {
+  if (!entries?.length) return null;
+  if (cursorKey) {
+    const active = resolveAttentionEntry(entries, cursorKey);
+    return active && cardActionKind(active) === "permission" ? active : null;
+  }
+  return cardActionKind(entries[0]) === "permission" ? entries[0] : null;
+}
+
+// Which entry keyboard `r` focuses for reply: when the cursor is set, ONLY
+// that entry if replyable (never silently jumping to another pane if it
+// vanished); when no cursor is set, the first replyable entry.
+export function replyTargetFor(entries, cursorKey) {
+  if (!entries?.length) return null;
+  if (cursorKey) {
+    const active = resolveAttentionEntry(entries, cursorKey);
+    return active && cardActionKind(active) === "reply" ? active : null;
+  }
+  return entries.find((e) => cardActionKind(e) === "reply") || null;
+}
+
 // Live "working" panes, in /api/state order. A pure mirror of pane state —
 // no events, no dismissals: rows appear and disappear with the spinner.
 export function buildRunning(windows) {

@@ -4,22 +4,15 @@
 import { useState } from "preact/hooks";
 import { sendPanePermission, sendPaneReply } from "../notify/actions.js";
 import { paneLabel } from "../util.js";
-import { markNeedsAnswered } from "./alertFeed.js";
-import { isSoftQuestion } from "./attention.js";
+import {
+  markNeedsAnswered,
+  openNextEntry,
+  permActionStatus,
+  setPermActionStatus,
+  targetPermissionEntry,
+} from "./alertFeed.js";
+import { cardActionKind } from "./attention.js";
 import { releaseFreeze } from "./layoutFreeze.js";
-
-// Which inline control an attention entry offers:
-// - "permission": Allow / Deny (server named a verifiable permission prompt)
-// - "reply": inline reply input (live Claude pane with no blocking dialog:
-//   a need_human event or a soft asked_question)
-// - null: open-only (closed/non-Claude pane, or a blocking non-permission
-//   dialog such as AskUserQuestion where /api/pane/reply always 409s)
-export function cardActionKind(e) {
-  if (e?.kind !== "asks" || !e.w?.pid || e.w.agent !== "claude") return null;
-  if (e.w.pending_permission?.request_id) return "permission";
-  if (e.w.state !== "needs-input" || isSoftQuestion(e.w)) return "reply";
-  return null;
-}
 
 // Keep plain typing inside the reply input from leaking to card or rail
 // shortcuts while letting Escape and modifier chords bubble cleanly.
@@ -31,33 +24,52 @@ export function handleReplyKeyDown(ev) {
   if (!ev.metaKey && !ev.ctrlKey) ev.stopPropagation();
 }
 
-export async function runPermissionChoice({
+// Canonical permission submission shared by inline Allow/Deny buttons and
+// keyboard `a`. Owns `permActionStatus` transitions, double-trigger guarding,
+// and layout-freeze release. `send` (runPaneAction) never rejects.
+export async function submitPermissionChoice({
   e,
   choice,
-  disabled,
   onOpen,
   onActed,
-  setBusy,
-  setAnsweredId,
   fromKeyboard = false,
   blurTarget = null,
   send = sendPanePermission,
   release = releaseFreeze,
 }) {
-  if (disabled) return null;
+  const reqId = e?.w?.pending_permission?.request_id;
+  if (!reqId || permActionStatus.peek()[reqId]) return null;
   // Blur synchronously before disabling the button so focusout fires cleanly
   // and layoutFreeze's focusInside never stays latched on a disabled control.
   blurTarget?.blur?.();
-  setBusy(choice);
-  const reqId = e.w.pending_permission.request_id;
+  setPermActionStatus(reqId, choice);
   const res = await send(e.w, choice, { onOpen });
-  if (res.ok) {
-    setAnsweredId(reqId);
+  if (res?.ok) {
+    setPermActionStatus(reqId, "answered");
     release();
     onActed?.({ fromKeyboard });
+  } else {
+    setPermActionStatus(reqId, null);
   }
-  setBusy(null);
   return res;
+}
+
+// Approve the active (or top) verifiable permission entry (`a`). Returns a
+// Promise when approval starts, or null synchronously when nothing eligible is
+// pending (or already in flight / answered), so the keydown handler only calls
+// preventDefault when an approval actually fires.
+export function approveAttentionEntry({ send = sendPanePermission, release = releaseFreeze } = {}) {
+  const entry = targetPermissionEntry();
+  const reqId = entry?.w?.pending_permission?.request_id;
+  if (!entry || !reqId || permActionStatus.peek()[reqId]) return null;
+  return submitPermissionChoice({
+    e: entry,
+    choice: "allow",
+    onOpen: () => openNextEntry(entry),
+    fromKeyboard: true,
+    send,
+    release,
+  });
 }
 
 export async function runReplySubmit({
@@ -90,8 +102,7 @@ export async function runReplySubmit({
 
 export function PaneInlineActions({ e, onOpen, onActed }) {
   const kind = cardActionKind(e);
-  const [busy, setBusy] = useState(null);
-  const [answeredId, setAnsweredId] = useState(null);
+  const [replyBusy, setReplyBusy] = useState(null);
   const [text, setText] = useState("");
   if (!kind) return null;
 
@@ -99,15 +110,13 @@ export function PaneInlineActions({ e, onOpen, onActed }) {
 
   if (kind === "permission") {
     const reqId = w.pending_permission.request_id;
-    const disabled = !!busy || answeredId === reqId;
+    const status = permActionStatus.value[reqId];
+    const disabled = !!status;
     const choose = (choice) => (ev) => {
       ev.stopPropagation();
       const target = ev.currentTarget;
       const fromKeyboard = !!target?.matches?.(":focus-visible");
-      runPermissionChoice({
-        e, choice, disabled, onOpen, onActed, setBusy, setAnsweredId,
-        fromKeyboard, blurTarget: target,
-      });
+      submitPermissionChoice({ e, choice, onOpen, onActed, fromKeyboard, blurTarget: target });
     };
     return (
       <div class="next-actions" onClick={(ev) => ev.stopPropagation()}>
@@ -119,7 +128,7 @@ export function PaneInlineActions({ e, onOpen, onActed }) {
           aria-label={`Allow ${paneLabel(w)}`}
           onClick={choose("allow")}
         >
-          {busy === "allow" ? "Allowing…" : "Allow"}
+          {status === "allow" ? "Allowing…" : "Allow"}
         </button>
         <button
           type="button"
@@ -129,7 +138,7 @@ export function PaneInlineActions({ e, onOpen, onActed }) {
           aria-label={`Deny ${paneLabel(w)}`}
           onClick={choose("deny")}
         >
-          {busy === "deny" ? "Denying…" : "Deny"}
+          {status === "deny" ? "Denying…" : "Deny"}
         </button>
       </div>
     );
@@ -142,7 +151,7 @@ export function PaneInlineActions({ e, onOpen, onActed }) {
     const focused = active && ev.currentTarget?.contains?.(active) ? active : null;
     const fromKeyboard = !!focused?.matches?.(":focus-visible");
     runReplySubmit({
-      e, text, busy, onOpen, onActed, setBusy, setText,
+      e, text, busy: replyBusy, onOpen, onActed, setBusy: setReplyBusy, setText,
       fromKeyboard, blurTarget: focused,
     });
   }
@@ -160,7 +169,7 @@ export function PaneInlineActions({ e, onOpen, onActed }) {
         placeholder="Reply…"
         aria-label={`Reply to ${paneLabel(w)}`}
         value={text}
-        disabled={!!busy}
+        disabled={!!replyBusy}
         onInput={(ev) => setText(ev.currentTarget.value)}
         onKeyDown={handleReplyKeyDown}
       />
@@ -168,9 +177,9 @@ export function PaneInlineActions({ e, onOpen, onActed }) {
         type="submit"
         class="next-act next-act-send"
         data-action="send"
-        disabled={!!busy || !text.trim()}
+        disabled={!!replyBusy || !text.trim()}
       >
-        {busy ? "…" : "Send"}
+        {replyBusy ? "…" : "Send"}
       </button>
     </form>
   );
