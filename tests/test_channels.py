@@ -624,7 +624,7 @@ def test_resume_session_tool_chains_stamp_through_resume_claude(fresh_activity_d
     import os
     import time
 
-    from periscope import activity, resume, tracks
+    from periscope import activity, tracks, turns
     from periscope.channels import _do_resume_session_tool
 
     jsonl = tmp_path / "abc.jsonl"
@@ -640,7 +640,7 @@ def test_resume_session_tool_chains_stamp_through_resume_claude(fresh_activity_d
     mocker.patch("periscope.tmux._run", return_value=(0, ""))
     mocker.patch("periscope.tmux._tmux_mutate", side_effect=lambda *a: (calls.append(a), (True, "3"))[1])
     mocker.patch("periscope.tmux.send_launch_cmd")
-    mocker.patch.dict(resume._resuming, clear=True)
+    mocker.patch.dict(turns._resuming, clear=True)
 
     body = _body(_do_resume_session_tool("%5", {"session_id": "abc", "workspace_id": tk["id"]}))
 

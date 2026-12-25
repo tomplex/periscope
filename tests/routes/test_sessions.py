@@ -219,7 +219,7 @@ def test_window_new_resume_honours_caller_exec_cmd(mocker, tmp_path):
     throw the caller's away — silently dropping whatever flags the caller
     composed, on exactly the branch that runs after a tmux restart. (The
     account no longer rides on the command string; it is a tmux `-e` arg.)"""
-    from periscope import resume
+    from periscope import resume, turns
 
     sent: list[str] = []
 
@@ -228,7 +228,7 @@ def test_window_new_resume_honours_caller_exec_cmd(mocker, tmp_path):
     mocker.patch("periscope.tmux._run", return_value=(1, ""))  # nonzero code → no session → create branch
     mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "0"))
     mocker.patch("periscope.tmux.send_launch_cmd", side_effect=lambda target, cmd: sent.append(cmd))
-    mocker.patch.dict(resume._resuming, clear=True)
+    mocker.patch.dict(turns._resuming, clear=True)
 
     result = resume.resume_claude("resumes", "abc", exec_cmd="PFX=1 claude --resume abc")
 
@@ -732,9 +732,9 @@ def _patch_resume_path(mocker, calls, tmp_path, has_session=0, age_s=300):
     mocker.patch("periscope.tmux._run", return_value=(has_session, ""))
     mocker.patch("periscope.tmux._tmux_mutate", side_effect=fake_mutate)
     mocker.patch("periscope.tmux.send_launch_cmd")
-    from periscope import resume
+    from periscope import turns
 
-    mocker.patch.dict(resume._resuming, clear=True)
+    mocker.patch.dict(turns._resuming, clear=True)
 
 
 def test_window_new_resume_passes_account_env_to_tmux(mocker, tmp_path):
@@ -912,7 +912,7 @@ def test_window_new_resume_force_skips_only_the_mtime_guard(mocker, tmp_path):
     import pytest
     from fastapi import HTTPException
 
-    from periscope import resume
+    from periscope import resume, turns
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path, age_s=12)
@@ -924,7 +924,7 @@ def test_window_new_resume_force_skips_only_the_mtime_guard(mocker, tmp_path):
     # The already-resumed-elsewhere guard is NOT behind force: two concurrent
     # appenders interleaving into one JSONL is a different failure entirely.
     # The successful call above registered the session in `_resuming`.
-    assert "abc" in resume._resuming
+    assert "abc" in turns._resuming
     with pytest.raises(HTTPException) as e:
         resume.resume_claude("resumes", "abc", force=True)
     assert e.value.status_code == 409
@@ -1310,7 +1310,7 @@ def test_a_failed_spawn_keeps_the_closed_record(mocker, tmp_path, closed_pane):
 def test_the_resumed_window_wears_the_records_pid_in_tmux(
     mocker, tmp_path, closed_pane, tmux_test_server, session_exists
 ):
-    from periscope import resume, tmux
+    from periscope import resume, tmux, turns
 
     pre_sess = "resumes" if session_exists else "other"
     ok, _ = tmux._tmux_mutate(
@@ -1333,7 +1333,7 @@ def test_the_resumed_window_wears_the_records_pid_in_tmux(
     mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.resume.list_windows", return_value=[])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
-    mocker.patch.dict(resume._resuming, clear=True)
+    mocker.patch.dict(turns._resuming, clear=True)
 
     resume.resume_claude("resumes", "abc")
 
@@ -1394,7 +1394,7 @@ def test_codex_binding_detects_live_codex_via_process_tree(mocker, fresh_activit
 
 
 def test_window_new_resume_uses_exact_session_match(mocker, tmp_path, clean_state):
-    from periscope import resume
+    from periscope import resume, turns
 
     run_calls: list[list[str]] = []
     mutate_calls: list[tuple] = []
@@ -1404,9 +1404,257 @@ def test_window_new_resume_uses_exact_session_match(mocker, tmp_path, clean_stat
     mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.resume.list_windows", return_value=[])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
-    mocker.patch.dict(resume._resuming, clear=True)
+    mocker.patch.dict(turns._resuming, clear=True)
 
     resume.resume_claude("resumes", "abc")
 
     assert ["tmux", "has-session", "-t", "=resumes"] in run_calls
     assert any(c[0] == "new-window" and "=resumes:" in c for c in mutate_calls)
+
+
+def test_concurrent_resumes_of_same_session_only_one_spawns(mocker, tmp_path):
+    """A second resume arriving while the first is mid-spawn must fail fast
+    with 409 without spawning a second tmux window or clearing the first's
+    reservation."""
+    import threading
+
+    from fastapi import HTTPException
+
+    from periscope import resume, turns
+
+    in_spawn = threading.Event()
+    release_spawn = threading.Event()
+    spawn_calls: list[tuple] = []
+
+    def blocking_mutate(*args):
+        spawn_calls.append(args)
+        in_spawn.set()
+        assert release_spawn.wait(timeout=5), "timed out waiting for release_spawn"
+        return True, "3"
+
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", side_effect=blocking_mutate)
+    mocker.patch("periscope.tmux.send_launch_cmd")
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    mocker.patch.dict(turns._resuming, clear=True)
+
+    outcome: list[object] = []
+
+    def first_resume():
+        try:
+            outcome.append(resume.resume_claude("resumes", "abc"))
+        except BaseException as exc:
+            outcome.append(exc)
+
+    t = threading.Thread(target=first_resume)
+    t.start()
+    try:
+        assert in_spawn.wait(timeout=5), "first resume never reached _tmux_mutate"
+        assert turns._resuming["abc"]["pending"] is True
+
+        with pytest.raises(HTTPException) as e:
+            resume.resume_claude("resumes", "abc")
+        assert e.value.status_code == 409
+        assert e.value.detail == "already resumed in resumes"
+        # The 409 loser must not drop the in-flight reservation or touch tmux.
+        assert turns._resuming["abc"]["pending"] is True
+        assert len(spawn_calls) == 1
+    finally:
+        release_spawn.set()
+        t.join(timeout=5)
+        assert not t.is_alive()
+
+    assert len(outcome) == 1 and isinstance(outcome[0], dict)
+    assert outcome[0]["ok"] is True
+    assert outcome[0]["target"] == "resumes:3"
+    assert len(spawn_calls) == 1
+    assert turns._resuming["abc"]["target"] == "resumes:3"
+    assert not turns._resuming["abc"].get("pending")
+
+
+def test_concurrent_resumes_passing_refusal_together_are_serialized(mocker, tmp_path):
+    """Two threads that pass `resume_refusal` at the exact same instant must
+    serialize on the check-and-reserve lock: exactly one spawns, and the other
+    gets 409 without touching tmux."""
+    import threading
+
+    from fastapi import HTTPException
+
+    from periscope import resume, turns
+    from periscope.turns import resume_refusal as real_refusal
+
+    barrier = threading.Barrier(2, timeout=5)
+    spawn_calls: list[tuple] = []
+
+    def synced_refusal(*args, **kwargs):
+        res = real_refusal(*args, **kwargs)
+        barrier.wait()
+        return res
+
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
+    mocker.patch("periscope.resume.resume_refusal", side_effect=synced_refusal)
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", side_effect=lambda *a: (spawn_calls.append(a), (True, "3"))[1])
+    mocker.patch("periscope.tmux.send_launch_cmd")
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    mocker.patch.dict(turns._resuming, clear=True)
+
+    results: list[object] = []
+    results_lock = threading.Lock()
+
+    def worker():
+        try:
+            res: object = resume.resume_claude("resumes", "abc")
+        except BaseException as exc:
+            res = exc
+        with results_lock:
+            results.append(res)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=5)
+        assert not t.is_alive()
+
+    succeeded = [r for r in results if isinstance(r, dict)]
+    refused = [r for r in results if isinstance(r, HTTPException)]
+    assert len(succeeded) == 1
+    assert succeeded[0]["target"] == "resumes:3"
+    assert len(refused) == 1
+    assert refused[0].status_code == 409
+    assert refused[0].detail.startswith("already resumed in ")
+    assert len(spawn_calls) == 1
+    assert turns._resuming["abc"]["target"] == "resumes:3"
+
+
+@pytest.mark.parametrize(
+    ("failure", "has_session", "exc_type"),
+    [
+        ("new_window_fail", 0, "HTTPException"),
+        ("new_session_fail", 1, "HTTPException"),
+        ("bad_index", 0, "HTTPException"),
+        ("mutate_raises", 0, "RuntimeError"),
+        ("send_launch_raises", 0, "RuntimeError"),
+    ],
+)
+def test_failed_resume_spawn_clears_reservation_so_retry_succeeds(mocker, tmp_path, failure, has_session, exc_type):
+    """Any spawn failure must remove the pre-spawn `_resuming` reservation so
+    an immediate retry can resume."""
+    from fastapi import HTTPException
+
+    from periscope import resume, turns
+
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
+    mocker.patch("periscope.tmux._run", return_value=(has_session, ""))
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    mocker.patch.dict(turns._resuming, clear=True)
+
+    saw_pending = False
+
+    def failing_mutate(*_args):
+        nonlocal saw_pending
+        saw_pending = turns._resuming.get("abc", {}).get("pending") is True
+        if failure in ("new_window_fail", "new_session_fail"):
+            return False, "no space for new pane"
+        if failure == "bad_index":
+            return True, "not-an-int"
+        if failure == "mutate_raises":
+            raise RuntimeError("tmux crashed")
+        return True, "3"
+
+    def failing_send(_target, _cmd):
+        nonlocal saw_pending
+        saw_pending = turns._resuming.get("abc", {}).get("pending") is True
+        raise RuntimeError("send-keys failed")
+
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", side_effect=failing_mutate)
+    send = mocker.patch(
+        "periscope.tmux.send_launch_cmd",
+        side_effect=failing_send if failure == "send_launch_raises" else None,
+    )
+
+    expected = HTTPException if exc_type == "HTTPException" else RuntimeError
+    with pytest.raises(expected):
+        resume.resume_claude("resumes", "abc")
+
+    assert saw_pending, "reservation must be pending while spawn is in flight"
+    assert "abc" not in turns._resuming
+
+    # Clearing the fault lets an immediate retry succeed cleanly.
+    mutate.side_effect = None
+    mutate.return_value = (True, "3")
+    send.side_effect = None
+    result = resume.resume_claude("resumes", "abc")
+    assert result["ok"] is True
+    assert result["target"] == "resumes:3"
+    assert turns._resuming["abc"]["target"] == "resumes:3"
+    assert not turns._resuming["abc"].get("pending")
+
+
+def test_resume_records_live_target_even_if_reservation_evicted_mid_spawn(mocker, tmp_path):
+    """If GC evicted the pending reservation mid-spawn, finalization must
+    still record the live tmux target so a subsequent resume is refused."""
+    from periscope import resume, turns
+
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    mocker.patch.dict(turns._resuming, clear=True)
+
+    def mutate_after_eviction(*_args):
+        turns._resuming.pop("abc", None)
+        return True, "3"
+
+    mocker.patch("periscope.tmux._tmux_mutate", side_effect=mutate_after_eviction)
+    mocker.patch("periscope.tmux.send_launch_cmd")
+
+    result = resume.resume_claude("resumes", "abc")
+    assert result["target"] == "resumes:3"
+    assert turns._resuming["abc"]["target"] == "resumes:3"
+    assert not turns._resuming["abc"].get("pending")
+
+
+@pytest.mark.parametrize("outcome", ["fail", "succeed", "evicted_then_fail"])
+def test_resume_identity_checks_protect_newer_entry_on_rollback_and_finalize(mocker, tmp_path, outcome):
+    """When a reservation is replaced by a newer caller mid-spawn, neither
+    rollback nor finalization may delete or overwrite the newer entry; an
+    evicted-then-failing spawn must also roll back without KeyError."""
+    from fastapi import HTTPException
+
+    from periscope import resume, turns
+
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    mocker.patch.dict(turns._resuming, clear=True)
+
+    newer = {"target": "resumes:9", "started_at": time.time(), "pending": True}
+
+    def mutate_with_interference(*_args):
+        if outcome == "evicted_then_fail":
+            turns._resuming.pop("abc", None)
+            return False, "tmux failed"
+        turns._resuming["abc"] = newer
+        return (False, "tmux failed") if outcome == "fail" else (True, "3")
+
+    mocker.patch("periscope.tmux._tmux_mutate", side_effect=mutate_with_interference)
+    mocker.patch("periscope.tmux.send_launch_cmd")
+
+    if outcome in ("fail", "evicted_then_fail"):
+        with pytest.raises(HTTPException):
+            resume.resume_claude("resumes", "abc")
+        if outcome == "fail":
+            assert turns._resuming.get("abc") is newer
+        else:
+            assert "abc" not in turns._resuming
+    else:
+        result = resume.resume_claude("resumes", "abc")
+        assert result["target"] == "resumes:3"
+        assert turns._resuming.get("abc") is newer

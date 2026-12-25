@@ -25,6 +25,7 @@ from periscope import (
     store,
     tmux,
     tmux_persist,
+    turns,
     updater,
     usage,
 )
@@ -32,8 +33,6 @@ from periscope.activity import pane_status_lines
 from periscope.agent_processes import process_snapshot
 from periscope.channels import _channel_gc
 from periscope.panes import (
-    RESUME_EXPIRY_S,
-    _resuming,
     all_pane_ids,
     list_windows,
     update_focus_from_windows,
@@ -92,9 +91,10 @@ def build_state() -> dict:
     once today — so the hub running it alongside a REST poll adds no new race.
     """
     started = time.monotonic()
-    # Wall-clock start, for _channel_gc below: a pane created after this but
-    # before the poll's pinned pane rows are read must not look older than it is.
-    poll_started_at = int(time.time())
+    # Wall-clock start, for _channel_gc and resume GC below: a pane created
+    # after this but before the poll's pinned pane rows are read must not look
+    # older than it is.
+    poll_started_at = time.time()
     windows = list_windows()
     # Skip the extra fork on normal polls: any live window already proves the
     # server is up. Only an empty list probes whether the server actually died
@@ -156,7 +156,7 @@ def build_state() -> dict:
     # after that but before this point.
     live_panes = all_pane_ids()
     if live_panes:
-        _channel_gc(live_panes, poll_started_at)
+        _channel_gc(live_panes, int(poll_started_at))
 
     # Batched stamp persistence: single lock + single write across every
     # pane in this poll. set_window_fields_bulk skips the write when no
@@ -168,14 +168,8 @@ def build_state() -> dict:
         }
     )
 
-    # Garbage-collect stale resumes: targets that are no longer in tmux's
-    # list-windows output, or older than 30 min.
-    now = int(time.time())
     live_targets = {f"{w['session']}:{w['index']}" for w in windows}
-    for sid in list(_resuming):
-        entry = _resuming[sid]
-        if entry["target"] not in live_targets or now - entry["started_at"] > RESUME_EXPIRY_S:
-            del _resuming[sid]
+    turns.gc_resuming(live_targets, poll_started_at)
 
     # Map session→pinned_dir for the frontend's "unmanaged tmux session"
     # detection: any session that appears in `windows` but isn't owned by

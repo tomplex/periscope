@@ -6,10 +6,6 @@ single-frame capture-pane glitches so the dashboard's "thinking"
 indicator and agent classification don't flicker. The focus dicts
 (`_focused_at`, `_acted_at`, etc.) drive the stream view's recency
 ordering.
-
-`_resuming` lives here too (pane-shaped state — used by /api/state for
-the resume-in-flight check and by resume / routes/history for
-the resume orchestration).
 """
 
 import hashlib
@@ -60,14 +56,6 @@ _needs_since: dict[str, int] = {}
 # stale work.  Values are (provider, session_id, turn_id, state).
 _agent_transition_baseline: dict[str, tuple[str, str, str, str]] = {}
 _active_per_session: dict[str, str] = {}
-
-# Active resume operations, keyed by session_id. Each entry tracks where a
-# `claude --resume <id>` is currently running so we can refuse concurrent
-# resume requests (they'd interleave appends into the same JSONL).
-_resuming: dict[str, dict] = {}
-# Forget a resume 30 min after it starts, even if its window still runs:
-# session_status sees its Claude by then.
-RESUME_EXPIRY_S = 30 * 60
 
 # Per-target spinner hysteresis. Tmux capture-pane occasionally catches Claude's
 # TUI mid-redraw, dropping the spinner line for one cycle even when Claude is

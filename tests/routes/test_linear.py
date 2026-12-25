@@ -636,7 +636,7 @@ def test_linear_resume_chains_stamp_through_resume_claude(client, git, email, tm
     import os
     import time
 
-    from periscope import resume as resume_mod
+    from periscope import turns
     from periscope.launch_policy import Launch
 
     path = tmp_path / f"{SID}.jsonl"
@@ -653,7 +653,7 @@ def test_linear_resume_chains_stamp_through_resume_claude(client, git, email, tm
     mocker.patch("periscope.tmux._run", return_value=(0, ""))
     mocker.patch("periscope.tmux._tmux_mutate", side_effect=lambda *a: (calls.append(a), (True, "3"))[1])
     mocker.patch("periscope.tmux.send_launch_cmd")
-    mocker.patch.dict(resume_mod._resuming, clear=True)
+    mocker.patch.dict(turns._resuming, clear=True)
 
     r = client.post("/api/linear/resume", json=RESUME_BODY)
 

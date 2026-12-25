@@ -24,7 +24,6 @@ from pathlib import Path
 import periscope.activity as activity
 import periscope.session_status as session_status
 from history.search import messages_from_jsonl
-from periscope.panes import _resuming
 from periscope.tmux import tmux
 
 
@@ -67,6 +66,70 @@ def jsonl_by_session() -> dict:
 # `--resume` would put two processes on one JSONL and interleave their turns.
 _LIVE_MTIME_S = 60
 
+# Active resume operations, keyed by session_id. Each entry tracks where a
+# `claude --resume <id>` is currently running (or pending spawn) so concurrent
+# resume requests cannot interleave appends into the same JSONL. Guarded by
+# `_resuming_lock` so check-and-reserve is atomic across worker threads and
+# `/api/state` GC.
+_resuming: dict[str, dict] = {}
+_resuming_lock = threading.Lock()
+# Forget a resume 30 min after it starts, even if its window still runs:
+# session_status sees its Claude by then.
+RESUME_EXPIRY_S = 30 * 60
+
+
+def _already_resumed(entry: dict) -> tuple[int, str]:
+    # static/resume.js matches the "already " prefix to link the dashboard:
+    # change both or neither.
+    return 409, f"already resumed in {entry['target']}"
+
+
+def reserve_resume(session_id: str, session: str) -> tuple[dict | None, tuple[int, str] | None]:
+    """Atomically reserve `session_id` before spawning into `session`.
+    Returns `(reservation, None)` on success or `(None, refusal)` when another
+    resume already holds the session."""
+    reservation = {"target": session, "started_at": time.time(), "pending": True}
+    with _resuming_lock:
+        if (entry := _resuming.get(session_id)) is not None:
+            return None, _already_resumed(entry)
+        _resuming[session_id] = reservation
+    return reservation, None
+
+
+def finalize_resume(session_id: str, reservation: dict, target: str) -> None:
+    """Promote `reservation` to the concrete tmux `target` once spawned.
+    Still records `target` if GC evicted `reservation` mid-spawn (`None`),
+    but never overwrites a newer caller's entry."""
+    with _resuming_lock:
+        current = _resuming.get(session_id)
+        if current is reservation or current is None:
+            _resuming[session_id] = {"target": target, "started_at": time.time()}
+
+
+def release_resume(session_id: str, reservation: dict) -> None:
+    """Drop `reservation` on spawn failure, identity-checked so a failed or
+    evicted caller never removes a newer entry."""
+    with _resuming_lock:
+        if _resuming.get(session_id) is reservation:
+            del _resuming[session_id]
+
+
+def gc_resuming(live_targets: set[str], poll_started_at: float) -> None:
+    """Garbage-collect stale resumes: targets no longer in tmux's list-windows
+    output, or older than RESUME_EXPIRY_S. A pre-spawn reservation (`pending`)
+    has no live window yet, and a resume finalized after `poll_started_at` is
+    absent from `live_targets` only because the snapshot predates it — spare
+    both from the target-missing check while still expiring anything past
+    RESUME_EXPIRY_S."""
+    now = time.time()
+    with _resuming_lock:
+        for sid in list(_resuming):
+            entry = _resuming[sid]
+            expired = now - entry["started_at"] > RESUME_EXPIRY_S
+            in_flight = bool(entry.get("pending")) or entry["started_at"] > poll_started_at
+            if expired or (not in_flight and entry["target"] not in live_targets):
+                del _resuming[sid]
+
 
 def resume_refusal(
     session_id: str, transcript: Path | None, *, force: bool = False, moving: bool = False
@@ -83,8 +146,8 @@ def resume_refusal(
         age = None
     if age is None:
         return 404, f"Claude has no transcript for session {session_id}"
-    # static/resume.js matches the "already " prefix, here and below, to link
-    # the dashboard: change both or neither.
+    # static/resume.js matches the "already " prefix, here and in
+    # `_already_resumed`, to link the dashboard: change both or neither.
     if not moving and (proc := session_status.claude_proc_for(session_id)):
         target = session_status.claude_target(proc["pid"])
         return 409, f"already running in {target}" if target else "already running outside tmux"
@@ -93,9 +156,12 @@ def resume_refusal(
     if not force and age < _LIVE_MTIME_S:
         return 409, f"session looks live (written {int(age)}s ago); wait a minute or pick another"
     # Two windows on one session interleave just the same, so `force` never skips
-    # this. It covers the seconds before a resumed Claude writes its session file.
-    if (entry := _resuming.get(session_id)) is not None:
-        return 409, f"already resumed in {entry['target']}"
+    # this. It covers both the pre-spawn reservation and the seconds before a
+    # resumed Claude writes its session file.
+    with _resuming_lock:
+        entry = _resuming.get(session_id)
+    if entry is not None:
+        return _already_resumed(entry)
     return None
 
 
