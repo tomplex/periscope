@@ -132,7 +132,7 @@ def test_prepare_without_owner_spawns_in_worktree(client, mocker, monkeypatch, p
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -153,7 +153,7 @@ def test_prepare_with_no_windows_at_all_still_finds_the_worktree(client, mocker,
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -253,7 +253,7 @@ def test_concurrent_prepare_spawns_once(mocker, monkeypatch, place):
             await gate.wait()
             return {"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
 
-        spawn = mocker.patch("periscope.channels.spawn_claude_with_prompt", new=AsyncMock(side_effect=slow_spawn))
+        spawn = mocker.patch("periscope.prompt_spawn.spawn_claude_with_prompt", new=AsyncMock(side_effect=slow_spawn))
         body = {"repo": "fdy", "branch": "feat/x"}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_mod.app), base_url="http://t") as c:
             first = asyncio.create_task(c.post("/api/reviews/prepare", json=body))
@@ -274,7 +274,7 @@ def test_prepare_survives_rail_placement_failure(client, mocker, monkeypatch, pl
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -287,7 +287,7 @@ def test_prepare_in_a_worktree_git_cannot_read_is_502(client, mocker, monkeypatc
     monkeypatch.setattr(state_hub, "_last_blob", json.dumps({"windows": []}))
     mocker.patch("periscope.worktrees.for_branch", return_value="/dev/fdy/wt")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=None)
-    spawn = mocker.patch("periscope.channels.spawn_claude_with_prompt", new=AsyncMock())
+    spawn = mocker.patch("periscope.prompt_spawn.spawn_claude_with_prompt", new=AsyncMock())
     r = client.post("/api/reviews/prepare", json={"repo": "fdy", "branch": "feat/x"})
     assert r.status_code == 502 and "not inside a git repo" in r.json()["detail"]
     spawn.assert_not_called()
@@ -314,7 +314,7 @@ def test_prepare_spawns_in_pr_alias_worktree(client, mocker, monkeypatch, place)
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-pr", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-pr:2", "session": "fdy-pr", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -350,7 +350,7 @@ def test_prepare_refuses_until_spawned_pane_attaches(client, mocker, monkeypatch
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -376,7 +376,7 @@ def test_prepare_spawns_once_the_guard_expires(client, mocker, monkeypatch, plac
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -480,7 +480,7 @@ def test_prepare_without_worktree_checks_out_the_open_pr_then_spawns(client, moc
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -513,7 +513,7 @@ def test_prepare_checks_out_a_header_pr_the_open_list_dropped(client, mocker, mo
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(return_value={"target": "t", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}),
     )
     stamp = mocker.patch("periscope.routes.reviews.store.set_window_fields")

@@ -29,7 +29,7 @@ def _patch_layout(monkeypatch, *, has_session: bool = True) -> list[tuple]:
     import time, while `tmux.scrub_session_env` calls its own module-level
     binding — patching one alone lets the scrub reach the real tmux server.
     """
-    from periscope import channels, pids, worktree_spawn
+    from periscope import pids, prompt_spawn, worktree_spawn
     from periscope import tmux as tmux_mod
 
     calls: list[tuple] = []
@@ -44,7 +44,7 @@ def _patch_layout(monkeypatch, *, has_session: bool = True) -> list[tuple]:
     monkeypatch.setattr(tmux_mod, "_tmux_mutate", fake_mutate)
     monkeypatch.setattr(worktree_spawn, "tmux", lambda *a, **k: "9")
     monkeypatch.setattr(pids, "stamp_new_window", lambda target, **_: f"pid{target}")
-    monkeypatch.setattr(channels, "dismiss_dev_channels_consent_bg", lambda *a: None)
+    monkeypatch.setattr(prompt_spawn, "dismiss_dev_channels_consent_bg", lambda *a: None)
     return calls
 
 

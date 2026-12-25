@@ -14,7 +14,7 @@ Import discipline: stdlib + `periscope.config` only — it runs under plain
 `python3`, and `periscope.activity` would drag in the Anthropic SDK.
 
 **A captured `--session-id` restores as `--resume`.** A Claude that periscope
-starts with a prompt (`channels.spawn_claude_with_prompt`) gets
+starts with a prompt (`prompt_spawn.spawn_claude_with_prompt`) gets
 `--session-id <uuid>`, and Claude refuses to start twice with one ID ("Session
 ID … is already in use"). A pane with no `pane_sessions` row keeps its
 captured command, so without this it would come back with no Claude. The

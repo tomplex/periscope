@@ -6,9 +6,6 @@ sibling `channel_server.py` and by per-peel manual smoke. These pytest
 tests cover the pure-logic surface that the listener dispatches into.
 """
 
-import subprocess
-from pathlib import Path
-
 import pytest
 
 from periscope.channels import (
@@ -33,18 +30,6 @@ _WINDOW = {
     "name": "win",
     "cwd": "/tmp",
 }
-
-
-@pytest.fixture(autouse=True)
-def bracketed_paste(mocker):
-    """A spawn pastes its prompt: never into the developer's tmux server."""
-    return mocker.patch("periscope.channels.bracketed_paste")
-
-
-@pytest.fixture(autouse=True)
-def tmux_checked(mocker):
-    """A spawn sends Enter: never into the developer's tmux server."""
-    return mocker.patch("periscope.channels._tmux_checked")
 
 
 @pytest.fixture(autouse=True)
@@ -650,21 +635,28 @@ import json
 from unittest.mock import AsyncMock
 
 
+def _mock_prompt_spawn(mocker, **over):
+    """Stub `prompt_spawn.spawn_claude_with_prompt` at the module boundary."""
+    spawned = {
+        "target": "sess:3",
+        "session": "sess",
+        "index": 3,
+        "pid": "child99",
+        "pane_id": "%9",
+        "session_id": "sid-1",
+        "account": "default",
+        **over,
+    }
+    return mocker.patch("periscope.prompt_spawn.spawn_claude_with_prompt", new=AsyncMock(return_value=spawned))
+
+
 def test_spawn_claude_writes_spawned_by(mocker):
     from periscope import channels
 
     # tmux session lookup for the caller pane → session|cwd
     mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))  # has-session ok
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "3"))
     mocker.patch("periscope.channels.os.path.isdir", return_value=True)
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    # Brand-new window: mint a fresh unique pid (stamp_new_window), NOT
-    # _resolve_window — the latter rebinds and can steal a live pane's pid.
-    stamp = mocker.patch("periscope.channels.stamp_new_window", return_value="child99")
+    spawn = _mock_prompt_spawn(mocker)
     mocker.patch("periscope.channels._resolve_pid_for_pane", return_value="parent11")
     set_fields = mocker.patch("periscope.channels.set_window_fields")
     # "same" mode now tags the spawned pane into the caller's track — isolate
@@ -672,10 +664,31 @@ def test_spawn_claude_writes_spawned_by(mocker):
     mocker.patch("periscope.channels.tracks.resolve_track_for_window", return_value="tk_x")
     mocker.patch("periscope.channels.tracks.move_pane")
 
-    asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go"}))
+    asyncio.run(
+        channels._do_spawn_claude_tool("%1", {"prompt": "go", "name": "worker", "account": "b", "model": "opus"})
+    )
 
-    stamp.assert_called_once_with("sess:3")  # mint-fresh, no rebind collision
+    spawn.assert_awaited_once_with("/home/tom", None, "go", session="sess", name="worker", account="b", model="opus")
     set_fields.assert_any_call("child99", spawned_by="parent11")
+
+
+def test_spawn_claude_tool_surfaces_spawn_failed(mocker):
+    from periscope import channels, prompt_spawn
+
+    mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
+    mocker.patch("periscope.channels.os.path.isdir", return_value=True)
+    mocker.patch(
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
+        new=AsyncMock(side_effect=prompt_spawn.SpawnFailed("boom")),
+    )
+    set_fields = mocker.patch("periscope.channels.set_window_fields")
+    emit = mocker.patch("periscope.channels.emit_channel_event", new=AsyncMock(return_value=True))
+
+    body = _body(asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go"})))
+
+    assert body == {"ok": False, "error": "boom"}
+    set_fields.assert_not_called()
+    emit.assert_not_awaited()
 
 
 def test_spawn_claude_tells_the_child_it_has_a_lead(mocker):
@@ -684,14 +697,8 @@ def test_spawn_claude_tells_the_child_it_has_a_lead(mocker):
     from periscope import channels
 
     mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "3"))
     mocker.patch("periscope.channels.os.path.isdir", return_value=True)
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="child99")
+    _mock_prompt_spawn(mocker)
     mocker.patch("periscope.channels._resolve_pid_for_pane", return_value="parent11")
     mocker.patch("periscope.channels.set_window_fields")
     mocker.patch("periscope.channels.tracks.resolve_track_for_window", return_value="tk_x")
@@ -715,14 +722,8 @@ def test_spawn_claude_no_parent_sends_no_provenance_push(mocker):
     from periscope import channels
 
     mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "3"))
     mocker.patch("periscope.channels.os.path.isdir", return_value=True)
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="child99")
+    _mock_prompt_spawn(mocker)
     mocker.patch("periscope.channels._resolve_pid_for_pane", return_value="")  # no parent
     mocker.patch("periscope.channels.tracks.resolve_track_for_window", return_value="tk_x")
     mocker.patch("periscope.channels.tracks.move_pane")
@@ -737,14 +738,8 @@ def test_spawn_claude_no_parent_tolerated(mocker):
     from periscope import channels
 
     mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "3"))
     mocker.patch("periscope.channels.os.path.isdir", return_value=True)
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="child99")
+    _mock_prompt_spawn(mocker)
     mocker.patch("periscope.channels._resolve_pid_for_pane", return_value="")  # vanished caller
     set_fields = mocker.patch("periscope.channels.set_window_fields")
     mocker.patch("periscope.channels.tracks.resolve_track_for_window", return_value="tk_x")
@@ -766,22 +761,11 @@ def test_spawn_commander_anchors_on_cwd(fresh_activity_db, monkeypatch, mocker):
     monkeypatch.setattr(
         open_ops, "resolve_worktree_session", lambda cwd: ("proj-sess", {"repo": "/r"})
     )  # git cwd resolves
-    # Mirror the full mock set from test_spawn_claude_writes_spawned_by: the
-    # spawn handler shells out heavily, so all of these must be stubbed or the
-    # test hits real tmux.
     tmux_mock = mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    cap = mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "3"))
     mocker.patch("periscope.channels.os.path.isdir", return_value=True)
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="child99")
+    spawn = _mock_prompt_spawn(mocker, session="proj-sess", target="proj-sess:3")
     mocker.patch("periscope.channels._resolve_pid_for_pane", return_value="parent11")
     mocker.patch("periscope.channels.set_window_fields")
-    # The commander path makes `anchored` truthy, so the rail placement fires:
-    # stub list_windows + place_session_in_rail so it never touches real tmux/state.
     mocker.patch("periscope.channels.list_windows", return_value=[])
     mocker.patch.object(open_ops, "place_session_in_rail", return_value=None)
 
@@ -791,10 +775,9 @@ def test_spawn_commander_anchors_on_cwd(fresh_activity_db, monkeypatch, mocker):
     # `display-message -t cmdr:c1` must be skipped entirely.
     assert not any(c.args and c.args[0] == "display-message" and handle in c.args for c in tmux_mock.call_args_list)
     # The session the worker landed in must be the RESOLVED "proj-sess",
-    # never a derived caller session. Inspect the new-session/new-window
-    # _tmux_mutate call args for "proj-sess".
-    targets = [c.args for c in cap.call_args_list]
-    assert any("proj-sess" in a for args in targets for a in args)
+    # never a derived caller session.
+    assert spawn.await_args.args == ("/r", None, "x")
+    assert spawn.await_args.kwargs["session"] == "proj-sess"
 
 
 def test_spawn_commander_non_git_cwd_errors(fresh_activity_db, monkeypatch):
@@ -824,14 +807,8 @@ def test_spawn_with_branch_creates_worktree(fresh_activity_db, monkeypatch, mock
 
     monkeypatch.setattr(open_ops, "resolve_worktree_session", fake_resolve)
     mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    cap = mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "3"))
     mocker.patch("periscope.channels.os.path.isdir", return_value=True)
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="child99")
+    spawn = _mock_prompt_spawn(mocker, session="wt-sess", target="wt-sess:3")
     mocker.patch("periscope.channels._resolve_pid_for_pane", return_value="parent11")
     mocker.patch("periscope.channels.set_window_fields")
     mocker.patch("periscope.channels.list_windows", return_value=[])
@@ -841,8 +818,8 @@ def test_spawn_with_branch_creates_worktree(fresh_activity_db, monkeypatch, mock
 
     assert created == {"repo": "/r", "branch": "tc/x"}  # worktree created off repo+branch
     assert seen["cwd"] == "/wt/foo"  # cwd overridden to the new worktree
-    targets = [c.args for c in cap.call_args_list]
-    assert any("wt-sess" in a for args in targets for a in args)
+    assert spawn.await_args.args == ("/wt/foo", None, "go")
+    assert spawn.await_args.kwargs["session"] == "wt-sess"
 
 
 def test_spawn_branch_without_repo_errors(fresh_activity_db, monkeypatch, mocker):
@@ -852,82 +829,6 @@ def test_spawn_branch_without_repo_errors(fresh_activity_db, monkeypatch, mocker
     mocker.patch("periscope.channels.os.path.isdir", return_value=True)
     res = asyncio.run(channels._do_spawn_claude_tool("%C", {"prompt": "go", "branch": "tc/x"}))
     assert _body(res)["ok"] is False and "repo" in _body(res)["error"].lower()
-
-
-# --- account selection (which Claude subscription a spawn runs on) ---
-
-
-def _mock_spawn_plumbing(mocker, has_session=True):
-    """Stub every shell-out `_do_spawn_claude_tool` makes. `has_session=False`
-    steers it down the new-session branch (the one with the env spillover)."""
-    mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
-    mocker.patch("periscope.channels._run", return_value=(0 if has_session else 1, ""))
-    mocker.patch("periscope.channels.os.path.isdir", return_value=True)
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="child99")
-    mocker.patch("periscope.channels._resolve_pid_for_pane", return_value="")
-    mocker.patch("periscope.channels.set_window_fields")
-    mocker.patch("periscope.channels.tracks.resolve_track_for_window", return_value="tk_x")
-    mocker.patch("periscope.channels.tracks.move_pane")
-    return mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "3"))
-
-
-def _created_call(cap):
-    for c in cap.call_args_list:
-        if c.args and c.args[0] in ("new-window", "new-session"):
-            return c.args
-    raise AssertionError(f"no window created: {cap.call_args_list}")
-
-
-def test_spawn_claude_account_sets_config_dir_env(mocker):
-    from periscope import channels
-
-    cap = _mock_spawn_plumbing(mocker)
-
-    asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go", "account": "b"}))
-
-    args = _created_call(cap)
-    env = [a for a in args if str(a).startswith("CLAUDE_CONFIG_DIR=")]
-    assert env and env[0].endswith(".claude-b")
-    assert args[args.index(env[0]) - 1] == "-e"
-
-
-def test_spawn_claude_default_account_sets_no_env(mocker, clean_state):
-    from periscope import channels
-
-    cap = _mock_spawn_plumbing(mocker)
-
-    asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go"}))
-
-    assert not any(str(a).startswith("CLAUDE_CONFIG_DIR=") for a in _created_call(cap))
-
-
-def test_spawn_claude_new_session_scrubs_session_env(mocker):
-    """`new-session -e` sets the SESSION env, so every later window in that
-    session would inherit this account. Only that branch needs the scrub."""
-    from periscope import channels
-
-    cap = _mock_spawn_plumbing(mocker, has_session=False)
-    scrub = mocker.patch("periscope.tmux.scrub_session_env")
-
-    asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go", "account": "b"}))
-
-    assert _created_call(cap)[0] == "new-session"
-    scrub.assert_called_once_with("sess")
-
-
-def test_spawn_claude_new_window_does_not_scrub(mocker):
-    from periscope import channels
-
-    _mock_spawn_plumbing(mocker, has_session=True)
-    scrub = mocker.patch("periscope.tmux.scrub_session_env")
-
-    asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go", "account": "b"}))
-
-    scrub.assert_not_called()
 
 
 def test_resume_session_passes_account_through(mocker):
@@ -992,17 +893,9 @@ def test_spawn_workspace_id_tags_pane_track(fresh_activity_db, mocker):
     from periscope import activity, channels, tracks
 
     tk = tracks.create_track(name="Auth")
-    # tmux() returns the spawned pane id from display-message #{pane_id}; mock it
-    # to a stable %N so we can assert the tag landed on it.
-    mocker.patch("periscope.channels.tmux", return_value="%77")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "3"))
+    mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
     mocker.patch("periscope.channels.os.path.isdir", return_value=True)
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="child99")
+    _mock_prompt_spawn(mocker, pane_id="%77")
     mocker.patch("periscope.channels._resolve_pid_for_pane", return_value="parent11")
     mocker.patch("periscope.channels.set_window_fields")
 
@@ -1010,7 +903,7 @@ def test_spawn_workspace_id_tags_pane_track(fresh_activity_db, mocker):
 
     assert res["ok"] is True
     assert res["workspace_id"] == tk["id"]
-    # Tagged by the stamped @periscope_id (the stamp_new_window return).
+    # Tagged by the stamped @periscope_id (the spawned pid).
     assert activity.get_pane_track("child99") == tk["id"]
     # The result names the FINAL track the spawn landed in — the roster group.
     assert res["track"] == {"id": tk["id"], "label": "Auth", "kind": "goal"}
@@ -1019,15 +912,9 @@ def test_spawn_workspace_id_tags_pane_track(fresh_activity_db, mocker):
 def test_spawn_workspace_id_unknown_track_skips_tag(fresh_activity_db, mocker):
     from periscope import activity, channels
 
-    mocker.patch("periscope.channels.tmux", return_value="%77")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "3"))
+    mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
     mocker.patch("periscope.channels.os.path.isdir", return_value=True)
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="child99")
+    _mock_prompt_spawn(mocker, pane_id="%77")
     mocker.patch("periscope.channels._resolve_pid_for_pane", return_value="parent11")
     mocker.patch("periscope.channels.set_window_fields")
     # The result's final-track resolve falls through the (skipped) tag to the
@@ -1046,15 +933,9 @@ def test_spawn_anchored_tags_repo_default_track(fresh_activity_db, monkeypatch, 
     from periscope import activity, channels, open_ops, tracks
 
     monkeypatch.setattr(open_ops, "resolve_worktree_session", lambda cwd: ("proj-sess", {"repo": "/r"}))
-    mocker.patch("periscope.channels.tmux", return_value="%77")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "3"))
+    mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
     mocker.patch("periscope.channels.os.path.isdir", return_value=True)
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="child99")
+    spawn = _mock_prompt_spawn(mocker, session="proj-sess", target="proj-sess:3", pane_id="%77")
     mocker.patch("periscope.channels._resolve_pid_for_pane", return_value="parent11")
     mocker.patch("periscope.channels.set_window_fields")
     mocker.patch("periscope.channels.list_windows", return_value=[])
@@ -1063,6 +944,7 @@ def test_spawn_anchored_tags_repo_default_track(fresh_activity_db, monkeypatch, 
     res = _body(asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go", "cwd": "/r", "workspace": "new"})))
 
     assert res["ok"] is True
+    assert spawn.await_args.kwargs["session"] == "proj-sess"
     # The spawned pane's session and pid, never the caller's.
     place.assert_called_once_with("proj-sess", {"repo": "/r"}, "child99")
     # repo_default_track keys the track id on the repo path; the tag keys on
@@ -1073,14 +955,8 @@ def test_spawn_anchored_tags_repo_default_track(fresh_activity_db, monkeypatch, 
 def _mock_same_mode_spawn(mocker, parent_pid="parent11"):
     """Stub the spawn shell-outs for the "same"-mode tag-branch tests."""
     mocker.patch("periscope.channels.tmux", return_value="sess|/home/tom")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "3"))
     mocker.patch("periscope.channels.os.path.isdir", return_value=True)
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="child99")
+    _mock_prompt_spawn(mocker)
     mocker.patch("periscope.channels._resolve_pid_for_pane", return_value=parent_pid)
     mocker.patch("periscope.channels.set_window_fields")
     mocker.patch("periscope.channels.list_windows", return_value=[])
@@ -1713,82 +1589,6 @@ def test_catalog_tool(monkeypatch):
     assert _body(res)["ok"] is True
 
 
-def test_spawn_claude_auto_picks_the_emptiest_account(mocker):
-    """Omitting `account` means "wherever there is room", not "default".
-
-    A spawning Claude cannot see either subscription's limits; the second
-    account exists so work lands where the first has none left.
-    """
-    from periscope import channels, usage
-
-    cap = _mock_spawn_plumbing(mocker)
-    from periscope.launch_policy import Launch
-
-    mocker.patch.object(
-        usage, "choose_launch", side_effect=lambda account=None, model=None: Launch(account or "b", None, "")
-    )
-
-    asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go"}))
-
-    args = _created_call(cap)
-    env = [a for a in args if str(a).startswith("CLAUDE_CONFIG_DIR=")]
-    assert env and env[0].endswith(".claude-b"), args
-
-
-def test_spawn_claude_without_model_honours_the_header_pin(mocker):
-    """MCP spawns never see client prefs — the pin is a server setting so a
-    lead's workers land on the pinned model too."""
-    from periscope import channels, store
-
-    cap = _mock_spawn_plumbing(mocker)
-    mocker.patch.object(store, "get_settings", return_value={"spawn_model": "sonnet"})
-
-    asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go"}))
-
-    assert "ANTHROPIC_MODEL=sonnet" in [str(a) for a in _created_call(cap)]
-
-
-def test_spawn_claude_honours_the_effort_pin(mocker):
-    """A lead's workers land at the pinned effort too — the pin is a server
-    setting precisely because MCP spawns never see client prefs."""
-    from periscope import channels, store
-
-    cap = _mock_spawn_plumbing(mocker)
-    mocker.patch.object(store, "get_settings", return_value={"spawn_effort": "high"})
-
-    asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go"}))
-
-    sent = [c.args for c in channels.tmux.call_args_list if c.args[:1] == ("send-keys",)]
-    assert any(str(a).endswith("--effort high") for args in sent for a in args), sent
-    assert not any("CLAUDE_CODE_EFFORT_LEVEL" in str(a) for a in _created_call(cap))
-
-
-def test_spawn_claude_explicit_model_overrides_the_pin(mocker):
-    from periscope import channels, store
-
-    cap = _mock_spawn_plumbing(mocker)
-    mocker.patch.object(store, "get_settings", return_value={"spawn_model": "sonnet"})
-
-    asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go", "model": "opus"}))
-
-    assert "ANTHROPIC_MODEL=opus" in [str(a) for a in _created_call(cap)]
-
-
-def test_spawn_claude_explicit_account_overrides_the_auto_pick(mocker):
-    from periscope import channels, usage
-
-    cap = _mock_spawn_plumbing(mocker)
-    from periscope.launch_policy import Launch
-
-    mocker.patch.object(
-        usage, "choose_launch", side_effect=lambda account=None, model=None: Launch(account or "b", None, "")
-    )
-
-    asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go", "account": "default"}))
-
-    assert not any(str(a).startswith("CLAUDE_CONFIG_DIR=") for a in _created_call(cap))
-
-
 def test_resume_session_auto_picks_the_emptiest_account(mocker):
     """Resuming is a Claude launch like any other: with no account named it
     should land where there is room, not on the exhausted default."""
@@ -2042,280 +1842,3 @@ def test_send_to_reports_queued_not_delivered(mocker):
     assert body["ok"] is True
     assert body["delivery"] == "queued"
     assert "peek" in body["verify"]
-
-
-def test_spawn_claude_sets_the_model_the_chooser_picked(mocker):
-    from periscope import channels, usage
-    from periscope.launch_policy import Launch
-
-    cap = _mock_spawn_plumbing(mocker)
-    mocker.patch.object(usage, "choose_launch", return_value=Launch("b", "opus[1m]", "b · fable walled"))
-
-    asyncio.run(channels._do_spawn_claude_tool("%1", {"prompt": "go"}))
-
-    args = _created_call(cap)
-    assert "ANTHROPIC_MODEL=opus[1m]" in args
-
-
-def test_spawn_claude_with_prompt_pastes_and_tags(mocker, bracketed_paste, tmux_checked):
-    import uuid
-
-    from periscope import channels, usage
-    from periscope.launch_policy import Launch
-
-    mocker.patch.object(usage, "choose_launch", return_value=Launch("b", None, ""))
-
-    tmux = mocker.patch("periscope.channels.tmux", return_value="%9")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))  # has-session ok
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "4"))
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="kid42")
-    mocker.patch("periscope.channels.set_window_fields")
-    move = mocker.patch("periscope.channels.tracks.move_pane")
-
-    out = asyncio.run(channels.spawn_claude_with_prompt("/tmp/wt", "/dev/repo", "do the thing", session="sess"))
-
-    sid = out.pop("session_id")
-    assert str(uuid.UUID(sid)) == sid
-    assert out == {
-        "target": "sess:4",
-        "session": "sess",
-        "index": 4,
-        "pid": "kid42",
-        "pane_id": "%9",
-        "account": "b",
-    }
-    # The claude command line starts the session the spawn reports.
-    claude_lines = [c.args[3] for c in tmux.call_args_list if c.args[0] == "send-keys" and len(c.args) == 5]
-    assert len(claude_lines) == 1 and f"--session-id {sid}" in claude_lines[0]
-    bracketed_paste.assert_called_once_with("sess:4", "do the thing")
-    assert [c.args for c in tmux_checked.call_args_list] == [("send-keys", "-t", "sess:4", "Enter")]
-    move.assert_called_once_with("kid42", "/dev/repo")
-
-
-_PROMPT_STEPS = ["load-buffer", "paste-buffer", "send-keys"]
-
-
-@pytest.mark.parametrize(
-    ("failure", "error"),
-    [
-        (subprocess.CompletedProcess([], 1, "", "can't find window: 4\n"), "can't find window: 4"),
-        (subprocess.TimeoutExpired(["tmux"], 5), "timed out after 5 s"),
-    ],
-    ids=["exit", "timeout"],
-)
-@pytest.mark.parametrize("command", _PROMPT_STEPS)
-def test_spawn_claude_with_prompt_kills_the_window_when_the_prompt_is_not_delivered(
-    mocker, bracketed_paste, tmux_checked, command, failure, error
-):
-    # A Claude whose prompt was not submitted must not stay behind a spawn its caller reports as failed.
-    from periscope import channels, tmux, usage
-    from periscope.launch_policy import Launch
-
-    mocker.patch.object(usage, "choose_launch", return_value=Launch("default", None, ""))
-    mocker.patch("periscope.channels.tmux", return_value="%9")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "4"))
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    stamp = mocker.patch("periscope.channels.stamp_new_window")
-    # The real load, paste, Enter and kill, over a tmux that fails `command`.
-    bracketed_paste.side_effect = tmux.bracketed_paste
-    tmux_checked.side_effect = tmux._tmux_checked
-    ran = []
-
-    def run(argv, **kwargs):
-        ran.append(next(step for step in (*_PROMPT_STEPS, "kill-window") if step in argv))
-        if command not in argv:
-            return subprocess.CompletedProcess(argv, 0, "", "")
-        if isinstance(failure, Exception):
-            raise failure
-        return failure
-
-    mocker.patch("periscope.tmux.subprocess.run", side_effect=run)
-
-    with pytest.raises(channels.SpawnFailed, match=f"tmux {command} failed: {error}"):
-        asyncio.run(channels.spawn_claude_with_prompt("/tmp/wt", None, "go", session="sess"))
-    # Nothing between the failed step and the kill.
-    assert ran == [*_PROMPT_STEPS[: _PROMPT_STEPS.index(command) + 1], "kill-window"]
-    assert tmux_checked.call_args.args == ("kill-window", "-t", "sess:4")
-    stamp.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("kill", "why"),
-    [
-        (subprocess.CompletedProcess([], 1, "", "can't find window: 4\n"), "can't find window: 4"),
-        (subprocess.TimeoutExpired(["tmux", "kill-window"], 5), "timed out after 5 s"),
-    ],
-    ids=["exit", "timeout"],
-)
-def test_spawn_claude_with_prompt_raises_spawn_failed_when_the_kill_fails_too(
-    mocker, bracketed_paste, tmux_checked, caplog, kill, why
-):
-    # The route maps only SpawnFailed to 502: any other error is a bare 500.
-    import logging
-
-    from periscope import channels, tmux, usage
-    from periscope.launch_policy import Launch
-
-    mocker.patch.object(usage, "choose_launch", return_value=Launch("default", None, ""))
-    mocker.patch("periscope.channels.tmux", return_value="%9")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "4"))
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    bracketed_paste.side_effect = RuntimeError("tmux load-buffer failed: timed out after 5 s")
-    # The real kill, over a tmux that fails it: the only subprocess this path runs.
-    tmux_checked.side_effect = tmux._tmux_checked
-    mocker.patch("periscope.tmux.subprocess.run", side_effect=[kill])
-
-    with caplog.at_level(logging.WARNING, logger="periscope"), pytest.raises(channels.SpawnFailed, match="load-buffer"):
-        asyncio.run(channels.spawn_claude_with_prompt("/tmp/wt", None, "go", session="sess"))
-    assert f"sess:4 keeps an agent after a failed prompt: tmux kill-window failed: {why}" in caplog.text
-
-
-def test_spawn_claude_with_prompt_skips_track_when_none(mocker):
-    from periscope import channels, usage
-    from periscope.launch_policy import Launch
-
-    mocker.patch.object(usage, "choose_launch", return_value=Launch("default", None, ""))
-
-    mocker.patch("periscope.channels.tmux", return_value="%9")
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "4"))
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels._plain_pane_snapshot", return_value="auto mode on")
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="kid42")
-    mocker.patch("periscope.channels.set_window_fields")
-    move = mocker.patch("periscope.channels.tracks.move_pane")
-
-    asyncio.run(channels.spawn_claude_with_prompt("/tmp/wt", None, "go", session="sess"))
-    move.assert_not_called()
-
-
-def test_spawn_claude_with_prompt_raises_on_tmux_failure(mocker):
-    from periscope import channels, usage
-    from periscope.launch_policy import Launch
-
-    mocker.patch.object(usage, "choose_launch", return_value=Launch("default", None, ""))
-
-    mocker.patch("periscope.channels._run", return_value=(0, ""))
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(False, "boom"))
-    with pytest.raises(channels.SpawnFailed, match="boom"):
-        asyncio.run(channels.spawn_claude_with_prompt("/tmp/wt", None, "go", session="sess"))
-
-
-_AGY_SCREENS = Path(__file__).parent / "fixtures" / "antigravity"
-
-
-def _mock_agy_spawn(mocker, *screens: str):
-    """tmux for an agy spawn in window @7, sess:4 (pane %9, shell pid 4242), whose pane shows `screens` (fixture
-    names under fixtures/antigravity) in turn, then the last one. Answers the tmux mock."""
-    shown = [(_AGY_SCREENS / f"{s}.txt").read_text() for s in screens]
-    mocker.patch(
-        "periscope.channels._plain_pane_snapshot", side_effect=lambda _: shown.pop(0) if len(shown) > 1 else shown[0]
-    )
-    answers = {"#{pane_pid}": "4242", "#{window_id}": "@7", "#{window_index}": "4"}
-    tmux = mocker.patch("periscope.channels.tmux", side_effect=lambda *a: answers.get(a[-1], "%9"))
-    mocker.patch("periscope.channels._run", return_value=(0, ""))  # has-session ok
-    mocker.patch("periscope.channels._tmux_mutate", return_value=(True, "4"))
-    mocker.patch("periscope.channels.asyncio.sleep", new=AsyncMock())
-    mocker.patch("periscope.channels.note_focus")
-    mocker.patch("periscope.channels.note_action")
-    mocker.patch("periscope.channels.stamp_new_window", return_value="kid42")
-    mocker.patch("periscope.channels.set_window_fields")
-    mocker.patch("periscope.channels.tracks.move_pane")
-    return tmux
-
-
-def test_spawn_antigravity_with_prompt_pastes_once_the_composer_shows(mocker, bracketed_paste, tmux_checked):
-    from periscope import agent_processes, channels
-
-    tmux = _mock_agy_spawn(mocker, "1.5.24/login", "1.6.1/idle")
-    sid = "9c1c308f-2e51-4796-86de-d7e118ff8749"
-    conversation = mocker.patch.object(agent_processes, "antigravity_conversation", side_effect=[None, sid])
-
-    out = asyncio.run(
-        channels.spawn_antigravity_with_prompt("/tmp/wt", "/dev/repo", "one\ntwo", session="sess", trusted=False)
-    )
-
-    assert out == {
-        "target": "sess:4",
-        "session": "sess",
-        "index": 4,
-        "pid": "kid42",
-        "pane_id": "%9",
-        "session_id": sid,
-        "account": None,
-    }
-    # The command line holds no prompt: resurrect reads it.
-    assert [c.args for c in tmux.call_args_list if c.args[0] == "send-keys"] == [
-        ("send-keys", "-t", "@7", "agy", "Enter")
-    ]
-    bracketed_paste.assert_called_once_with("@7", "one\ntwo")
-    assert [c.args for c in tmux_checked.call_args_list] == [("send-keys", "-t", "@7", "Enter")]
-    conversation.assert_called_with(4242)
-
-
-def test_a_trusted_agy_trusts_its_folder_for_this_run(mocker, monkeypatch):
-    from periscope import agent_processes, channels
-
-    tmux = _mock_agy_spawn(mocker, "1.6.1/idle")
-    mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
-    monkeypatch.setattr(channels, "AGY_CONVERSATION_WAIT_S", 0.0)
-
-    asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=True))
-
-    assert [c.args for c in tmux.call_args_list if c.args[0] == "send-keys"] == [
-        ("send-keys", "-t", "@7", """agy --settings '{"trustedWorkspaces": ["/tmp/wt"]}'""", "Enter")
-    ]
-
-
-def test_an_agy_window_renumbered_during_the_wait_keeps_its_keys(mocker, monkeypatch, bracketed_paste, tmux_checked):
-    # renumber-windows moved agy from sess:4 to sess:3 while it signed in: keys go by window id, and the answer
-    # names the new index.
-    from periscope import agent_processes, channels
-
-    tmux = _mock_agy_spawn(mocker, "1.6.1/idle")
-    moved = {"#{pane_pid}": "4242", "#{window_id}": "@7", "#{window_index}": "3"}
-    tmux.side_effect = lambda *a: moved.get(a[-1], "%9")
-    mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
-    monkeypatch.setattr(channels, "AGY_CONVERSATION_WAIT_S", 0.0)
-
-    out = asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=False))
-
-    assert (out["target"], out["index"]) == ("sess:3", 3)
-    assert {c.args[2] for c in tmux.call_args_list if c.args[0] == "send-keys"} == {"@7"}
-    bracketed_paste.assert_called_once_with("@7", "go")
-    channels.stamp_new_window.assert_called_once_with("sess:3")
-
-
-def test_an_agy_that_opens_no_conversation_in_time_answers_no_session(mocker, monkeypatch):
-    from periscope import agent_processes, channels
-
-    _mock_agy_spawn(mocker, "1.6.1/idle")
-    mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
-    monkeypatch.setattr(channels, "AGY_CONVERSATION_WAIT_S", 0.0)
-
-    out = asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=False))
-
-    assert out["session_id"] is None and out["pid"] == "kid42"
-
-
-def test_an_agy_with_no_composer_gets_no_key_and_is_closed(mocker, monkeypatch, bracketed_paste, tmux_checked):
-    # agy's folder-trust dialog would take the Enter as "Yes, I trust this folder".
-    from periscope import channels
-
-    _mock_agy_spawn(mocker, "1.6.1/trust")
-    monkeypatch.setattr(channels, "AGY_COMPOSER_WAIT_S", 0.0)
-
-    with pytest.raises(channels.SpawnFailed, match="no composer"):
-        asyncio.run(channels.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=False))
-    bracketed_paste.assert_not_called()
-    assert [c.args for c in tmux_checked.call_args_list] == [("kill-window", "-t", "@7")]

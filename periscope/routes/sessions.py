@@ -42,7 +42,7 @@ from periscope import (
     usage,
 )
 from periscope import tmux as tmux_mod
-from periscope.channels import _resolve_window_by_pid, dismiss_dev_channels_consent_bg
+from periscope.channels import _resolve_window_by_pid
 from periscope.config import CLAUDE_EXEC, MANAGED_SESSION
 from periscope.narrator import is_placeholder_name
 from periscope.panes import (
@@ -56,6 +56,7 @@ from periscope.panes import (
     note_focus,
 )
 from periscope.pids import stamp_new_window, stamped_pids
+from periscope.prompt_spawn import dismiss_dev_channels_consent_bg
 from periscope.tmux import _run, _tmux_mutate, tmux
 from periscope.turns import jsonl_for_session, resume_refusal, session_id_for_pane
 from periscope.worktree_spawn import spawn_worktree
