@@ -50,6 +50,7 @@ import { BURST_MS, flushPayload, planBurst } from "./burst.js";
 import { payloadFor } from "./copy.js";
 import { detect } from "./detect.js";
 import { resumeState, saveState } from "./persist.js";
+import { snapshotForKind } from "./tamaSnapshot.js";
 
 // A kind's toggle in Settings → Notifications; a question rides on needs-input's.
 const TOGGLE = { question: "needs_input" };
@@ -186,7 +187,7 @@ export const REGISTRATION_TIMEOUT_MS = 2000;
 // step catches its own failure, so a failed (or merely slow) registration
 // still posts that same call's banners, and one bad payload doesn't cost the
 // rest of its batch. `io` is injectable for testing.
-export function makeDelivery(io = { setNotifyCategories, notify }) {
+export function makeDelivery(io = { setNotifyCategories, notify, snapshot: snapshotForKind }) {
   let ready = Promise.resolve();
   return (cats, payloads) => {
     if (cats) {
@@ -195,10 +196,26 @@ export function makeDelivery(io = { setNotifyCategories, notify }) {
         .catch((e) => console.error("[notify] registration failed", e));
     }
     if (payloads.length) {
-      ready = ready.then(() => {
-        for (const p of payloads) {
+      ready = ready.then(async () => {
+        // Capture every banner's snapshot concurrently so a burst caps out at
+        // one timeout window and identical kinds coalesce via inflight, then
+        // emit in the original batch order.
+        const enriched = io.snapshot
+          ? payloads.map(async (p) => {
+              if (!p?.kind) return p;
+              try {
+                const image = await io.snapshot(p.kind);
+                return image ? { ...p, image } : p;
+              } catch (e) {
+                console.error("[notify] snapshot failed", e);
+                return p;
+              }
+            })
+          : null;
+        for (let i = 0; i < payloads.length; i++) {
+          const payload = enriched ? await enriched[i] : payloads[i];
           try {
-            io.notify(p);
+            io.notify(payload);
           } catch (e) {
             console.error("[notify] post failed", e);
           }

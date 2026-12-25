@@ -517,6 +517,9 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
   margin: 2px var(--tama-gap) -32px calc(var(--tama-gap) - var(--header-gutter));
 }
 .tama svg { display: block; width: 100%; height: 100%; }
+/* Offscreen snapshot host (notify/tamaSnapshot.js): freeze every keyframe so
+   getComputedStyle captures a deterministic resting frame. */
+.tama-snapshot, .tama-snapshot * { animation: none !important; }
 .tama g, .tama rect, .tama path, .tama text, .tama circle, .tama ellipse, .tama polygon, .tama line { transform-box: fill-box; }
 .tama-creature { transform-origin: center bottom; }
 .tama-eyes { transform-origin: center; animation: tama-blink 4.5s infinite; }
