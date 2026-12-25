@@ -92,6 +92,7 @@ describe("runPass", () => {
     const r = runPass(ctx, snapOf([asks("p1")]), PREFS, 1000);
     expect(r.sends).toHaveLength(1);
     expect(r.sends[0]).toMatchObject({ kind: "needs_input", quiet_when_focused: true, data: { pid: "p1" } });
+    expect(r.sends[0]).not.toHaveProperty("image");
   });
 
   it("drops only the event whose banner throws; the rest still go out and the badge is still counted", () => {
@@ -322,5 +323,59 @@ describe("makeDelivery", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("attaches the Tamagotchi snapshot image at send time while keeping runPass pure", async () => {
+    const d = { ...io(), snapshot: vi.fn(async (kind) => (kind === "done" ? "iVBORw0KGgo=" : null)) };
+    const deliver = makeDelivery(d);
+    deliver(null, [{ kind: "done", title: "Done" }, { kind: "unknown", title: "Other" }]);
+    await new Promise((r) => setTimeout(r));
+    expect(d.snapshot).toHaveBeenCalledWith("done");
+    expect(d.snapshot).toHaveBeenCalledWith("unknown");
+    expect(d.notify.mock.calls.map((c) => c[0])).toEqual([
+      { kind: "done", title: "Done", image: "iVBORw0KGgo=" },
+      { kind: "unknown", title: "Other" },
+    ]);
+  });
+
+  it("captures batch snapshots concurrently while preserving delivery order", async () => {
+    const resolvers = {};
+    const started = [];
+    const d = {
+      ...io(),
+      snapshot: vi.fn((kind) => {
+        started.push(kind);
+        return new Promise((res) => { resolvers[kind] = res; });
+      }),
+    };
+    const deliver = makeDelivery(d);
+    deliver(null, [{ kind: "done", title: "First" }, { kind: "ci_failed", title: "Second" }]);
+    await new Promise((r) => setTimeout(r));
+    // Both captures started concurrently before either resolved.
+    expect(started).toEqual(["done", "ci_failed"]);
+    expect(d.notify).not.toHaveBeenCalled();
+
+    // Resolve the second before the first — delivery still preserves [First, Second].
+    resolvers.ci_failed("IMG_CI");
+    await new Promise((r) => setTimeout(r));
+    expect(d.notify).not.toHaveBeenCalled();
+
+    resolvers.done("IMG_DONE");
+    await new Promise((r) => setTimeout(r));
+    expect(d.notify.mock.calls.map((c) => c[0])).toEqual([
+      { kind: "done", title: "First", image: "IMG_DONE" },
+      { kind: "ci_failed", title: "Second", image: "IMG_CI" },
+    ]);
+  });
+
+  it("sends the banner without an image when snapshot throws or rejects", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const d = { ...io(), snapshot: vi.fn(async () => { throw new Error("canvas failed"); }) };
+    const deliver = makeDelivery(d);
+    deliver(null, [{ kind: "ci_failed", title: "CI failed" }]);
+    await new Promise((r) => setTimeout(r));
+    expect(d.notify).toHaveBeenCalledWith({ kind: "ci_failed", title: "CI failed" });
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
   });
 });

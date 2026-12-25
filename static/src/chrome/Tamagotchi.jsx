@@ -46,9 +46,9 @@ import {
   BASS_FRET, Bass, CoffeeMug, Controller, CritterHeld, Goggles, PASTIME_SCENES, Scarf, Spoon, Sprite, sweatsOnRun,
 } from "./TamaPastimes.jsx";
 import {
-  activityAt, activityLabel, BODY, CALM_MOOD_RULE, clockLabel, codingMood, dayFlags, dayKey, EYE, EYES, gridCells,
-  headlineAt, hourLabel, LEGS, MOODS, moodReason, msUntilNextChange, noteKey, occasionShown, SKIN, sceneKey, seasonAt,
-  upNext, walledAt, Y0,
+  activityAt, activityLabel, BODY, CALM_MOOD_RULE, clockLabel, codingMood, dayKey, dayOf, EYE, EYES, gridCells,
+  headlineAt, hourLabel, LEGS, MOODS, moodReason, msUntilNextChange, noteKey, SKIN, sceneKey, sceneProps, upNext,
+  walledAt, Y0,
 } from "./tamagotchi.js";
 
 // Where the mascot stands per activity: centred on its feet by default; the
@@ -714,7 +714,7 @@ export function TamaScene({
          data-working={mirroring ? Math.min(working, 4) : undefined} data-critter={sprite ? critter.id : undefined}
          data-tempo={p?.tempo} data-stride={p?.stride ? "" : undefined} style={p && `--tama-tempo: ${p.tempo}s`}>
       <rect x="0" y="19" width="34" height="0.4" fill="var(--line)" />
-      {(occasion === "newyear" || fullParty) && <Fireworks clear={!!duty} />}
+      {(occasion === "newyear" || fullParty) && <Fireworks clear={!!duty?.label} />}
       {p ? <PastimeBehind p={p} season={season} trick={trick} critter={critter} from={holdFrom} /> : (
         <Behind activity={activity === "nap" ? "code" : activity} occasion={occasion} coffee={coffee} ringing={ringing}
                 keyboard={!(deskBell || (atDesk && kind === "ctx"))} mood={moody ? mood : "calm"} screen={screen}
@@ -794,7 +794,7 @@ export function TamaScene({
       {celebrating && <Sparkles />}
       {moody && <MoodDesk mood={mood} x0={x0} coffee={coffee} hat={hat} headDy={headDy} />}
       {(occasion === "newyear" || fullParty) && <Confetti />}
-      {duty && <Bubble kind={kind} label={duty.label} urgent={duty.urgent} more={duty.more} x0={x0} />}
+      {duty?.label && <Bubble kind={kind} label={duty.label} urgent={duty.urgent} more={duty.more} x0={x0} />}
       {petted && (
         // The pose offset sits on a wrapper: the heart's CSS float animation
         // sets `transform`, which would override a transform attribute here.
@@ -820,8 +820,7 @@ const pickedCritter = computed(() => critterById(getTamaCritter()));
 // the desk with them). A stretch with no reset reported holds for good. Read
 // from signals, not render state, so the minute backstop's closure sees
 // today's, not the first render's.
-const wallsOf = (spans) => spans.map((s) => [s.since * 1000, s.until == null ? Infinity : s.until * 1000]);
-const dayAt = (d) => ({ ...dayFlags(getClawdDay(), d), walls: wallsOf(wallSpans.value) });
+const dayAt = (d) => dayOf(d, getClawdDay(), wallSpans.value);
 
 export function Tamagotchi() {
   const [now, setNow] = useState(() => new Date());
@@ -838,7 +837,7 @@ export function Tamagotchi() {
   });
   const dayDeps = dayLog.value;
   const [merged, furious, spans] = JSON.parse(dayDeps);
-  const day = { ...dayFlags({ merged, furious }, now), walls: wallsOf(spans) };
+  const day = dayOf(now, { merged, furious }, spans);
 
   // Wake when the current window ends, or the walls start or stop holding. A
   // wall or a verdict landing moves the end (a walled weekday knocks off at
@@ -927,7 +926,6 @@ export function Tamagotchi() {
 
   const a = activityAt(now, day);
   const next = upNext(now, day);
-  const occasion = occasionShown(now);
   const headline = headlineAt(now);
   // The same view TamaScene draws from, so the hover can't describe another scene.
   const view = deskView(a.id, top?.kind);
@@ -954,6 +952,16 @@ export function Tamagotchi() {
   topRef.current = top;
   const [click] = useState(() => clickHandlers({ target: () => topRef.current?.target, pet }));
   useEffect(() => () => click.dispose(), []);
+  const props = sceneProps(now, {
+    day,
+    slot: a,
+    critter,
+    mood,
+    duty: top && { kind: top.kind, label: top.label, urgent: !!top.urgent, more: d.more, pct: top.pct, cost: top.cost },
+    working: d.working,
+    walled: d.wall,
+    party: d.items.some((i) => i.kind === "merged"),
+  });
   return (
     <button
       type="button"
@@ -964,11 +972,7 @@ export function Tamagotchi() {
       onClick={click.onClick}
       onDblClick={click.onDblClick}
     >
-      <TamaScene activity={a.id} dish={a.dish} trick={!!a.trick} season={seasonAt(now)} occasion={occasion?.id} coffee={!!a.coffee}
-                 mood={mood} petted={petted} petKey={pets}
-                 duty={top && { kind: top.kind, label: top.label, urgent: !!top.urgent, more: d.more, pct: top.pct, cost: top.cost }}
-                 working={d.working} walled={d.wall} party={d.items.some((i) => i.kind === "merged")}
-                 critter={critter} />
+      <TamaScene {...props} petted={petted} petKey={pets} />
     </button>
   );
 }

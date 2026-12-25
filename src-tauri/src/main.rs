@@ -6,6 +6,7 @@ use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 
 mod focus;
+mod notification_attachments;
 mod notifications;
 mod recycle;
 mod text_behavior;

@@ -373,7 +373,7 @@ export function PanesScreen({ n }) {
 }
 
 // ---- 7. every account walled: asleep at the desk until the reset ----------
-export function WallScreen({ day, time }) {
+export function WallScreen({ day = null, time = "later" } = {}) {
   const size = Math.min(3, 7.6 / (0.6 * time.length));
   return (
     <g>

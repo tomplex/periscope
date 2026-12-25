@@ -55,8 +55,9 @@ export async function setBadgeCount(n) {
 // Emit a banner to the Rust side, which owns UNUserNotificationCenter
 // (delegate, authorization, click routing). `target` is the pane the
 // banner is about — Rust stashes it so a click can route back here. The
-// rest (kind, subtitle, thread, data, quiet_when_focused) is for shells that
-// know it; an older shell reads title/body/target and ignores the rest.
+// rest (kind, subtitle, thread, data, quiet_when_focused, image) is for
+// shells that know it; an older shell reads title/body/target and ignores the
+// rest.
 export async function notify({ title, body, target = "", ...rest }) {
   if (!inTauri()) return;
   try {

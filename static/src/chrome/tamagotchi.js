@@ -1,6 +1,8 @@
 // The header's Claude tamagotchi (Tamagotchi.jsx): the pure parts, so the
 // day schedule and the sprite unit-test without a clock or a DOM.
 
+import { wallLabel } from "./clawdDuty.js";
+import { CRITTERS } from "./critters.js";
 import { HOT_PACE_MULT, isStale, LIMIT_PROJECTION_PCT, meterLabel, meterMood } from "./usageRules.js";
 
 // What Claude is up to, by local hour. Each window runs [from, to); every
@@ -480,6 +482,52 @@ export const LEGS = [
   "....#.#....#.#...",
   ".....#.#..#.#....",
 ];
+
+// The stretches every account was walled, as [sinceMs, untilMs] pairs.
+export const wallsOf = (spans) => (spans || []).map((s) => [s.since * 1000, s.until == null ? Infinity : s.until * 1000]);
+
+// What the schedule knows about `now`'s day: verdict flags plus wall stretches.
+export function dayOf(now, dayLog = null, spans = []) {
+  return { ...dayFlags(dayLog, now), walls: wallsOf(spans) };
+}
+
+// Pure scene props for <TamaScene>: shared by the live dock (Tamagotchi.jsx)
+// and native notification snapshots (notify/tamaSnapshot.js) so both agree on
+// the critter, activity, dish, season, occasion, and nap reset label.
+export function sceneProps(now, {
+  day = {},
+  slot = null,
+  critter = CRITTERS[0],
+  mood = "calm",
+  duty = null,
+  working = null,
+  walled = null,
+  party = false,
+} = {}) {
+  const a = slot || activityAt(now, day);
+  let resolvedWalled = walled;
+  if (a.id === "nap" && !resolvedWalled) {
+    const t = now.getTime();
+    const cover = stretches(day).find(([from, until]) => from <= t && t < until);
+    const until = cover && Number.isFinite(cover[1]) ? cover[1] / 1000 : null;
+    resolvedWalled = wallLabel(until, t / 1000);
+  }
+  const occasion = occasionShown(now);
+  return {
+    activity: a.id,
+    dish: a.dish,
+    trick: !!a.trick,
+    season: seasonAt(now),
+    occasion: occasion?.id || null,
+    coffee: !!a.coffee,
+    mood,
+    duty,
+    working,
+    walled: resolvedWalled,
+    party,
+    critter: critter || CRITTERS[0],
+  };
+}
 
 // [{x, y}] for every "#" in a grid of strings.
 export function gridCells(rows) {

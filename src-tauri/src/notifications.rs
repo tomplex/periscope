@@ -101,6 +101,8 @@ struct NotifyRequest {
     data: serde_json::Value,
     #[serde(default)]
     quiet_when_focused: bool,
+    #[serde(default, deserialize_with = "null_to_default")]
+    image: String,
 }
 
 /// What a kinded banner keeps in userInfo, for its click and its presentation.
@@ -422,6 +424,7 @@ impl Delegate {
 /// Tauri `setup` hook of the bundled app — UNUserNotificationCenter throws
 /// if used from a non-bundled binary.
 pub fn init(app: &AppHandle) {
+    crate::notification_attachments::sweep_stale();
     let center = UNUserNotificationCenter::currentNotificationCenter();
 
     let delegate = Delegate::new(app.clone());
@@ -533,6 +536,9 @@ fn send(req: &NotifyRequest) {
         }
 
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        if !req.image.is_empty() {
+            crate::notification_attachments::attach_image(&content, &req.image, seq);
+        }
         let ident = NSString::from_str(&format!("{ID_PREFIX}{seq}|{}", req.target));
         let request =
             UNNotificationRequest::requestWithIdentifier_content_trigger(&ident, &content, None);
@@ -888,5 +894,37 @@ mod tests {
             serde_json::json!({"target": "s:1", "kind": "question", "action": "send",
                                "text": "yes please", "data": {"pid": "p1"}})
         );
+    }
+
+    const TINY_PNG_B64: &str = "iVBORw0KGgo=";
+
+    #[test]
+    fn parses_banner_image_present_missing_and_null() {
+        let missing = parse_request(r#"{"title":"t","body":"b","target":"s:1"}"#).unwrap();
+        assert!(missing.image.is_empty());
+
+        let null =
+            parse_request(r#"{"title":"t","body":"b","target":"s:1","image":null}"#).unwrap();
+        assert!(null.image.is_empty());
+
+        let present = parse_request(&format!(
+            r#"{{"title":"t","body":"b","target":"s:1","kind":"done","image":"{TINY_PNG_B64}"}}"#
+        ))
+        .unwrap();
+        assert_eq!(present.image, TINY_PNG_B64);
+        assert_eq!(present.kind, "done");
+    }
+
+    #[test]
+    fn bad_image_still_leaves_banner_request_and_metadata_valid() {
+        let req = parse_request(
+            r#"{"title":"Done","body":"ok","target":"s:1","kind":"done","category":"done_seen","image":"not-valid!!!"}"#,
+        )
+        .unwrap();
+        assert!(crate::notification_attachments::decode_png_base64(&req.image).is_err());
+        assert_eq!(category_of(&req), Some("done_seen"));
+        let info = parse_info(&user_info_json(&req).unwrap()).unwrap();
+        assert_eq!(info.kind, "done");
+        assert_eq!(info.target, "s:1");
     }
 }
