@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from periscope.log import _task, log
+from periscope.tmux import _tmux_argv
 
 QUIESCE_S = 0.15  # reconcile this long after output stops
 MAX_INTERVAL_S = 1.0  # ... or at least this often during sustained output
@@ -29,9 +30,6 @@ LINGER_S = 20.0  # keep a session client alive after its last viewer
 # (rail navigation unmounts before remounting)
 STREAM_LIMIT = 1 << 20  # asyncio readline limit; %output burst lines can
 # exceed the 64KB default
-
-# Integration tests monkeypatch this to target a dedicated `-L` server.
-_TMUX: tuple[str, ...] = ("tmux",)
 
 
 @dataclass(frozen=True)
@@ -303,13 +301,7 @@ class _SessionMirror:
         # %output at all (replies still arrive), so the mirror froze on its
         # connect-time frame. The mirror never sends keys; nothing is lost.
         self._proc = await asyncio.create_subprocess_exec(
-            *_TMUX,
-            "-C",
-            "attach",
-            "-t",
-            self.session,
-            "-f",
-            "ignore-size",
+            *_tmux_argv("-C", "attach", "-t", self.session, "-f", "ignore-size"),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,

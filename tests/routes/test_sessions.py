@@ -1225,10 +1225,11 @@ def test_a_failed_spawn_keeps_the_closed_record(mocker, tmp_path, closed_pane):
 def test_the_resumed_window_wears_the_records_pid_in_tmux(
     mocker, tmp_path, closed_pane, tmux_test_server, session_exists
 ):
+    from periscope import tmux
     from periscope.routes import sessions
 
     def on_test_server(cmd, **_):
-        r = subprocess.run(["tmux", "-L", tmux_test_server, *cmd[1:]], capture_output=True, text=True)
+        r = subprocess.run(tmux._tmux_argv(*cmd[1:]), capture_output=True, text=True)
         return r.returncode, r.stdout
 
     on_test_server(["tmux", "new-session", "-d", "-s", "resumes" if session_exists else "other"])

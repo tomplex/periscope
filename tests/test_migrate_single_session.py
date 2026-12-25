@@ -45,7 +45,7 @@ def test_pane_id_survives_move(tmux_test_server):
     T9 pane_id-keyed bridge re-key correct across the migration."""
     from periscope import config
     from periscope.migrate_single_session import _move_managed_windows
-    from periscope.tmux import _tmux_mutate, tmux
+    from periscope.tmux import _tmux_argv, _tmux_mutate, tmux
 
     assert _tmux_mutate("new-session", "-d", "-s", "a", "-c", "/tmp")[0]
     pane_id = tmux("display-message", "-t", "a:", "-p", "#{pane_id}").strip()
@@ -54,12 +54,10 @@ def test_pane_id_survives_move(tmux_test_server):
     _move_managed_windows()
 
     # capture-pane by stable pane_id still succeeds.
-    import os
     import subprocess
 
-    sock = os.environ["PERISCOPE_TMUX_SOCKET"]
     r = subprocess.run(
-        ["tmux", "-L", sock, "capture-pane", "-t", pane_id, "-p"],
+        _tmux_argv("capture-pane", "-t", pane_id, "-p"),
         capture_output=True,
         text=True,
     )

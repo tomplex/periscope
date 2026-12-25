@@ -44,7 +44,14 @@ _start_lock = threading.Lock()
 
 def _tmux_argv(*args: str) -> list[str]:
     sock = os.environ.get("PERISCOPE_TMUX_SOCKET")
-    return ["tmux", *(("-L", sock) if sock else ()), *args]
+    conf = os.environ.get("PERISCOPE_TMUX_CONFIG")
+    # Keep -L before -f so kill_tmux_test_server's `pkill -f "tmux -L <sock>"` matches.
+    return [
+        "tmux",
+        *(("-L", sock) if sock else ()),
+        *(("-f", conf) if conf else ()),
+        *args,
+    ]
 
 
 def tmux(*args: str) -> str:
