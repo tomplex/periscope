@@ -565,6 +565,18 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
 .tama .tama-dog-b { opacity: 0; animation: tama-stride 0.3s steps(1) infinite reverse; }
 .tama .tama-tail { transform-origin: right bottom; animation: tama-wag 0.3s ease-in-out infinite alternate; }
 @keyframes tama-wag { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
+.tama .tama-cat-tail { transform-origin: left bottom; animation: tama-cat-tail 1.8s ease-in-out infinite alternate; }
+@keyframes tama-cat-tail { from { transform: rotate(-7deg); } to { transform: rotate(8deg); } }
+.tama .tama-cat-head { transform-origin: center bottom; animation: tama-cat-head 1.2s ease-in-out infinite; }
+@keyframes tama-cat-head { 50% { transform: translateY(0.35px) rotate(-2deg); } }
+.tama .tama-pet { animation: tama-pet 1.2s ease-in-out infinite; }
+@keyframes tama-pet { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(0.5px, 0.3px); } }
+.tama .tama-purr { animation: tama-purr 2.2s ease-out infinite; }
+@keyframes tama-purr { 0% { transform: translateY(0.8px) scale(0.75); opacity: 0; } 30% { opacity: 0.9; } 100% { transform: translateY(-2.4px) scale(1); opacity: 0; } }
+.tama .tama-yarn-ball { transform-origin: center; animation: tama-yarn-roll 1.4s ease-in-out infinite; }
+@keyframes tama-yarn-roll { 0%, 28%, 100% { transform: translateX(0) rotate(0deg); } 58% { transform: translateX(1.8px) rotate(42deg); } }
+.tama .tama-yarn-paw { animation: tama-yarn-bat 1.4s ease-in-out infinite; }
+@keyframes tama-yarn-bat { 0%, 18%, 55%, 100% { transform: translate(0, 0); } 34% { transform: translate(1.2px, 0.3px); } }
 .tama .tama-water { animation: tama-sway 2s ease-in-out infinite alternate; }
 @keyframes tama-sway { from { transform: translateX(-0.4px); } to { transform: translateX(0.4px); } }
 .tama .tama-ball { animation: tama-bob 1.4s steps(2) infinite; }
