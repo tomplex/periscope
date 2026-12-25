@@ -101,32 +101,25 @@ def _checkout_if_moved() -> dict | None:
 
 
 def refresh_checkout() -> dict | None:
-    """Re-read HEAD and cache whether a restart is pending, so /api/state's
-    summary() stays allocation-cheap without forking git. Call from the prod
-    worker tick."""
+    """Re-read HEAD, and cache it for summary() only when a restart loads
+    another release: each pull of unreleased commits would prompt again. The
+    cache keeps /api/state from forking git. Call from the prod worker tick."""
     global _checkout
-    pending = _checkout_if_moved()
+    checkout = _checkout_if_moved()
     with _LOCK:
-        _checkout = pending
-    return pending
+        _checkout = checkout if checkout and checkout["release"] not in (None, RUNNING["release"]) else None
+    return checkout
 
 
 def version() -> dict:
     """The running version, and the checkout's when HEAD has moved since boot:
     the code on disk then waits for a restart."""
-    global _checkout
-    pending = _checkout_if_moved()
-    if config.is_prod():
-        with _LOCK:
-            _checkout = pending
-    return {"running": RUNNING, "checkout": pending}
+    return {"running": RUNNING, "checkout": refresh_checkout() if config.is_prod() else _checkout_if_moved()}
 
 
-def _checkout_notes(checkout: dict) -> list[dict]:
+def _checkout_notes() -> list[dict]:
     """CHANGELOG.md sections on disk newer than the running server's release,
     so the restart popover can still show what's waiting to load."""
-    if not checkout.get("release") and not RUNNING["release"]:
-        return []
     try:
         changelog = (config.REPO_ROOT / "CHANGELOG.md").read_text(errors="replace")
     except OSError:
@@ -246,7 +239,7 @@ def status() -> dict:
         releases = list(_releases)
         checkout = _checkout
     if not behind and checkout:
-        releases = _checkout_notes(checkout)
+        releases = _checkout_notes()
     return {
         "behind": behind,
         "ahead": ahead,

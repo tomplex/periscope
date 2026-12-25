@@ -180,6 +180,21 @@ def test_refresh_checkout_tracks_restart_pending_for_summary(monkeypatch):
     assert updater.status()["restart_pending"] == expected
 
 
+@pytest.mark.parametrize("described", ["v0.5.0-69-g603135ec", None])
+def test_unreleased_commits_show_in_settings_but_do_not_prompt(monkeypatch, described):
+    """A pull of unreleased commits must not raise the pill or the critter.
+    Settings still says that a restart is pending."""
+    running = {"release": "v0.5.0", "ahead": 1, "sha": "deec049a"}
+    monkeypatch.setattr(updater, "RUNNING", running)
+    monkeypatch.setattr(config, "is_prod", lambda: True)
+    monkeypatch.setattr(updater, "_git", _git_stub({"describe": described, "rev-parse": "603135ec"}))
+    assert updater.version()["checkout"]["sha"] == "603135ec"
+    assert updater.summary()["restart_pending"] is None
+    updater.refresh_checkout()
+    assert updater.summary()["restart_pending"] is None
+    assert updater.status()["restart_pending"] is None
+
+
 def test_refresh_checkout_ignores_unknown_sha(monkeypatch):
     monkeypatch.setattr(updater, "RUNNING", {"release": "v0.5.0", "ahead": 0, "sha": "deec049a"})
     monkeypatch.setattr(updater, "_git", lambda *args, **kwargs: None)
