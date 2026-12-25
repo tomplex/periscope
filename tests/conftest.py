@@ -349,6 +349,8 @@ def tmux_test_server(monkeypatch):
     monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", sock)
     monkeypatch.setenv("PERISCOPE_TMUX_CONFIG", "/dev/null")
     monkeypatch.setenv("PERISCOPE_CLAUDE_EXEC", "cat")  # sits on stdin; window stays alive
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.delenv("TMUX_PANE", raising=False)
     yield sock
     kill_tmux_test_server(sock)
 

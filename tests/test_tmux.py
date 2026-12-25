@@ -798,6 +798,171 @@ def test_tmux_test_server_never_loads_user_tmux_conf(tmux_test_server, monkeypat
     assert tmux_mod.tmux("list-sessions", "-F", "#{session_name}").splitlines() == ["probe"]
     # Positive check that show-options is talking to the live server (tmux's default base-index is 0).
     assert tmux_mod.tmux("show-options", "-gv", "base-index").strip() == "0"
+
+
+@pytest.mark.parametrize(("has_session_rc", "expected_verb"), [(0, "new-window"), (1, "new-session")])
+def test_open_window_chains_options_and_scrubs_only_new_session_with_env(
+    mocker, monkeypatch, has_session_rc, expected_verb
+):
+    monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", "iso-sock")
+    run = mocker.patch.object(tmux_mod, "_run", return_value=(has_session_rc, ""))
+    mut = mocker.patch.object(tmux_mod, "_tmux_mutate", return_value=(True, "@7"))
+    scrub = mocker.patch.object(tmux_mod, "scrub_session_env")
+
+    ok, msg = tmux_mod.open_window(
+        "sess",
+        "/tmp/wt",
+        env=["-e", "CLAUDE_CONFIG_DIR=/c"],
+        name="work",
+        options=[("@periscope_id", "abcd1234"), ("@periscope_opened", "1700 /tmp/wt")],
+    )
+
+    assert (ok, msg) == (True, "@7")
+    run.assert_called_once_with(["tmux", "-L", "iso-sock", "has-session", "-t", "=sess"])
+    args = list(mut.call_args.args)
+    assert args[0] == expected_verb
+    if expected_verb == "new-window":
+        assert "-d" not in args[: args.index(";")]
+    assert args[args.index("-n") + 1] == "work"
+    assert args[args.index("-P") : args.index("-P") + 3] == ["-P", "-F", "#{window_id}"]
+    assert args[-14:] == [
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=sess:",
+        "@periscope_id",
+        "abcd1234",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=sess:",
+        "@periscope_opened",
+        "1700 /tmp/wt",
+    ]
+    if expected_verb == "new-session":
+        scrub.assert_called_once_with("sess")
+    else:
+        scrub.assert_not_called()
+
+
+def test_open_window_create_session_false_and_fmt_none(mocker):
+    run = mocker.patch.object(tmux_mod, "_run")
+    mut = mocker.patch.object(tmux_mod, "_tmux_mutate", return_value=(True, ""))
+    scrub = mocker.patch.object(tmux_mod, "scrub_session_env")
+
+    ok, msg = tmux_mod.open_window(
+        "sess",
+        "/tmp/wt",
+        env=["-e", "CLAUDE_CONFIG_DIR=/c"],
+        name="shell",
+        options=[("@periscope_id", "bbbb2222")],
+        fmt=None,
+        create_session=False,
+    )
+
+    assert (ok, msg) == (True, "")
+    run.assert_not_called()
+    scrub.assert_not_called()
+    assert list(mut.call_args.args) == [
+        "new-window",
+        "-t",
+        "=sess:",
+        "-c",
+        "/tmp/wt",
+        "-e",
+        "CLAUDE_CONFIG_DIR=/c",
+        "-n",
+        "shell",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=sess:",
+        "@periscope_id",
+        "bbbb2222",
+    ]
+
+
+def test_open_window_does_not_scrub_on_failed_new_session_or_empty_env(mocker):
+    mocker.patch.object(tmux_mod, "_run", return_value=(1, ""))
+    scrub = mocker.patch.object(tmux_mod, "scrub_session_env")
+
+    mocker.patch.object(tmux_mod, "_tmux_mutate", return_value=(False, "boom"))
+    assert tmux_mod.open_window("sess", "/tmp", env=["-e", "A=1"]) == (False, "boom")
+    scrub.assert_not_called()
+
+    mocker.patch.object(tmux_mod, "_tmux_mutate", return_value=(True, "@1"))
+    assert tmux_mod.open_window("sess", "/tmp") == (True, "@1")
+    scrub.assert_not_called()
+
+
+@needs_tmux
+@pytest.mark.parametrize("session_exists", [True, False], ids=["new-window", "new-session"])
+def test_open_window_target_isolation_with_tmux_pane_and_prefix_session(
+    tmux_test_server, monkeypatch, tmp_path, session_exists
+):
+    """Explicit `-t =<session>:` on the chained `set-option -w` must land on
+    the newly opened window even when a prefix-colliding session (`<session>-input`)
+    exists and `$TMUX_PANE` points into it."""
+    from periscope import pids
+
+    session = "periscope"
+    prefix_sess = f"{session}-input"
+    ok, pre_pane_id = tmux_mod._tmux_mutate(
+        "new-session",
+        "-d",
+        "-s",
+        prefix_sess,
+        "-n",
+        "ctl",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "sleep 600",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        f"={prefix_sess}:",
+        "@periscope_id",
+        "keep0000",
+    )
+    assert ok and pre_pane_id.startswith("%")
+    if session_exists:
+        ok, _ = tmux_mod._tmux_mutate(
+            "new-session",
+            "-d",
+            "-s",
+            session,
+            "-n",
+            "existing",
+            "sleep 600",
+            ";",
+            "set-option",
+            "-w",
+            "-t",
+            f"={session}:",
+            "@periscope_id",
+            "existing1",
+        )
+        assert ok
+
+    monkeypatch.setenv("TMUX_PANE", pre_pane_id)
+
+    ok, new_wid = tmux_mod.open_window(
+        session, str(tmp_path), name="fresh", options=pids.stamp_options("newpid99", opened_dir=str(tmp_path))
+    )
+    assert ok and new_wid.startswith("@")
+
+    rows = tmux_mod.tmux(
+        "list-windows", "-a", "-F", "#{session_name} #{window_id} #{window_name} #{@periscope_id}"
+    ).splitlines()
+    assert any(r.startswith(f"{prefix_sess} ") and r.endswith(" ctl keep0000") for r in rows), rows
+    if session_exists:
+        assert any(r.startswith(f"{session} ") and r.endswith(" existing existing1") for r in rows), rows
+    assert f"{session} {new_wid} fresh newpid99" in rows
     assert tmux_mod.tmux("show-options", "-gv", "@continuum-restore").strip() == ""
     assert "@continuum-restore" not in tmux_mod.tmux("show-options", "-g")
 

@@ -11,6 +11,7 @@ import pytest
 
 from periscope import agent_processes, prompt_spawn, store, tmux, usage
 from periscope.launch_policy import Launch
+from tests.conftest import needs_tmux
 
 _PROMPT_STEPS = ["load-buffer", "paste-buffer", "send-keys"]
 _AGY_SCREENS = Path(__file__).parent / "fixtures" / "antigravity"
@@ -34,15 +35,15 @@ def _mock_claude_spawn(mocker, *, has_session: bool = True, index: int = 4, wind
         "periscope.prompt_spawn.tmux",
         side_effect=lambda *a: f"{index} %9" if a[:1] == ("display-message",) else "",
     )
-    mocker.patch("periscope.prompt_spawn._run", return_value=(0 if has_session else 1, ""))
+    mocker.patch("periscope.tmux._run", return_value=(0 if has_session else 1, ""))
     mocker.patch("periscope.prompt_spawn.asyncio.sleep", new=AsyncMock())
     mocker.patch("periscope.prompt_spawn._plain_pane_snapshot", return_value="auto mode on")
     mocker.patch("periscope.prompt_spawn.note_focus")
     mocker.patch("periscope.prompt_spawn.note_action")
-    mocker.patch("periscope.prompt_spawn.stamp_new_window", return_value="kid42")
+    mocker.patch("periscope.prompt_spawn.mint_pid", return_value="kid42")
     mocker.patch("periscope.prompt_spawn.set_window_fields")
     mocker.patch("periscope.prompt_spawn.tracks.move_pane")
-    cap = mocker.patch("periscope.prompt_spawn._tmux_mutate", return_value=(True, window_id))
+    cap = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, window_id))
     return cap, tmux_mock
 
 
@@ -56,8 +57,7 @@ def _created_call(cap):
 def test_spawn_claude_with_prompt_pastes_and_tags(mocker, bracketed_paste, tmux_checked):
     mocker.patch.object(usage, "choose_launch", return_value=Launch("b", None, ""))
 
-    _, tmux_mock = _mock_claude_spawn(mocker)
-    stamp = mocker.patch("periscope.prompt_spawn.stamp_new_window", return_value="kid42")
+    cap, tmux_mock = _mock_claude_spawn(mocker)
     move = mocker.patch("periscope.prompt_spawn.tracks.move_pane")
 
     out = asyncio.run(prompt_spawn.spawn_claude_with_prompt("/tmp/wt", "/dev/repo", "do the thing", session="sess"))
@@ -79,14 +79,17 @@ def test_spawn_claude_with_prompt_pastes_and_tags(mocker, bracketed_paste, tmux_
     assert f"--session-id {sid}" in claude_lines[0][3]
     bracketed_paste.assert_called_once_with("@7", "do the thing")
     assert [c.args for c in tmux_checked.call_args_list] == [("send-keys", "-t", "@7", "Enter")]
-    stamp.assert_called_once_with("@7")
+    # `@periscope_id` is chained onto the spawn command — never a follow-up set-option.
+    assert list(_created_call(cap))[-7:] == [";", "set-option", "-w", "-t", "=sess:", "@periscope_id", "kid42"]
+    assert not any(c.args and c.args[0] == "set-option" for c in tmux_mock.call_args_list)
+    assert not any(c.args and c.args[0] == "set-option" for c in cap.call_args_list)
     move.assert_called_once_with("kid42", "/dev/repo")
 
 
 def test_a_claude_window_renumbered_during_the_wait_keeps_its_keys(mocker, bracketed_paste, tmux_checked):
     """If a lower window closes and `renumber-windows` shifts the index from 4 to 2 during
     Claude's startup/consent wait, every post-spawn tmux call (`capture-pane`, consent dismiss,
-    paste, Enter, `stamp_new_window`, `display-message`) must target `@7` rather than `sess:4`
+    paste, Enter, `display-message`) must target `@7` rather than `sess:4`
     or `sess:2`, while focus/action and the return value report the new `sess:2`."""
     mocker.patch.object(usage, "choose_launch", return_value=Launch("default", None, ""))
 
@@ -106,12 +109,12 @@ def test_a_claude_window_renumbered_during_the_wait_keeps_its_keys(mocker, brack
 
     mocker.patch("periscope.prompt_spawn.tmux", side_effect=fake_tmux)
     mocker.patch("periscope.tmux.tmux", side_effect=fake_tmux)
-    mocker.patch("periscope.prompt_spawn._run", return_value=(0, ""))
-    mocker.patch("periscope.prompt_spawn._tmux_mutate", return_value=(True, "@7"))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mut = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@7"))
     mocker.patch("periscope.prompt_spawn.asyncio.sleep", new=AsyncMock())
     focus = mocker.patch("periscope.prompt_spawn.note_focus")
     action = mocker.patch("periscope.prompt_spawn.note_action")
-    stamp = mocker.patch("periscope.prompt_spawn.stamp_new_window", return_value="kid42")
+    mocker.patch("periscope.prompt_spawn.mint_pid", return_value="kid42")
     mocker.patch("periscope.prompt_spawn.set_window_fields")
     mocker.patch("periscope.prompt_spawn.tracks.move_pane")
 
@@ -126,10 +129,11 @@ def test_a_claude_window_renumbered_during_the_wait_keeps_its_keys(mocker, brack
     assert any(c[0] == "capture-pane" and c[2] == "@7" for c in tmux_calls)
     assert ("send-keys", "-t", "@7", "Enter") in tmux_calls  # consent dismiss
     assert ("display-message", "-t", "@7", "-p", "#{window_index} #{pane_id}") in tmux_calls
+    assert not any(c[0] == "set-option" for c in tmux_calls)
+    assert list(_created_call(mut))[-7:] == [";", "set-option", "-w", "-t", "=sess:", "@periscope_id", "kid42"]
 
     bracketed_paste.assert_called_once_with("@7", "go")
     assert [c.args for c in tmux_checked.call_args_list] == [("send-keys", "-t", "@7", "Enter")]
-    stamp.assert_called_once_with("@7")
     # Focus/action recency maps are keyed on session:index and receive the post-renumber slot.
     focus.assert_called_once_with("sess:2")
     action.assert_called_once_with("sess:2")
@@ -142,18 +146,20 @@ def test_a_claude_window_renumbered_during_the_wait_kills_by_window_id_on_failur
     `kill-window` must still target `@7`, never the stale `sess:4`."""
     mocker.patch.object(usage, "choose_launch", return_value=Launch("default", None, ""))
     mocker.patch("periscope.prompt_spawn.tmux", return_value="")
-    mocker.patch("periscope.prompt_spawn._run", return_value=(0, ""))
-    mocker.patch("periscope.prompt_spawn._tmux_mutate", return_value=(True, "@7"))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@7"))
     mocker.patch("periscope.prompt_spawn.asyncio.sleep", new=AsyncMock())
     mocker.patch("periscope.prompt_spawn._plain_pane_snapshot", return_value="auto mode on")
-    stamp = mocker.patch("periscope.prompt_spawn.stamp_new_window")
+    set_fields = mocker.patch("periscope.prompt_spawn.set_window_fields")
+    move = mocker.patch("periscope.prompt_spawn.tracks.move_pane")
     bracketed_paste.side_effect = RuntimeError("tmux paste-buffer failed: boom")
 
     with pytest.raises(prompt_spawn.SpawnFailed, match="boom"):
-        asyncio.run(prompt_spawn.spawn_claude_with_prompt("/tmp/wt", None, "go", session="sess"))
+        asyncio.run(prompt_spawn.spawn_claude_with_prompt("/tmp/wt", "tk1", "go", session="sess", name="worker"))
 
     assert [c.args for c in tmux_checked.call_args_list] == [("kill-window", "-t", "@7")]
-    stamp.assert_not_called()
+    set_fields.assert_not_called()
+    move.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -171,11 +177,12 @@ def test_spawn_claude_with_prompt_kills_the_window_when_the_prompt_is_not_delive
     # A Claude whose prompt was not submitted must not stay behind a spawn its caller reports as failed.
     mocker.patch.object(usage, "choose_launch", return_value=Launch("default", None, ""))
     mocker.patch("periscope.prompt_spawn.tmux", return_value="")
-    mocker.patch("periscope.prompt_spawn._run", return_value=(0, ""))
-    mocker.patch("periscope.prompt_spawn._tmux_mutate", return_value=(True, "@7"))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@7"))
     mocker.patch("periscope.prompt_spawn.asyncio.sleep", new=AsyncMock())
     mocker.patch("periscope.prompt_spawn._plain_pane_snapshot", return_value="auto mode on")
-    stamp = mocker.patch("periscope.prompt_spawn.stamp_new_window")
+    set_fields = mocker.patch("periscope.prompt_spawn.set_window_fields")
+    move = mocker.patch("periscope.prompt_spawn.tracks.move_pane")
     # The real load, paste, Enter and kill, over a tmux that fails `command`.
     bracketed_paste.side_effect = tmux.bracketed_paste
     tmux_checked.side_effect = tmux._tmux_checked
@@ -192,11 +199,12 @@ def test_spawn_claude_with_prompt_kills_the_window_when_the_prompt_is_not_delive
     mocker.patch("periscope.tmux.subprocess.run", side_effect=run)
 
     with pytest.raises(prompt_spawn.SpawnFailed, match=f"tmux {command} failed: {error}"):
-        asyncio.run(prompt_spawn.spawn_claude_with_prompt("/tmp/wt", None, "go", session="sess"))
+        asyncio.run(prompt_spawn.spawn_claude_with_prompt("/tmp/wt", "tk1", "go", session="sess", name="worker"))
     # Nothing between the failed step and the kill.
     assert ran == [*_PROMPT_STEPS[: _PROMPT_STEPS.index(command) + 1], "kill-window"]
     assert tmux_checked.call_args.args == ("kill-window", "-t", "@7")
-    stamp.assert_not_called()
+    set_fields.assert_not_called()
+    move.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -213,8 +221,8 @@ def test_spawn_claude_with_prompt_raises_spawn_failed_when_the_kill_fails_too(
     # The route maps only SpawnFailed to 502: any other error is a bare 500.
     mocker.patch.object(usage, "choose_launch", return_value=Launch("default", None, ""))
     mocker.patch("periscope.prompt_spawn.tmux", return_value="")
-    mocker.patch("periscope.prompt_spawn._run", return_value=(0, ""))
-    mocker.patch("periscope.prompt_spawn._tmux_mutate", return_value=(True, "@7"))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@7"))
     mocker.patch("periscope.prompt_spawn.asyncio.sleep", new=AsyncMock())
     mocker.patch("periscope.prompt_spawn._plain_pane_snapshot", return_value="auto mode on")
     bracketed_paste.side_effect = RuntimeError("tmux load-buffer failed: timed out after 5 s")
@@ -242,52 +250,90 @@ def test_spawn_claude_with_prompt_skips_track_when_none(mocker):
 def test_spawn_claude_with_prompt_raises_on_tmux_failure(mocker):
     mocker.patch.object(usage, "choose_launch", return_value=Launch("default", None, ""))
 
-    mocker.patch("periscope.prompt_spawn._run", return_value=(0, ""))
-    mocker.patch("periscope.prompt_spawn._tmux_mutate", return_value=(False, "boom"))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", return_value=(False, "boom"))
     with pytest.raises(prompt_spawn.SpawnFailed, match="boom"):
         asyncio.run(prompt_spawn.spawn_claude_with_prompt("/tmp/wt", None, "go", session="sess"))
 
 
-# --- _new_window & _stamp_spawned invariants ---
+# --- _new_window & _finalize_spawned invariants ---
 
 
 @pytest.mark.parametrize(("has_session_rc", "expected_verb"), [(0, "new-window"), (1, "new-session")])
-def test_new_window_requests_window_id_and_honours_socket(mocker, monkeypatch, has_session_rc, expected_verb):
+def test_new_window_requests_window_id_stamps_pid_and_honours_socket(
+    mocker, monkeypatch, has_session_rc, expected_verb
+):
     monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", "iso-sock")
-    run = mocker.patch("periscope.prompt_spawn._run", return_value=(has_session_rc, ""))
-    mut = mocker.patch("periscope.prompt_spawn._tmux_mutate", return_value=(True, "@7"))
+    run = mocker.patch("periscope.tmux._run", return_value=(has_session_rc, ""))
+    mut = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@7"))
+    mocker.patch("periscope.prompt_spawn.mint_pid", return_value="abcd1234")
 
-    wid = prompt_spawn._new_window("sess", "/tmp/wt", "work", [])
+    wid, pid = prompt_spawn._new_window("sess", "/tmp/wt", "work", [])
 
-    assert wid == "@7"
+    assert (wid, pid) == ("@7", "abcd1234")
     run.assert_called_once_with(["tmux", "-L", "iso-sock", "has-session", "-t", "=sess"])
     args = mut.call_args.args
     assert args[0] == expected_verb
     p_idx = args.index("-P")
     assert args[p_idx : p_idx + 3] == ("-P", "-F", "#{window_id}")
+    assert list(args)[-7:] == [";", "set-option", "-w", "-t", "=sess:", "@periscope_id", "abcd1234"]
 
 
 @pytest.mark.parametrize("bad_msg", ["", "4", "nope"])
 def test_new_window_rejects_malformed_tmux_output(mocker, bad_msg):
-    mocker.patch("periscope.prompt_spawn._run", return_value=(0, ""))
-    mocker.patch("periscope.prompt_spawn._tmux_mutate", return_value=(True, bad_msg))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, bad_msg))
     with pytest.raises(prompt_spawn.SpawnFailed, match="unexpected window id"):
         prompt_spawn._new_window("sess", "/tmp/wt", None, [])
 
 
+@needs_tmux
+@pytest.mark.parametrize("session_exists", [True, False], ids=["new-window", "new-session"])
+def test_new_window_stamps_pid_in_tmux(tmp_path, tmux_test_server, session_exists):
+    pre_sess = "sess" if session_exists else "other"
+    ok, pre_wid = tmux._tmux_mutate(
+        "new-session",
+        "-d",
+        "-s",
+        pre_sess,
+        "-n",
+        "existing",
+        "-P",
+        "-F",
+        "#{window_id}",
+        "sleep 600",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        f"={pre_sess}:",
+        "@periscope_id",
+        "keep0000",
+    )
+    assert ok and pre_wid.startswith("@")
+
+    wid, pid = prompt_spawn._new_window("sess", str(tmp_path), "worker", [])
+
+    rows = tmux.tmux("list-windows", "-a", "-F", "#{session_name} #{window_id} #{@periscope_id}").splitlines()
+    assert f"sess {wid} {pid}" in rows
+    assert f"{pre_sess} {pre_wid} keep0000" in rows
+
+
 @pytest.mark.parametrize("meta", ["", " %9", "oops %9"])
-def test_stamp_spawned_raises_when_window_vanished(mocker, meta):
+def test_finalize_spawned_raises_when_window_vanished(mocker, meta):
     mocker.patch("periscope.prompt_spawn.tmux", return_value=meta)
     focus = mocker.patch("periscope.prompt_spawn.note_focus")
     action = mocker.patch("periscope.prompt_spawn.note_action")
-    stamp = mocker.patch("periscope.prompt_spawn.stamp_new_window")
+    set_fields = mocker.patch("periscope.prompt_spawn.set_window_fields")
+    move = mocker.patch("periscope.prompt_spawn.tracks.move_pane")
 
-    with pytest.raises(prompt_spawn.SpawnFailed, match="vanished before stamping"):
-        prompt_spawn._stamp_spawned("sess", "@7", None, None)
+    with pytest.raises(prompt_spawn.SpawnFailed, match="vanished before finalizing"):
+        prompt_spawn._finalize_spawned("sess", "@7", "kid42", "work", "tk1")
 
     focus.assert_not_called()
     action.assert_not_called()
-    stamp.assert_not_called()
+    set_fields.assert_not_called()
+    move.assert_not_called()
 
 
 # --- account / model / effort routing and session-env scrubbing ---
@@ -420,12 +466,12 @@ def _mock_agy_spawn(mocker, *screens: str, index: int = 4):
 
     tmux_mock = mocker.patch("periscope.prompt_spawn.tmux", side_effect=fake_tmux)
     mocker.patch("periscope.tmux.tmux", new=tmux_mock)
-    mocker.patch("periscope.prompt_spawn._run", return_value=(0, ""))  # has-session ok
-    mocker.patch("periscope.prompt_spawn._tmux_mutate", return_value=(True, "@7"))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))  # has-session ok
+    mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@7"))
     mocker.patch("periscope.prompt_spawn.asyncio.sleep", new=AsyncMock())
     mocker.patch("periscope.prompt_spawn.note_focus")
     mocker.patch("periscope.prompt_spawn.note_action")
-    mocker.patch("periscope.prompt_spawn.stamp_new_window", return_value="kid42")
+    mocker.patch("periscope.prompt_spawn.mint_pid", return_value="kid42")
     mocker.patch("periscope.prompt_spawn.set_window_fields")
     mocker.patch("periscope.prompt_spawn.tracks.move_pane")
     return tmux_mock
@@ -472,8 +518,8 @@ def test_a_trusted_agy_trusts_its_folder_for_this_run(mocker, monkeypatch):
 
 def test_an_agy_window_renumbered_during_the_wait_keeps_its_keys(mocker, monkeypatch, bracketed_paste, tmux_checked):
     """renumber-windows moved agy from sess:4 to sess:3 while it signed in: every post-spawn tmux
-    call (`send-keys`, `capture-pane`, `display-message` for index/pane_id/pane_pid, paste, Enter,
-    `stamp_new_window`) must target `@7`, while focus/action and the answer name `sess:3`."""
+    call (`send-keys`, `capture-pane`, `display-message` for index/pane_id/pane_pid, paste, Enter)
+    must target `@7`, while focus/action and the answer name `sess:3`."""
     tmux_mock = _mock_agy_spawn(mocker, "1.5.24/login", "1.6.1/idle", index=3)
     mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
     monkeypatch.setattr(prompt_spawn, "AGY_CONVERSATION_WAIT_S", 0.0)
@@ -489,10 +535,19 @@ def test_an_agy_window_renumbered_during_the_wait_keeps_its_keys(mocker, monkeyp
     assert any(c[0] == "capture-pane" and c[2] == "@7" for c in tmux_calls)
     assert ("display-message", "-t", "@7", "-p", "#{window_index} #{pane_id}") in tmux_calls
     assert ("display-message", "-t", "@7", "-p", "#{pane_pid}") in tmux_calls
+    assert not any(c[0] == "set-option" for c in tmux_calls)
+    assert list(_created_call(tmux._tmux_mutate))[-7:] == [
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=sess:",
+        "@periscope_id",
+        "kid42",
+    ]
 
     bracketed_paste.assert_called_once_with("@7", "go")
     assert [c.args for c in tmux_checked.call_args_list] == [("send-keys", "-t", "@7", "Enter")]
-    prompt_spawn.stamp_new_window.assert_called_once_with("@7")
     prompt_spawn.note_focus.assert_called_once_with("sess:3")
     prompt_spawn.note_action.assert_called_once_with("sess:3")
 

@@ -36,14 +36,14 @@ def _patch_layout(monkeypatch, *, has_session: bool = True) -> list[tuple]:
 
     def fake_mutate(*args):
         calls.append(args)
-        if args[0] == "has-session":
-            return has_session, ""
         return True, "@9"
 
+    minted = iter(["aaaa1111", "bbbb2222"])
+    monkeypatch.setattr(tmux_mod, "_run", lambda cmd, **k: (0 if has_session else 1, ""))
     monkeypatch.setattr(worktree_spawn, "_tmux_mutate", fake_mutate)
     monkeypatch.setattr(tmux_mod, "_tmux_mutate", fake_mutate)
     monkeypatch.setattr(worktree_spawn, "tmux", lambda *a, **k: "9")
-    monkeypatch.setattr(pids, "stamp_new_window", lambda target, **_: f"pid{target}")
+    monkeypatch.setattr(pids, "mint_pid", lambda: next(minted))
     monkeypatch.setattr(tmux_mod, "dismiss_dev_channels_consent_bg", lambda *a: None)
     return calls
 
@@ -124,25 +124,148 @@ def test_layout_two_window_scrubs_new_session_env(monkeypatch):
     )
 
 
+@pytest.mark.parametrize("has_session", [True, False], ids=["new-window", "new-session"])
+def test_layout_two_window_chains_stamps_on_both_windows(monkeypatch, has_session):
+    """Both the agent window and the sibling shell window must stamp
+    `@periscope_id` and `@periscope_opened` in the same tmux command that opens
+    each window — never a follow-up `set-option`."""
+    from periscope import pids
+    from periscope.worktree_spawn import _layout_two_window
+
+    calls = _patch_layout(monkeypatch, has_session=has_session)
+    tmux_calls: list[tuple] = []
+    monkeypatch.setattr("periscope.worktree_spawn.tmux", lambda *a, **k: (tmux_calls.append(a), "9")[1])
+    monkeypatch.setattr(pids.time, "time", lambda: 1700000000.0)
+
+    claude_pid, shell_pid = _layout_two_window("sess", "/tmp/my repo")
+
+    assert (claude_pid, shell_pid) == ("aaaa1111", "bbbb2222")
+    created = _created(calls)
+    assert len(created) == 2
+    assert created[0][0] == ("new-window" if has_session else "new-session")
+    assert created[1][0] == "new-window"
+    # Shell window drops dead `-P -F #{window_id}` flags (its window id is unused).
+    assert "-P" not in created[1] and "-F" not in created[1]
+    assert list(created[0])[-14:] == [
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=sess:",
+        "@periscope_id",
+        "aaaa1111",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=sess:",
+        "@periscope_opened",
+        "1700000000 /tmp/my repo",
+    ]
+    assert list(created[1])[-14:] == [
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=sess:",
+        "@periscope_id",
+        "bbbb2222",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=sess:",
+        "@periscope_opened",
+        "1700000000 /tmp/my repo",
+    ]
+    assert not any(c and c[0] == "set-option" for c in calls)
+    assert not any(c and c[0] == "set-option" for c in tmux_calls)
+
+
+def test_layout_two_window_returns_empty_shell_pid_when_shell_window_fails(monkeypatch, caplog):
+    """When the agent window succeeds and the sibling shell `new-window` fails,
+    `_layout_two_window` keeps the agent window and returns `(agent_pid, "")`."""
+    from periscope import pids, worktree_spawn
+    from periscope import tmux as tmux_mod
+
+    minted = iter(["aaaa1111", "bbbb2222"])
+    monkeypatch.setattr(pids, "mint_pid", lambda: next(minted))
+    monkeypatch.setattr(tmux_mod, "_run", lambda *a, **k: (0, ""))
+    monkeypatch.setattr(worktree_spawn, "tmux", lambda *a, **k: "9")
+    monkeypatch.setattr(tmux_mod, "dismiss_dev_channels_consent_bg", lambda *a: None)
+
+    def fake_mutate(*args):
+        if args[0] == "new-window" and "-n" in args and args[args.index("-n") + 1] == "shell":
+            return False, "no space"
+        return True, "@9"
+
+    monkeypatch.setattr(worktree_spawn, "_tmux_mutate", fake_mutate)
+    monkeypatch.setattr(tmux_mod, "_tmux_mutate", fake_mutate)
+
+    with caplog.at_level("WARNING", logger="periscope"):
+        claude_pid, shell_pid = worktree_spawn._layout_two_window("sess", "/tmp")
+
+    assert (claude_pid, shell_pid) == ("aaaa1111", "")
+    assert "no space" in caplog.text
+
+
 @needs_tmux
-def test_layout_two_window_stamps_both_windows(tmp_git_repo, tmux_test_server):
+@pytest.mark.parametrize("session_exists", [True, False], ids=["new-window", "new-session"])
+def test_layout_two_window_stamps_both_windows(tmp_git_repo, tmux_test_server, session_exists):
     from periscope import config
-    from periscope.tmux import tmux
+    from periscope.tmux import _tmux_mutate, tmux
     from periscope.worktree_spawn import _layout_two_window
 
     session = config.MANAGED_SESSION
+    # Pre-existing windows in both this session (when it exists) and another
+    # must keep their own `@periscope_id` when `_layout_two_window` adds the new pair.
+    if session_exists:
+        assert _tmux_mutate(
+            "new-session",
+            "-d",
+            "-s",
+            session,
+            "-n",
+            "existing",
+            ";",
+            "set-option",
+            "-w",
+            "-t",
+            f"={session}:",
+            "@periscope_id",
+            "keep0000",
+        )[0]
+    assert _tmux_mutate(
+        "new-session",
+        "-d",
+        "-s",
+        "other",
+        "-n",
+        "other",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=other:",
+        "@periscope_id",
+        "other000",
+    )[0]
+
     claude_pid, shell_pid = _layout_two_window(session, str(tmp_git_repo))
     assert claude_pid and shell_pid and claude_pid != shell_pid
     # Under one shared session there can be many windows named "claude"/"shell",
     # so look up the stamped ids by window id, not by session:name (ambiguous).
     stamped = {}
-    for row in tmux("list-windows", "-t", session, "-F", "#{window_id} #{@periscope_id}").split("\n"):
+    for row in tmux("list-windows", "-a", "-F", "#{session_name}:#{window_id} #{@periscope_id}").split("\n"):
         if not row.strip():
             continue
         wid, _, pid = row.partition(" ")
         stamped[wid] = pid.strip()
     pids = [p for p in stamped.values() if p]
     assert claude_pid in pids and shell_pid in pids
+    assert "other000" in pids
+    if session_exists:
+        assert "keep0000" in pids
     # Both also record where they were opened: their live cwd reads wrong while
     # their shells run the rc, and open_ops' create-or-focus needs the answer.
     opened = tmux("list-windows", "-t", session, "-F", "#{@periscope_opened}").split("\n")

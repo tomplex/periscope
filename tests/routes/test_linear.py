@@ -573,6 +573,7 @@ RESUMED = {
     "session": "resumes",
     "index": 3,
     "target": "resumes:3",
+    "pid": "r1",
     "mode": "resume",
     "resumed_session_id": SID,
 }
@@ -596,12 +597,7 @@ def git(mocker):
 
 
 @pytest.fixture
-def stamp(mocker):
-    return mocker.patch("periscope.pids.stamp_new_window", return_value="r1")
-
-
-@pytest.fixture
-def resume(mocker, stamp):
+def resume(mocker):
     """The dashboard's resume path; it never reaches tmux."""
     from periscope.launch_policy import Launch
 
@@ -609,7 +605,7 @@ def resume(mocker, stamp):
     return mocker.patch("periscope.resume.resume_claude", return_value=dict(RESUMED))
 
 
-def test_resume_opens_the_session_again_and_links_the_ticket(client, transcript, git, resume, stamp, email, tmp_path):
+def test_resume_opens_the_session_again_and_links_the_ticket(client, transcript, git, resume, email, tmp_path):
     r = client.post("/api/linear/resume", json=RESUME_BODY)
     assert r.status_code == 200
     assert r.json() == {
@@ -623,16 +619,49 @@ def test_resume_opens_the_session_again_and_links_the_ticket(client, transcript,
     assert args == ("resumes", SID)
     assert kwargs == {"account": "b"}
     git.assert_called_once_with(str(tmp_path))
-    stamp.assert_called_once_with("resumes:3")
     email.assert_called_once_with("b")
     assert store.get_window("r1") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it"}
 
 
-def test_an_idle_closed_session_comes_back_with_its_pid(client, transcript, git, resume, stamp):
+def test_an_idle_closed_session_comes_back_with_its_pid(client, transcript, git, resume):
     resume.return_value = {**RESUMED, "pid": "old1"}
     assert client.post("/api/linear/resume", json=RESUME_BODY).json()["pid"] == "old1"
-    stamp.assert_not_called()
     assert store.get_window("old1") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it"}
+
+
+def test_linear_resume_chains_stamp_through_resume_claude(client, git, email, tmp_path, mocker):
+    """End-to-end wiring: `/api/linear/resume` → real `resume.resume_claude`
+    → `tmux.open_window` chains `set-option -w -t =resumes: @periscope_id <pid>`
+    and issues no standalone `set-option`."""
+    import os
+    import time
+
+    from periscope import turns
+    from periscope.launch_policy import Launch
+
+    path = tmp_path / f"{SID}.jsonl"
+    path.write_text(json.dumps({"type": "user", "cwd": str(tmp_path)}) + "\n")
+    os.utime(path, (time.time() - 300, time.time() - 300))
+
+    calls: list[tuple] = []
+    mocker.patch("periscope.turns.jsonl_for_session", return_value=path)
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=path)
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    mocker.patch("periscope.usage.choose_launch", return_value=Launch("b", None, ""))
+    mocker.patch("periscope.resume.mint_pid", return_value="lin12345")
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", side_effect=lambda *a: (calls.append(a), (True, "3"))[1])
+    mocker.patch("periscope.tmux.send_launch_cmd")
+    mocker.patch.dict(turns._resuming, clear=True)
+
+    r = client.post("/api/linear/resume", json=RESUME_BODY)
+
+    assert r.status_code == 200 and r.json()["pid"] == "lin12345"
+    spawn = next(list(c) for c in calls if c[0] in ("new-window", "new-session"))
+    assert spawn[-7:] == [";", "set-option", "-w", "-t", "=resumes:", "@periscope_id", "lin12345"]
+    assert not any(c[0] == "set-option" for c in calls)
+    assert store.get_window("lin12345") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it"}
 
 
 def test_a_claude_on_the_start_branch_is_reported_not_resumed(client, windows, transcript, git, resume):

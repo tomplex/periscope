@@ -47,7 +47,7 @@ from periscope.panes import (
     note_action,
     note_focus,
 )
-from periscope.pids import stamp_new_window
+from periscope.pids import mint_pid, stamp_options
 from periscope.pids import window_by_pid as _resolve_window_by_pid
 from periscope.tmux import _run, _tmux_mutate, tmux
 from periscope.turns import session_id_for_pane
@@ -149,44 +149,17 @@ def _window_new_plain(
     # Everything lives in one session. Create it lazily, else add a window.
     # Capture the STABLE #{window_id} (-P -F), never the index — with one
     # session under `renumber-windows on`, indices drift the moment any window
-    # closes. Target MANAGED_SESSION with `=` (exact match): a bare `-t periscope`
-    # PREFIX-matches sibling sessions (e.g. periscope-input).
-    code, _ = _run(["tmux", "has-session", "-t", f"={MANAGED_SESSION}"])
-    if code != 0:
-        ok, msg = _tmux_mutate(
-            "new-session",
-            "-d",
-            "-s",
-            MANAGED_SESSION,
-            "-c",
-            cwd,
-            *tmux_mod.env_args(config_dir, profile_env, model_env),
-            "-P",
-            "-F",
-            "#{window_id}",
-        )
-        if not ok:
-            raise HTTPException(500, f"failed to create session '{MANAGED_SESSION}': {msg}")
-        # `new-session -e` sets the SESSION env, so without this every later
-        # window in the one shared session inherits this account — silently
-        # billing account-A panes to account B — and this profile. This window
-        # already forked with the values; `new-window -e` has no such spillover.
-        if config_dir or profile_env or model_env:
-            tmux_mod.scrub_session_env(MANAGED_SESSION)
-    else:
-        ok, msg = _tmux_mutate(
-            "new-window",
-            "-t",
-            f"={MANAGED_SESSION}:",
-            "-c",
-            cwd,
-            *tmux_mod.env_args(config_dir, profile_env, model_env),
-            "-P",
-            "-F",
-            "#{window_id}",
-        )
-        if not ok:
-            raise HTTPException(500, msg)
+    # closes. `open_window` stamps `@periscope_id` in the same tmux command so
+    # a poll cannot see the window unstamped and race ahead with a different id.
+    new_pid = mint_pid()
+    ok, msg = tmux_mod.open_window(
+        MANAGED_SESSION,
+        cwd,
+        env=tmux_mod.env_args(config_dir, profile_env, model_env),
+        options=stamp_options(new_pid),
+    )
+    if not ok:
+        raise HTTPException(500, msg)
     window_id = msg.strip()
     if not window_id.startswith("@"):
         raise HTTPException(500, f"tmux returned unexpected window id: {msg!r}")
@@ -198,9 +171,6 @@ def _window_new_plain(
         index = int(index_s)
     except ValueError:
         raise HTTPException(500, f"tmux returned unexpected index: {index_s!r}") from None
-    # Tag by the durable @periscope_id — stamp the brand-new window now rather
-    # than waiting for the next poll's resolve_pids.
-    new_pid = stamp_new_window(window_id)
     tracks.move_pane(new_pid, track_id)
 
     target = f"{MANAGED_SESSION}:{index}"
@@ -436,12 +406,9 @@ def pane_move_account(pid: str, account: str, force: bool = False):
     )
     target = result["target"]
     new_pane_id = tmux("display-message", "-t", target, "-p", "#{pane_id}").strip()
-    # Mint a guaranteed-unique id rather than resolving: a brand-new window has
-    # no stamp, and resolving one window with an empty taken-set lets the rebind
-    # pass match it to the ORIGINAL pane's entry on (branch, cwd) — which here
-    # is always the same pair — stealing that pid. Same reasoning as
-    # channels._do_spawn_claude_tool.
-    new_pid = stamp_new_window(target)
+    # `resume_claude` stamped a fresh `@periscope_id` in the spawn command
+    # (the original pane is live, so any stale closed record was cleared).
+    new_pid = result["pid"]
     if new_pid:
         # Land it next to where it came from. `resumes` is plumbing and the rail
         # is track-anchored, so without the re-tag the moved session shows up in

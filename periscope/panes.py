@@ -430,7 +430,7 @@ def list_windows() -> list[dict]:
                 "window_id": p["window_id"],
                 "pane_pid": p["pane_pid"],
                 "current_command": p["pane_current_command"],
-                # "<epoch> <dir>" on windows an open created (pids.stamp_new_window);
+                # "<epoch> <dir>" on windows an open created (pids.stamp_options);
                 # open_ops trusts it over the live cwd while the pane is fresh.
                 "opened": p["@periscope_opened"],
                 "panes": int(p["window_panes"] or 0),
