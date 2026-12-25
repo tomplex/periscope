@@ -7,13 +7,13 @@ tmux's own grid even when bytes are dropped.
 """
 
 import asyncio
-import shutil
 import subprocess
 import uuid
 
 import pytest
 
 import periscope.tmux_mirror as tmux_mirror
+from periscope.tmux import _tmux_argv
 from periscope.tmux_mirror import (
     QUIESCE_S,
     ControlParser,
@@ -30,7 +30,7 @@ from periscope.tmux_mirror import (
     decode_octal,
     snapshot_from_replies,
 )
-from tests.conftest import kill_tmux_test_server
+from tests.conftest import needs_tmux
 
 # --- ControlParser ---
 
@@ -419,20 +419,10 @@ def test_unsubscribe_last_viewer_arms_linger():
 
 # --- integration: real tmux, pyte as the client-side oracle ---
 
-# Unique per run: concurrent suites (parallel worktrees/agents) on a fixed
-# socket name kill each other's test servers via the finally kill-server,
-# surfacing as phantom integration failures.
-TEST_SOCKET = f"periscope-mirror-test-{uuid.uuid4().hex[:8]}"
-needs_tmux = pytest.mark.skipif(not shutil.which("tmux"), reason="tmux not installed")
-
 
 def _t(*args):
-    # -f /dev/null: the first _t() call boots a fresh server on the test
-    # socket, which would otherwise source ~/.tmux.conf — on a host with
-    # tmux-continuum restore-on-start, that resurrects the user's entire
-    # real session layout (claude processes included) onto the test server.
     return subprocess.run(
-        ["tmux", "-L", TEST_SOCKET, "-f", "/dev/null", *args],
+        _tmux_argv(*args),
         capture_output=True,
         text=True,
         check=False,
@@ -484,127 +474,119 @@ async def _drain(sub, seconds):
 
 
 @needs_tmux
-def test_oracle_mirror_matches_tmux_grid(monkeypatch):
-    monkeypatch.setattr(tmux_mirror, "_TMUX", ("tmux", "-L", TEST_SOCKET))
+def test_oracle_mirror_matches_tmux_grid(tmux_test_server):
     import pyte
 
     name, pane_id = _mk_session()
 
     async def drive():
-        sub = await tmux_mirror.subscribe(name, pane_id, size=SESSION_PANE)
-        async with sub:
-            _t("send-keys", "-t", pane_id, "printf '\\033[31mRED\\033[0m line\\n'; seq 1 30", "Enter")
-            chunks = await _drain(sub, 2.0)  # includes ≥1 reconcile frame
-            screen = pyte.Screen(80, 24)
-            _feed_pyte(screen, chunks)
-            assert _grids_equal(screen, pane_id), f"pyte:\n{chr(10).join(screen.display)}"
-        await tmux_mirror.shutdown()
+        try:
+            sub = await tmux_mirror.subscribe(name, pane_id, size=SESSION_PANE)
+            async with sub:
+                _t("send-keys", "-t", pane_id, "printf '\\033[31mRED\\033[0m line\\n'; seq 1 30", "Enter")
+                chunks = await _drain(sub, 2.0)  # includes ≥1 reconcile frame
+                screen = pyte.Screen(80, 24)
+                _feed_pyte(screen, chunks)
+                assert _grids_equal(screen, pane_id), f"pyte:\n{chr(10).join(screen.display)}"
+        finally:
+            await tmux_mirror.shutdown()
 
-    try:
-        asyncio.run(drive())
-    finally:
-        kill_tmux_test_server(TEST_SOCKET)
+    asyncio.run(drive())
 
 
 @needs_tmux
-def test_thesis_byte_drops_converge_after_reconcile(monkeypatch):
+def test_thesis_byte_drops_converge_after_reconcile(tmux_test_server):
     """The design's reason to exist, as an assertion: drop chunks from the
     relay, and the grid still converges because a reconcile frame is
     blindly idempotent."""
-    monkeypatch.setattr(tmux_mirror, "_TMUX", ("tmux", "-L", TEST_SOCKET))
     import pyte
 
     name, pane_id = _mk_session()
 
     async def drive():
-        sub = await tmux_mirror.subscribe(name, pane_id, size=SESSION_PANE)
-        async with sub:
-            _t("send-keys", "-t", pane_id, "seq 100 140", "Enter")
-            burst = await _drain(sub, 1.0)
-            # The burst contains reconcile frames too (connect-time +
-            # quiesce). Drop deterministically and grid-affectingly:
-            # exclude ALL frames (they start with the 1049 mode prefix),
-            # then drop the LAST output chunk — it carries the final
-            # lines/prompt, which are on the final grid. Index-mod
-            # dropping would flake: a surviving frame self-heals the
-            # control, and early drops only lose lines that scroll away.
-            outs = [c for c in burst if not c.startswith(b"\x1b[?1049")]
-            kept = outs[:-1]
-            sub.request_reconcile()
-            heal = await _drain(sub, 1.0)
-            screen = pyte.Screen(80, 24)
-            _feed_pyte(screen, kept + heal)
-            assert _grids_equal(screen, pane_id)
+        try:
+            sub = await tmux_mirror.subscribe(name, pane_id, size=SESSION_PANE)
+            async with sub:
+                _t("send-keys", "-t", pane_id, "seq 100 140", "Enter")
+                burst = await _drain(sub, 1.0)
+                # The burst contains reconcile frames too (connect-time +
+                # quiesce). Drop deterministically and grid-affectingly:
+                # exclude ALL frames (they start with the 1049 mode prefix),
+                # then drop the LAST output chunk — it carries the final
+                # lines/prompt, which are on the final grid. Index-mod
+                # dropping would flake: a surviving frame self-heals the
+                # control, and early drops only lose lines that scroll away.
+                outs = [c for c in burst if not c.startswith(b"\x1b[?1049")]
+                kept = outs[:-1]
+                sub.request_reconcile()
+                heal = await _drain(sub, 1.0)
+                screen = pyte.Screen(80, 24)
+                _feed_pyte(screen, kept + heal)
+                assert _grids_equal(screen, pane_id)
 
-            # Control: without the healing frames, the dropped tail DOES
-            # corrupt — proving the reconcile is what fixes it.
-            corrupt = pyte.Screen(80, 24)
-            _feed_pyte(corrupt, kept)
-            assert not _grids_equal(corrupt, pane_id)
-        await tmux_mirror.shutdown()
+                # Control: without the healing frames, the dropped tail DOES
+                # corrupt — proving the reconcile is what fixes it.
+                corrupt = pyte.Screen(80, 24)
+                _feed_pyte(corrupt, kept)
+                assert not _grids_equal(corrupt, pane_id)
+        finally:
+            await tmux_mirror.shutdown()
 
-    try:
-        asyncio.run(drive())
-    finally:
-        kill_tmux_test_server(TEST_SOCKET)
+    asyncio.run(drive())
 
 
 @needs_tmux
-def test_two_subscribers_multiplex(monkeypatch):
-    monkeypatch.setattr(tmux_mirror, "_TMUX", ("tmux", "-L", TEST_SOCKET))
+def test_two_subscribers_multiplex(tmux_test_server):
     name, pane_id = _mk_session()
 
     async def drive():
-        a = await tmux_mirror.subscribe(name, pane_id, size=SESSION_PANE)
-        b = await tmux_mirror.subscribe(name, pane_id, size=SESSION_PANE)
-        assert len(tmux_mirror._MIRRORS) == 1  # one client, two subs
-        _t("send-keys", "-t", pane_id, "echo multiplexed", "Enter")
-        ca = b"".join(await _drain(a, 1.0))
-        cb = b"".join(await _drain(b, 1.0))
-        assert b"multiplexed" in ca and b"multiplexed" in cb
-        async with a, b:
-            pass
-        await tmux_mirror.shutdown()
+        try:
+            a = await tmux_mirror.subscribe(name, pane_id, size=SESSION_PANE)
+            b = await tmux_mirror.subscribe(name, pane_id, size=SESSION_PANE)
+            assert len(tmux_mirror._MIRRORS) == 1  # one client, two subs
+            _t("send-keys", "-t", pane_id, "echo multiplexed", "Enter")
+            ca = b"".join(await _drain(a, 1.0))
+            cb = b"".join(await _drain(b, 1.0))
+            assert b"multiplexed" in ca and b"multiplexed" in cb
+            async with a, b:
+                pass
+        finally:
+            await tmux_mirror.shutdown()
 
-    try:
-        asyncio.run(drive())
-    finally:
-        kill_tmux_test_server(TEST_SOCKET)
+    asyncio.run(drive())
 
 
 @needs_tmux
-def test_split_under_an_open_pane_announces_its_size_before_the_frame(monkeypatch):
+def test_split_under_an_open_pane_announces_its_size_before_the_frame(tmux_test_server):
     """The path the size announcements exist for, end to end: a split resizes
     the pane under an open terminal without periscope asking, tmux reports it
     only as %layout-change, and the reconcile that triggers must announce the
     pane's real dims ahead of the frame painted at them. A left/right split
     checks the width field too — #{window_width} equals #{pane_width} on every
     unsplit pane, so the faked-reply tests can't tell them apart."""
-    monkeypatch.setattr(tmux_mirror, "_TMUX", ("tmux", "-L", TEST_SOCKET))
     # A pane that prints nothing on SIGWINCH: a shell redraws its prompt, and
     # that %output's reconcile would mask a dead %layout-change path.
     name, pane_id = _mk_session("sleep 600")
 
     async def drive():
-        sub = await tmux_mirror.subscribe(name, pane_id, size=SESSION_PANE)
-        async with sub:
-            settled = await _drain(sub, 0.5)  # connect-time frame, dims unchanged
-            assert not any(isinstance(c, PaneSize) for c in settled)
-            _t("split-window", "-h", "-t", pane_id, "/bin/sh")
-            chunks = await _drain(sub, 1.0)
-            w, h = _t("display-message", "-p", "-t", pane_id, "#{pane_width}|#{pane_height}").strip().split("|")
-            announced = [i for i, c in enumerate(chunks) if isinstance(c, PaneSize)]
-            assert announced, f"no size announcement after the split: {chunks!r}"
-            i = announced[0]
-            assert chunks[i] == PaneSize(cols=int(w), rows=int(h))
-            assert int(w) < 80
-            assert chunks[i + 1].startswith(b"\x1b[?1049")
-        await tmux_mirror.shutdown()
+        try:
+            sub = await tmux_mirror.subscribe(name, pane_id, size=SESSION_PANE)
+            async with sub:
+                settled = await _drain(sub, 0.5)  # connect-time frame, dims unchanged
+                assert not any(isinstance(c, PaneSize) for c in settled)
+                _t("split-window", "-h", "-t", pane_id, "/bin/sh")
+                chunks = await _drain(sub, 1.0)
+                w, h = _t("display-message", "-p", "-t", pane_id, "#{pane_width}|#{pane_height}").strip().split("|")
+                announced = [i for i, c in enumerate(chunks) if isinstance(c, PaneSize)]
+                assert announced, f"no size announcement after the split: {chunks!r}"
+                i = announced[0]
+                assert chunks[i] == PaneSize(cols=int(w), rows=int(h))
+                assert int(w) < 80
+                assert chunks[i + 1].startswith(b"\x1b[?1049")
+        finally:
+            await tmux_mirror.shutdown()
 
-    try:
-        asyncio.run(drive())
-    finally:
-        kill_tmux_test_server(TEST_SOCKET)
+    asyncio.run(drive())
 
 
 def test_capture_preserves_trailing_spaces():

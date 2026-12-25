@@ -124,7 +124,7 @@ def _cmd_search(argv: list[str]) -> int:
     parser.add_argument("--project", default=None)
     parser.add_argument("--branch", default=None)
     parser.add_argument("--db-path", default=None)
-    parser.add_argument("--include-trivial", action="store_true")
+    parser.add_argument("--include-unsummarized", action="store_true")
     args = parser.parse_args(argv)
     from .search import search
 
@@ -133,7 +133,7 @@ def _cmd_search(argv: list[str]) -> int:
         db_path=args.db_path,
         project=args.project,
         branch=args.branch,
-        include_trivial=args.include_trivial,
+        include_unsummarized=args.include_unsummarized,
         rerank=args.rerank,
         limit=args.limit,
     )
@@ -161,14 +161,13 @@ def _cmd_stats(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     conn = connect(args.db_path)
     try:
-        total = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
-        summarized = conn.execute(
-            "SELECT COUNT(*) FROM sessions WHERE summary IS NOT NULL AND summary_model IS NOT NULL"
-        ).fetchone()[0]
-        heuristic = conn.execute(
-            "SELECT COUNT(*) FROM sessions WHERE summary IS NOT NULL AND summary_model IS NULL"
-        ).fetchone()[0]
-        null_summary = conn.execute("SELECT COUNT(*) FROM sessions WHERE summary IS NULL").fetchone()[0]
+        total, summarized, short_placeholder = conn.execute(
+            "SELECT COUNT(*), COUNT(summary_model), "
+            "COUNT(CASE WHEN summary IS NOT NULL AND summary_model IS NULL THEN 1 END) "
+            "FROM sessions"
+        ).fetchone()
+        unsummarized = total - summarized
+        no_summary = unsummarized - short_placeholder
         last_scan = get_meta(conn, "last_full_scan_at")
         model = get_meta(conn, "haiku_model")
         mech_ver = get_meta(conn, "mechanical_version")
@@ -176,8 +175,7 @@ def _cmd_stats(argv: list[str]) -> int:
         conn.close()
     print(f"sessions: {total}")
     print(f"  Haiku-summarized: {summarized}")
-    print(f"  heuristic (trivial): {heuristic}")
-    print(f"  no summary: {null_summary}")
+    print(f"  unsummarized: {unsummarized} ({short_placeholder} short, {no_summary} no summary)")
     print(f"  mechanical_version: {mech_ver}")
     print(f"  haiku_model: {model}")
     if last_scan:

@@ -47,7 +47,14 @@ _start_lock = threading.Lock()
 
 def _tmux_argv(*args: str) -> list[str]:
     sock = os.environ.get("PERISCOPE_TMUX_SOCKET")
-    return ["tmux", *(("-L", sock) if sock else ()), *args]
+    conf = os.environ.get("PERISCOPE_TMUX_CONFIG")
+    # Keep -L before -f so kill_tmux_test_server's `pkill -f "tmux -L <sock>"` matches.
+    return [
+        "tmux",
+        *(("-L", sock) if sock else ()),
+        *(("-f", conf) if conf else ()),
+        *args,
+    ]
 
 
 def tmux(*args: str) -> str:
@@ -366,7 +373,7 @@ def dismiss_dev_channels_consent_bg(target: str, max_wait_s: float = 5.0) -> Non
 
     Called by `send_launch_cmd` (used by `resume`, `routes/sessions`, and
     `worktree_spawn`) so the user doesn't have to manually dismiss the dialog
-    before typing. `channels.spawn_claude_with_prompt` inlines the same poll
+    before typing. `prompt_spawn.spawn_claude_with_prompt` inlines the same poll
     (with a follow-up wait for the input handler) because it has a queued
     prompt to paste."""
     from periscope.log import _bg

@@ -73,6 +73,69 @@ def test_cli_stats(tmp_path, capsys):
     assert "sessions" in out.lower()
 
 
+def test_cli_stats_counts_all_unsummarized_sessions(tmp_path, capsys):
+    """CLI stats unsummarized total matches search.stats()['unsummarized'] —
+    both short-placeholder rows and rows with NULL summary."""
+    from history.db import connect
+    from history.search import stats as search_stats
+
+    db_path = tmp_path / "h.db"
+    conn = connect(db_path)
+    base = (
+        "INSERT INTO sessions(session_id, jsonl_path, project_path, started_at, ended_at, "
+        "duration_s, user_msg_count, asst_msg_count, tool_use_count, summary, summary_model, "
+        "indexed_at, mechanical_version, source_mtime, source_size, files_touched, notable_cmds, "
+        "tool_use_counts) VALUES (?, ?, '/p', 0, 60, 60, 2, 2, 1, ?, ?, 0, 1, 0, 0, '[]', '[]', '{}')"
+    )
+    conn.execute(base, ("haiku-1", "/p/1.jsonl", "Fixed bug", "claude-haiku-5-5"))
+    conn.execute(base, ("short-1", "/p/2.jsonl", "Short session (1 messages, 5s)", None))
+    conn.execute(base, ("nosum-1", "/p/3.jsonl", None, None))
+    conn.execute(base, ("nosum-2", "/p/4.jsonl", None, None))
+    conn.commit()
+    conn.close()
+
+    rc = main(["stats", "--db-path", str(db_path)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    st = search_stats(db_path=db_path)
+    assert (st["total"], st["summarized"], st["unsummarized"]) == (4, 1, 3)
+    assert "sessions: 4" in out
+    assert "Haiku-summarized: 1" in out
+    assert "unsummarized: 3 (1 short, 2 no summary)" in out
+
+
+def test_cli_search_include_unsummarized(tmp_path, capsys):
+    from history.db import connect
+
+    db_path = tmp_path / "h.db"
+    conn = connect(db_path)
+    conn.execute(
+        "INSERT INTO sessions(session_id, jsonl_path, project_path, started_at, ended_at, "
+        "duration_s, user_msg_count, asst_msg_count, tool_use_count, summary, summary_model, "
+        "first_user_msg, indexed_at, mechanical_version, source_mtime, source_size, "
+        "files_touched, notable_cmds, tool_use_counts) "
+        "VALUES ('uns-1', '/p/u.jsonl', '/p', 1000, 1060, 60, 1, 1, 0, NULL, NULL, "
+        "'check cohort latency', 0, 1, 0, 0, '[]', '[]', '{}')"
+    )
+    conn.execute(
+        "INSERT INTO sessions_fts(session_id, summary, tags, first_user_msg, last_user_msg, "
+        "final_assistant_msg, user_messages, assistant_text, files_touched, notable_cmds) "
+        "VALUES ('uns-1', NULL, NULL, 'check cohort latency', 'check cohort latency', '', "
+        "'check cohort latency', '', '', '')"
+    )
+    conn.commit()
+    conn.close()
+
+    rc = main(["search", "cohort", "--db-path", str(db_path)])
+    assert rc == 0
+    assert capsys.readouterr().out == ""
+
+    rc = main(["search", "cohort", "--include-unsummarized", "--db-path", str(db_path)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "uns-1" in out
+
+
 def test_cli_hook_delegates_to_run_hook(monkeypatch):
     import io
 

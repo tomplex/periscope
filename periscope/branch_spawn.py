@@ -13,7 +13,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 
-from periscope import channels, config, open_ops, tracks
+from periscope import config, open_ops, prompt_spawn, tracks
 from periscope.log import log
 
 # A spawned agent shows in the windows a tick after the spawn returns, and a Claude attaches its channel ~10-20 s
@@ -62,7 +62,7 @@ async def spawn(
     name: str | None = None,
     agent: Literal["claude", "antigravity"] = "claude",
     trusted: bool = False,
-) -> channels.Spawned:
+) -> prompt_spawn.Spawned:
     """Spawn `agent` (Claude or agy) in `worktree` with `prompt`, in the repo's default track, and place it in the
     rail. A `name` names the window and pins it against the narrator. A `trusted` agy trusts the worktree."""
     anchored = await asyncio.to_thread(open_ops.resolve_worktree_session, worktree)
@@ -73,12 +73,12 @@ async def spawn(
     try:
         track = tracks.repo_default_track(project["repo"])
         if agent == "antigravity":
-            spawned = await channels.spawn_antigravity_with_prompt(
+            spawned = await prompt_spawn.spawn_antigravity_with_prompt(
                 worktree, track, prompt, session=session, trusted=trusted, name=name
             )
         else:
-            spawned = await channels.spawn_claude_with_prompt(worktree, track, prompt, session=session, name=name)
-    except channels.SpawnFailed as e:
+            spawned = await prompt_spawn.spawn_claude_with_prompt(worktree, track, prompt, session=session, name=name)
+    except prompt_spawn.SpawnFailed as e:
         raise HTTPException(502, f"spawn failed: {e}") from e
     note_spawn(key, agent)
     try:
