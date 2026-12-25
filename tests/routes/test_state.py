@@ -98,10 +98,10 @@ def test_state_skips_channel_gc_when_no_panes(client, mocker, clean_state):
 
 def test_state_resume_gc_drops_stale(client, mocker, clean_state):
     """_resuming entries pointing at dead targets get cleaned up."""
-    from periscope.panes import _resuming
+    from periscope import turns
 
-    _resuming.clear()
-    _resuming["sid-1"] = {"target": "dead:0", "started_at": 0}  # ancient + missing
+    mocker.patch.dict(turns._resuming, clear=True)
+    turns._resuming["sid-1"] = {"target": "dead:0", "started_at": 0}  # ancient + missing
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
@@ -109,7 +109,87 @@ def test_state_resume_gc_drops_stale(client, mocker, clean_state):
     _patch(mocker, "cached_plan_usage", return_value={})
 
     client.get("/api/state")
-    assert "sid-1" not in _resuming
+    assert "sid-1" not in turns._resuming
+
+
+def test_state_resume_gc_spares_pending_reservation_until_finalized_or_expired(client, mocker, clean_state):
+    """A pre-spawn pending `_resuming` entry has no tmux window yet and must
+    not be pruned by `/api/state` while the spawn is in flight; once finalized
+    with a dead target (or expired past RESUME_EXPIRY_S), it IS pruned."""
+    from periscope import turns
+
+    now = time.time()
+    mocker.patch.dict(
+        turns._resuming,
+        {
+            "sid-pending": {"target": "resumes", "started_at": now - 1, "pending": True},
+            "sid-leaked": {"target": "resumes", "started_at": 0, "pending": True},
+            "sid-dead": {"target": "resumes:9", "started_at": now - 1},
+        },
+        clear=True,
+    )
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "cached_claude_usage", return_value={})
+    _patch(mocker, "cached_plan_usage", return_value={})
+
+    client.get("/api/state")
+    assert "sid-pending" in turns._resuming
+    assert "sid-leaked" not in turns._resuming
+    assert "sid-dead" not in turns._resuming
+
+    # Once finalized to a concrete target that is not live, GC prunes it.
+    turns._resuming["sid-pending"] = {"target": "resumes:4", "started_at": time.time() - 1}
+    client.get("/api/state")
+    assert "sid-pending" not in turns._resuming
+
+
+def test_state_resume_gc_spares_entry_finalized_mid_poll(client, mocker, clean_state, tmp_path):
+    """A real `resume_claude` call that finalizes AFTER `build_state` took
+    `list_windows` (even within the same integer second) is absent from
+    `live_targets` only because the snapshot predates it — GC must spare it on
+    that stale poll and judge it normally on the next one."""
+    import json
+    import os
+
+    from periscope import resume, turns
+
+    jsonl = tmp_path / "sid-mid.jsonl"
+    jsonl.write_text(json.dumps({"type": "user", "cwd": str(tmp_path)}) + "\n")
+    os.utime(jsonl, (700.0, 700.0))  # 300s before the 1000.x clock below
+
+    clock = [1000.2]
+    mocker.patch("periscope.routes.state.time.time", side_effect=lambda: clock[0])
+    mocker.patch("periscope.turns.time.time", side_effect=lambda: clock[0])
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=jsonl)
+    mocker.patch("periscope.resume._run", return_value=(0, ""))
+    mocker.patch("periscope.resume._tmux_mutate", return_value=(True, "5"))
+    mocker.patch("periscope.tmux.send_launch_cmd")
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    mocker.patch.dict(turns._resuming, clear=True)
+
+    def mid_poll_resume(_windows):
+        clock[0] = 1000.5
+        resume.resume_claude("resumes", "sid-mid")
+
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows", side_effect=mid_poll_resume)
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "cached_claude_usage", return_value={})
+    _patch(mocker, "cached_plan_usage", return_value={})
+
+    client.get("/api/state")
+    assert "sid-mid" in turns._resuming
+    assert turns._resuming["sid-mid"]["target"] == "resumes:5"
+    assert not turns._resuming["sid-mid"].get("pending")
+
+    # Next poll starts after sid-mid finalized (still in second 1000) with empty live_targets → pruned.
+    clock[0] = 1000.8
+    _patch(mocker, "update_focus_from_windows")
+    client.get("/api/state")
+    assert "sid-mid" not in turns._resuming
 
 
 def test_state_preserves_window_order_across_fanout(client, mocker, clean_state):
