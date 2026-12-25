@@ -12,7 +12,7 @@ A pane of the same agent already on the branch is only reported (mode "existing"
 session that may be busy, and it keeps its name.
 A resume takes a Claude session id and a ticket. It finds the folder where the session started, refuses with the
 start's guard and answers mode "existing" for a Claude on that folder's branch, else resumes the session through the
-dashboard's resume path (routes/sessions._window_new_resume) and links the ticket. A session whose folder has no
+dashboard's resume path (resume.resume_claude) and links the ticket. A session whose folder has no
 branch skips the check.
 Selecting the pane is a separate request (POST /api/select), sent when the user asks for it.
 """
@@ -26,11 +26,13 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from periscope import (
+    activity,
     branch_spawn,
     cleanup,
     git_pr,
     pids,
     projects,
+    resume,
     reviews,
     state_hub,
     store,
@@ -39,9 +41,7 @@ from periscope import (
     worktree_spawn,
     worktrees,
 )
-from periscope.config import CLAUDE_EXEC
 from periscope.repo_locks import repo_lock
-from periscope.routes import sessions
 from periscope.tmux import _run
 
 router = APIRouter()
@@ -157,7 +157,7 @@ async def linear_resume(body: ResumeBody):
     transcript = turns.jsonl_for_session(sid)
     if transcript is None:
         raise HTTPException(404, f"Claude has no transcript for session {sid}")
-    git = await asyncio.to_thread(git_pr.git_state_for, sessions._start_cwd(transcript))
+    git = await asyncio.to_thread(git_pr.git_state_for, activity.transcript_cwd(transcript))
     if git is None:
         return await _resume(body, sid, None)
     key = (git["repo_label"], git["branch"])
@@ -182,8 +182,6 @@ async def _resume(body: ResumeBody, sid: str, key: tuple[str, str] | None) -> di
 def _resume_pane(sid: str) -> tuple[str, str]:
     """Resume `sid` in a new window of `resumes`, as the dashboard's resume does: the window's pid and its account."""
     account = usage.choose_launch().account
-    result = sessions._window_new_resume(
-        sessions.RESUME_SESSION, f"{CLAUDE_EXEC} --resume {sid}", sid, "resume", account=account
-    )
+    result = resume.resume_claude(resume.RESUME_SESSION, sid, account=account)
     # An idle-closed pane comes back with its own pid, stamped in the spawn; any other window gets one now.
     return result.get("pid") or pids.stamp_new_window(result["target"]), account

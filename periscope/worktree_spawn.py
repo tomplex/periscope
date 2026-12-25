@@ -33,7 +33,6 @@ main-checkout HEAD is NOT touched. See the workflow-management spec §Verb 1
 import os
 import re
 import shlex
-import time
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -446,14 +445,10 @@ def _layout_two_window(
 
     # Send `claude` into the captured claude window, with the periscope
     # channels flag so the spawned Claude connects to periscope's MCP socket.
-    from periscope.channels import dismiss_dev_channels_consent_bg
     from periscope.config import build_agent_command
 
     exec_cmd = shlex.join(build_agent_command(agent, cwd=pinned_dir, effort=effort, model=model))
-    time.sleep(0.1)
-    _tmux_mutate("send-keys", "-t", claude_win, exec_cmd, "Enter")
-    if agent == "claude" and "--dangerously-load-development-channels" in exec_cmd:
-        dismiss_dev_channels_consent_bg(claude_win)
+    tmux_mod.send_launch_cmd(claude_win, exec_cmd)
 
     # Second window: shell.
     ok, shell_win = _tmux_mutate(

@@ -25,7 +25,7 @@ def _patch(mocker, name, **kwargs):
 
 def _fake_window_tmux(index="3", pane_id="%new"):
     """tmux() side_effect for the plain-window path: window_id → index/pane_id
-    via display-message, everything else (send-keys etc.) → ''."""
+    via display-message; other calls → ''."""
 
     def fake(*a):
         if a and a[0] == "display-message":
@@ -66,6 +66,7 @@ def test_window_new_codex_builds_typed_command(client, mocker, fresh_activity_db
     _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
     _patch(mocker, "_run", return_value=(0, ""))
     _patch(mocker, "stamp_new_window", return_value="feed0002")
+    send = mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.config.codex_exec", return_value="/opt/Codex CLI/codex")
 
     r = client.post(
@@ -82,6 +83,7 @@ def test_window_new_codex_builds_typed_command(client, mocker, fresh_activity_db
     body = r.json()
     assert body["agent"] == "codex"
     assert body["exec"] == f"'/opt/Codex CLI/codex' -C '{cwd}'"
+    send.assert_called_once_with(body["target"], body["exec"])
 
 
 def test_window_new_antigravity_runs_plain_agy_in_the_cwd(client, mocker, fresh_activity_db, tmp_path):
@@ -93,6 +95,7 @@ def test_window_new_antigravity_runs_plain_agy_in_the_cwd(client, mocker, fresh_
     mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
     _patch(mocker, "_run", return_value=(0, ""))
     _patch(mocker, "stamp_new_window", return_value="feed0003")
+    send = mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.store.get_settings", return_value={"spawn_effort": "xhigh"})
 
     r = client.post(
@@ -105,6 +108,7 @@ def test_window_new_antigravity_runs_plain_agy_in_the_cwd(client, mocker, fresh_
     assert (body["agent"], body["exec"], body["effort"]) == ("antigravity", "agy", "default")
     created = next(c.args for c in mutate.call_args_list if c.args[0] == "new-window")
     assert created[created.index("-c") + 1] == str(cwd)
+    send.assert_called_once_with(body["target"], "agy")
 
 
 def test_window_new_antigravity_carries_the_launchers_model_and_effort(client, mocker, fresh_activity_db, tmp_path):
@@ -114,6 +118,7 @@ def test_window_new_antigravity_carries_the_launchers_model_and_effort(client, m
     mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
     _patch(mocker, "_run", return_value=(0, ""))
     _patch(mocker, "stamp_new_window", return_value="feed0004")
+    send = mocker.patch("periscope.tmux.send_launch_cmd")
 
     r = client.post(
         "/api/window/new",
@@ -131,6 +136,7 @@ def test_window_new_antigravity_carries_the_launchers_model_and_effort(client, m
     assert r.json()["exec"] == "agy --model gemini-4-neon --effort high"
     created = next(c.args for c in mutate.call_args_list if c.args[0] == "new-window")
     assert not any("ANTHROPIC_MODEL" in str(a) for a in created)
+    send.assert_called_once_with(r.json()["target"], "agy --model gemini-4-neon --effort high")
 
 
 def test_window_new_codex_carries_the_launchers_model_and_effort(client, mocker, fresh_activity_db, tmp_path):
@@ -138,6 +144,7 @@ def test_window_new_codex_carries_the_launchers_model_and_effort(client, mocker,
     mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
     _patch(mocker, "_run", return_value=(0, ""))
     _patch(mocker, "stamp_new_window", return_value="feed0005")
+    send = mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.config.codex_exec", return_value="codex")
 
     r = client.post(
@@ -156,6 +163,7 @@ def test_window_new_codex_carries_the_launchers_model_and_effort(client, mocker,
     assert r.json()["exec"] == f"codex -C {tmp_path} -m gpt-6.2-sol -c model_reasoning_effort=xhigh"
     created = next(c.args for c in mutate.call_args_list if c.args[0] == "new-window")
     assert not any("ANTHROPIC_MODEL" in str(a) for a in created)
+    send.assert_called_once_with(r.json()["target"], r.json()["exec"])
 
 
 def test_window_new_rejects_invalid_agent(client):
@@ -165,7 +173,7 @@ def test_window_new_rejects_invalid_agent(client):
 
 def test_window_new_refuses_an_antigravity_resume(client, mocker):
     # The generic resume below it is Claude's: it would run `claude --resume <agy conversation id>`.
-    resume = _patch(mocker, "_window_new_resume")
+    resume = mocker.patch("periscope.resume.resume_claude")
     r = client.post(
         "/api/window/new",
         params={"session": "t", "mode": "resume", "agent": "antigravity", "resume_id": "0a451c69"},
@@ -175,7 +183,7 @@ def test_window_new_refuses_an_antigravity_resume(client, mocker):
 
 
 def test_window_new_resume_unknown_session_id(client, mocker):
-    _patch(mocker, "jsonl_for_session", return_value=None)
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=None)
     r = client.post("/api/window/new?session=resumes&mode=resume&resume_id=nope")
     assert r.status_code == 404
     assert r.json()["detail"] == "Claude has no transcript for session nope"
@@ -184,9 +192,8 @@ def test_window_new_resume_unknown_session_id(client, mocker):
 def test_window_new_resume_routes_the_account_through_the_chooser(client, mocker):
     from periscope.launch_policy import Launch
 
-    resume = _patch(
-        mocker,
-        "_window_new_resume",
+    resume = mocker.patch(
+        "periscope.resume.resume_claude",
         return_value={
             "ok": True,
             "session": "resumes",
@@ -211,20 +218,21 @@ def test_window_new_resume_honours_caller_exec_cmd(mocker, tmp_path):
     throw the caller's away — silently dropping whatever flags the caller
     composed, on exactly the branch that runs after a tmux restart. (The
     account no longer rides on the command string; it is a tmux `-e` arg.)"""
-    from periscope.routes import sessions
+    from periscope import resume
 
     sent: list[str] = []
 
-    _patch(mocker, "jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
-    _patch(mocker, "_run", return_value=(1, ""))  # nonzero code → no session → create branch
-    _patch(mocker, "_tmux_mutate", return_value=(True, "0"))
-    _patch(mocker, "_send_and_stamp", side_effect=lambda target, cmd: sent.append(cmd))
-    mocker.patch.dict(sessions._resuming, clear=True)
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
+    mocker.patch("periscope.resume._run", return_value=(1, ""))  # nonzero code → no session → create branch
+    mocker.patch("periscope.resume._tmux_mutate", return_value=(True, "0"))
+    mocker.patch("periscope.tmux.send_launch_cmd", side_effect=lambda target, cmd: sent.append(cmd))
+    mocker.patch.dict(resume._resuming, clear=True)
 
-    sessions._window_new_resume("resumes", "PFX=1 claude --resume abc", "abc", "resume")
+    result = resume.resume_claude("resumes", "abc", exec_cmd="PFX=1 claude --resume abc")
 
     assert sent, "nothing sent"
     assert sent[0].startswith("PFX=1 "), f"caller command was discarded: {sent[0]!r}"
+    assert result["exec"] == "PFX=1 claude --resume abc"
 
 
 def test_window_move(client, mocker):
@@ -440,6 +448,7 @@ def test_window_new_branch_reuses_an_existing_worktree(client, mocker, fresh_act
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="7", pane_id="%pr"))
     _patch(mocker, "_run", return_value=(0, ""))
     mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@7"))
+    _patch(mocker, "stamp_new_window", return_value="feed0077")
 
     r = client.post(f"/api/window/new?session={tid}&mode=shell&branch=tc/old")
 
@@ -468,7 +477,8 @@ def _patch_account_path(mocker, calls, has_session=0):
     _patch(mocker, "_tmux_mutate", side_effect=fake_mutate)
     mocker.patch("periscope.tmux._tmux_mutate", side_effect=fake_mutate)
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="9", pane_id="%99"))
-    _patch(mocker, "_send_and_stamp")
+    _patch(mocker, "stamp_new_window", return_value="feed0099")
+    mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.tracks.move_pane")
 
 
@@ -714,26 +724,26 @@ def _patch_resume_path(mocker, calls, tmp_path, has_session=0, age_s=300):
         calls.append(args)
         return True, "3"
 
-    _patch(mocker, "jsonl_for_session", return_value=_transcript(tmp_path, age_s=age_s))
-    _patch(mocker, "_run", return_value=(has_session, ""))
-    _patch(mocker, "_tmux_mutate", side_effect=fake_mutate)
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=age_s))
+    mocker.patch("periscope.resume._run", return_value=(has_session, ""))
+    mocker.patch("periscope.resume._tmux_mutate", side_effect=fake_mutate)
     mocker.patch("periscope.tmux._tmux_mutate", side_effect=fake_mutate)
-    _patch(mocker, "_send_and_stamp")
-    from periscope.routes import sessions
+    mocker.patch("periscope.tmux.send_launch_cmd")
+    from periscope import resume
 
-    mocker.patch.dict(sessions._resuming, clear=True)
+    mocker.patch.dict(resume._resuming, clear=True)
 
 
 def test_window_new_resume_passes_account_env_to_tmux(mocker, tmp_path):
     """A resumed pane must carry CLAUDE_CONFIG_DIR in its process env, not just
     on the one command line — the user re-running `claude` by hand in that pane
     has to stay on the same subscription."""
-    from periscope.routes import sessions
+    from periscope import resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path, has_session=0)  # session exists → new-window
 
-    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", account="b")
+    resume.resume_claude("resumes", "abc", account="b")
 
     created = [c for c in calls if c and c[0] in ("new-window", "new-session")]
     assert created, f"no window created: {calls}"
@@ -743,12 +753,12 @@ def test_window_new_resume_passes_account_env_to_tmux(mocker, tmp_path):
 
 
 def test_window_new_resume_default_account_sends_no_env(mocker, tmp_path):
-    from periscope.routes import sessions
+    from periscope import resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path, has_session=0)
 
-    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume")
+    resume.resume_claude("resumes", "abc")
 
     created = [c for c in calls if c and c[0] in ("new-window", "new-session")]
     assert created and "-e" not in list(created[0])
@@ -757,12 +767,12 @@ def test_window_new_resume_default_account_sends_no_env(mocker, tmp_path):
 def test_window_new_resume_scrubs_new_session_env(mocker, tmp_path):
     """The sentinel session is created on first use with `-e`, which sets the
     SESSION env — every later resume into it would inherit this account."""
-    from periscope.routes import sessions
+    from periscope import resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path, has_session=1)  # no session yet → new-session
 
-    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", account="b")
+    resume.resume_claude("resumes", "abc", account="b")
 
     created = [c for c in calls if c and c[0] in ("new-window", "new-session")]
     assert created and created[0][0] == "new-session"
@@ -775,12 +785,12 @@ def test_window_new_resume_scrubs_new_session_env(mocker, tmp_path):
 def test_window_new_resume_passes_profile_env_and_scrubs_new_session(mocker, tmp_path, has_session):
     """Explicit `profile` binds CLAUDE_WRAPPER_PROFILE on both branches and
     scrubs the sentinel session env on `new-session` even on the default account."""
-    from periscope.routes import sessions
+    from periscope import resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path, has_session=has_session)
 
-    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", profile="full")
+    resume.resume_claude("resumes", "abc", profile="full")
 
     spawn = _spawn(calls)
     assert spawn[0] == ("new-window" if has_session == 0 else "new-session")
@@ -792,12 +802,12 @@ def test_window_new_resume_passes_profile_env_and_scrubs_new_session(mocker, tmp
 
 @pytest.mark.parametrize("profile", [None, "", "default", "nonsense"])
 def test_window_new_resume_default_or_unknown_profile_sends_no_env(mocker, tmp_path, profile):
-    from periscope.routes import sessions
+    from periscope import resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path, has_session=0)
 
-    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", profile=profile)
+    resume.resume_claude("resumes", "abc", profile=profile)
 
     assert "-e" not in _spawn(calls)
 
@@ -815,15 +825,15 @@ def test_window_new_resume_profile_precedence_over_closed_record(
 ):
     """Unset (`""`) falls back to the closed record's profile; explicit
     `"default"` or `"full"` wins over the record."""
-    from periscope.routes import sessions
+    from periscope import resume
 
     closed_pane(profile=recorded)
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path, has_session=0)
-    _patch(mocker, "list_windows", return_value=[])
+    mocker.patch("periscope.resume.list_windows", return_value=[])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
 
-    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", profile=passed)
+    resume.resume_claude("resumes", "abc", profile=passed)
 
     spawn = _spawn(calls)
     assert ("CLAUDE_WRAPPER_PROFILE=full" in spawn) is expect_full
@@ -833,15 +843,16 @@ def test_window_new_resume_starts_in_the_transcripts_first_cwd(mocker, tmp_path)
     """The cwd comes from Claude's transcript, never the history index: a LIVE
     session — exactly what move-account resumes — has no history row until
     SessionEnd (9 of 12 panes on the dev host, measured)."""
-    from periscope.routes import sessions
+    from periscope import resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path)
     get_session = mocker.patch("history.search.get_session")
 
-    result = sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume")
+    result = resume.resume_claude("resumes", "abc")
 
     assert result["ok"] is True
+    assert "--resume abc" in result["exec"]
     created = [c for c in calls if c and c[0] == "new-window"]
     cwd_idx = list(created[0]).index("-c") + 1
     assert created[0][cwd_idx] == str(tmp_path), "resume must start in the session's OWN dir"
@@ -855,16 +866,16 @@ def test_window_new_resume_refuses_an_indexed_session_whose_transcript_claude_de
     import pytest
     from fastapi import HTTPException
 
-    from periscope.routes import sessions
+    from periscope import resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path)
     mocker.patch(
         "history.search.get_session", return_value={"project_path": "/tmp", "jsonl_path": "/archive/abc.jsonl"}
     )
-    _patch(mocker, "jsonl_for_session", return_value=None)
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=None)
     with pytest.raises(HTTPException) as e:
-        sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume")
+        resume.resume_claude("resumes", "abc")
     assert e.value.status_code == 404
     assert e.value.detail == "Claude has no transcript for session abc"
     assert not [c for c in calls if c and c[0] in ("new-window", "new-session")]
@@ -876,12 +887,12 @@ def test_window_new_resume_refuses_a_recently_written_transcript_and_says_how_re
     import pytest
     from fastapi import HTTPException
 
-    from periscope.routes import sessions
+    from periscope import resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path, age_s=12)
     with pytest.raises(HTTPException) as e:
-        sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume")
+        resume.resume_claude("resumes", "abc")
     assert e.value.status_code == 409
     # The client matches on this prefix (Rail.movePaneAccount) — keep them in sync.
     assert e.value.detail.startswith("session looks live")
@@ -898,21 +909,21 @@ def test_window_new_resume_force_skips_only_the_mtime_guard(mocker, tmp_path):
     import pytest
     from fastapi import HTTPException
 
-    from periscope.routes import sessions
+    from periscope import resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path, age_s=12)
 
-    result = sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", force=True)
+    result = resume.resume_claude("resumes", "abc", force=True)
     assert result["ok"] is True
     assert [c for c in calls if c and c[0] == "new-window"]
 
     # The already-resumed-elsewhere guard is NOT behind force: two concurrent
     # appenders interleaving into one JSONL is a different failure entirely.
-    # The successful call above registered the session (sessions.py:253-254).
-    assert "abc" in sessions._resuming
+    # The successful call above registered the session in `_resuming`.
+    assert "abc" in resume._resuming
     with pytest.raises(HTTPException) as e:
-        sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", force=True)
+        resume.resume_claude("resumes", "abc", force=True)
     assert e.value.status_code == 409
     assert "already resumed" in e.value.detail
 
@@ -920,25 +931,24 @@ def test_window_new_resume_force_skips_only_the_mtime_guard(mocker, tmp_path):
 def test_window_new_resume_refuses_a_session_that_a_live_claude_runs_unless_moving(mocker, tmp_path):
     from fastapi import HTTPException
 
-    from periscope.routes import sessions
+    from periscope import resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path)
     mocker.patch("periscope.session_status.claude_proc_for", return_value={"pid": 1})
 
     with pytest.raises(HTTPException) as e:
-        sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume")
+        resume.resume_claude("resumes", "abc")
     assert (e.value.status_code, e.value.detail) == (409, "already running outside tmux")
     assert calls == []
 
-    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", moving=True)
+    resume.resume_claude("resumes", "abc", moving=True)
     assert [c for c in calls if c[0] == "new-window"]
 
 
 def _patch_move_account(mocker, session_id="sess-abc", track="tk_1"):
-    resume = _patch(
-        mocker,
-        "_window_new_resume",
+    resume = mocker.patch(
+        "periscope.resume.resume_claude",
         return_value={
             "ok": True,
             "session": "resumes",
@@ -964,10 +974,10 @@ def test_move_account_spawns_resume_on_target_account(client, mocker):
 
     assert r.status_code == 200, r.text
     assert r.json()["pid"] == "bb22"
+    assert resume.call_args.args == ("resumes", "sess-abc")
     assert resume.call_args.kwargs["account"] == "b"
     assert resume.call_args.kwargs["profile"] is None
     assert resume.call_args.kwargs["moving"] is True  # its own pane still runs the session
-    assert "--resume sess-abc" in resume.call_args[0][1]
 
 
 def test_move_account_preserves_the_panes_wrapper_profile(client, mocker):
@@ -984,7 +994,7 @@ def test_move_account_preserves_the_panes_wrapper_profile(client, mocker):
 
 @pytest.mark.parametrize("has_session", [0, 1], ids=["new-window", "new-session"])
 def test_move_account_passes_account_and_profile_env_without_model_to_tmux(client, mocker, tmp_path, has_session):
-    """End-to-end route → `_window_new_resume` → tmux: a `full` pane moved onto
+    """End-to-end route → `resume.resume_claude` → tmux: a `full` pane moved onto
     another account carries both env bindings and never sets ANTHROPIC_MODEL."""
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path, has_session=has_session)
@@ -1111,13 +1121,13 @@ def closed_pane(clean_state):
 def _resume_closed(mocker, tmp_path, has_session):
     """Resume session "abc", with no live window or Claude on it. Returns the
     route's result and the tmux calls."""
-    from periscope.routes import sessions
+    from periscope import resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path, has_session=has_session)
-    _patch(mocker, "list_windows", return_value=[])
+    mocker.patch("periscope.resume.list_windows", return_value=[])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
-    return sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume"), calls
+    return resume.resume_claude("resumes", "abc"), calls
 
 
 def _spawn(calls):
@@ -1188,17 +1198,16 @@ def test_resume_of_a_session_with_no_closed_record_adds_nothing(mocker, tmp_path
 
 @pytest.mark.parametrize("how", ["a window wears the pid", "a live Claude runs the session"])
 def test_resume_of_a_session_that_came_back_takes_a_fresh_pid(mocker, tmp_path, closed_pane, how):
-    from periscope import activity
-    from periscope.routes import sessions
+    from periscope import activity, resume
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path)
     by_window = how == "a window wears the pid"
-    _patch(mocker, "list_windows", return_value=[{"pid_raw": "dddd4444"}] if by_window else [])
+    mocker.patch("periscope.resume.list_windows", return_value=[{"pid_raw": "dddd4444"}] if by_window else [])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None if by_window else {"pid": 1})
 
     # Only a move resumes a session that a live Claude runs.
-    result = sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume", moving=not by_window)
+    result = resume.resume_claude("resumes", "abc", moving=not by_window)
 
     assert _spawn(calls)[-1] == "#{window_index}"
     assert "pid" not in result
@@ -1208,15 +1217,14 @@ def test_resume_of_a_session_that_came_back_takes_a_fresh_pid(mocker, tmp_path, 
 def test_a_failed_spawn_keeps_the_closed_record(mocker, tmp_path, closed_pane):
     from fastapi import HTTPException
 
-    from periscope import activity
-    from periscope.routes import sessions
+    from periscope import activity, resume
 
     _patch_resume_path(mocker, [], tmp_path)
-    _patch(mocker, "list_windows", return_value=[])
+    mocker.patch("periscope.resume.list_windows", return_value=[])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
-    _patch(mocker, "_tmux_mutate", return_value=(False, "no space for new pane"))
+    mocker.patch("periscope.resume._tmux_mutate", return_value=(False, "no space for new pane"))
     with pytest.raises(HTTPException):
-        sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume")
+        resume.resume_claude("resumes", "abc")
     assert activity.get_closed_pane("abc") is not None
 
 
@@ -1225,21 +1233,21 @@ def test_a_failed_spawn_keeps_the_closed_record(mocker, tmp_path, closed_pane):
 def test_the_resumed_window_wears_the_records_pid_in_tmux(
     mocker, tmp_path, closed_pane, tmux_test_server, session_exists
 ):
-    from periscope.routes import sessions
+    from periscope import resume
 
     def on_test_server(cmd, **_):
         r = subprocess.run(["tmux", "-L", tmux_test_server, *cmd[1:]], capture_output=True, text=True)
         return r.returncode, r.stdout
 
     on_test_server(["tmux", "new-session", "-d", "-s", "resumes" if session_exists else "other"])
-    _patch(mocker, "jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
-    _patch(mocker, "_run", side_effect=on_test_server)
-    _patch(mocker, "_send_and_stamp")
-    _patch(mocker, "list_windows", return_value=[])
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
+    mocker.patch("periscope.resume._run", side_effect=on_test_server)
+    mocker.patch("periscope.tmux.send_launch_cmd")
+    mocker.patch("periscope.resume.list_windows", return_value=[])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
-    mocker.patch.dict(sessions._resuming, clear=True)
+    mocker.patch.dict(resume._resuming, clear=True)
 
-    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume")
+    resume.resume_claude("resumes", "abc")
 
     _, listed = on_test_server(["tmux", "list-windows", "-a", "-F", "#{window_name} #{@periscope_id}"])
     assert "notify-buttons dddd4444" in listed.splitlines()
@@ -1259,19 +1267,19 @@ def test_codex_binding_detects_live_codex_via_process_tree(mocker, fresh_activit
 
 
 def test_window_new_resume_uses_exact_session_match(mocker, tmp_path, clean_state):
-    from periscope.routes import sessions
+    from periscope import resume
 
     run_calls: list[list[str]] = []
     mutate_calls: list[tuple] = []
-    _patch(mocker, "jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
-    _patch(mocker, "_run", side_effect=lambda cmd, **_: (run_calls.append(cmd), (0, ""))[1])
-    _patch(mocker, "_tmux_mutate", side_effect=lambda *a: (mutate_calls.append(a), (True, "2"))[1])
-    _patch(mocker, "_send_and_stamp")
-    _patch(mocker, "list_windows", return_value=[])
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
+    mocker.patch("periscope.resume._run", side_effect=lambda cmd, **_: (run_calls.append(cmd), (0, ""))[1])
+    mocker.patch("periscope.resume._tmux_mutate", side_effect=lambda *a: (mutate_calls.append(a), (True, "2"))[1])
+    mocker.patch("periscope.tmux.send_launch_cmd")
+    mocker.patch("periscope.resume.list_windows", return_value=[])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
-    mocker.patch.dict(sessions._resuming, clear=True)
+    mocker.patch.dict(resume._resuming, clear=True)
 
-    sessions._window_new_resume("resumes", "claude --resume abc", "abc", "resume")
+    resume.resume_claude("resumes", "abc")
 
     assert ["tmux", "has-session", "-t", "=resumes"] in run_calls
     assert any(c[0] == "new-window" and "=resumes:" in c for c in mutate_calls)

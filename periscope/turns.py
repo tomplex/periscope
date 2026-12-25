@@ -76,7 +76,7 @@ def resume_refusal(
     history's archive copy: `--resume` reads Claude's file, which Claude deletes
     after `cleanupPeriodDays` while the archive keeps its copy. `force` skips
     only the recent-write check, and `moving` only the running one
-    (routes/sessions._window_new_resume says why)."""
+    (resume.resume_claude says why)."""
     try:
         age = time.time() - transcript.stat().st_mtime if transcript else None
     except OSError:  # Claude's cleanup deleted it after the glob

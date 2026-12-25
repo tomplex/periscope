@@ -180,6 +180,21 @@ def test_live_transcript_for_rejects_cwd_mismatch(tmp_path, monkeypatch):
     assert activity.live_transcript_for("/repo") is None
 
 
+def test_live_transcript_for_empty_cwd_returns_none(tmp_path, monkeypatch):
+    monkeypatch.setattr(activity, "_PROJECTS_DIR", tmp_path)
+    (tmp_path / "orphan.jsonl").write_text('{"type": "summary"}\n')
+    assert activity.live_transcript_for("") is None
+
+
+def test_transcript_cwd_returns_first_cwd_or_empty(tmp_path):
+    tf = tmp_path / "sess.jsonl"
+    tf.write_text('{"type": "summary"}\nnot-json\n[1, 2]\n{"type": "user", "cwd": "/repo/a"}\n')
+    assert activity.transcript_cwd(tf) == "/repo/a"
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text('{"type": "summary"}\n')
+    assert activity.transcript_cwd(empty) == ""
+
+
 def test_check_reset_fires_on_context_drop(monkeypatch):
     # Keep _compact_or_clear hermetic — no real ~/.claude lookup.
     monkeypatch.setattr(activity, "live_transcript_for", lambda cwd: None)

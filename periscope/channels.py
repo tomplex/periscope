@@ -35,7 +35,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any, TypedDict
 
-from periscope import agent_processes, config, store, tracks, usage
+from periscope import agent_processes, config, resume, store, tracks, usage
 from periscope import tmux as tmux_mod
 from periscope.config import MCP_SOCKET_PATH
 from periscope.log import log
@@ -438,7 +438,7 @@ def _plain_pane_snapshot(target: str) -> str:
     interleaved with `\\x1b[...m` codes under `-e`, breaking
     `"Loading development channels" in snap` checks.
     """
-    return tmux("capture-pane", "-t", target, "-p", "-S", "-30")
+    return tmux_mod.capture_plain(target)
 
 
 def _dev_channels_consent_visible(target: str) -> bool:
@@ -454,7 +454,7 @@ def _dev_channels_consent_visible(target: str) -> bool:
     Default selection is option 1; bare Enter confirms. Until dismissed
     the input chooser accepts only digit keys, so any send-keys text or
     paste-buffer aimed at the window is silently discarded."""
-    return "Loading development channels" in _plain_pane_snapshot(target)
+    return tmux_mod.DEV_CHANNELS_CONSENT_MARKER in _plain_pane_snapshot(target)
 
 
 def _folder_trust_visible(target: str) -> bool:
@@ -471,32 +471,6 @@ def _folder_trust_visible(target: str) -> bool:
     consent chooser, it swallows non-digit input until dismissed."""
     snap = _plain_pane_snapshot(target)
     return "trust this folder" in snap or "Do you trust" in snap
-
-
-def dismiss_dev_channels_consent_bg(target: str, max_wait_s: float = 5.0) -> None:
-    """Fire a background thread that polls `target` for the consent dialog
-    and sends Enter to confirm option 1. No-op if the dialog never appears
-    within `max_wait_s` (e.g. future Claude versions that persist the ack).
-
-    Used by the window-spawn routes (`/api/window/new`, `+claude` tab,
-    worktree spawn) so the user doesn't have to manually dismiss the
-    dialog before typing. `_do_spawn_claude_tool` inlines the same poll
-    (with a follow-up wait for the input handler) because it has a
-    queued prompt to paste."""
-    from periscope.log import _bg
-
-    def _worker() -> None:
-        # 100ms-grain polling matches the spawn_claude tool's pace.
-        # Total wall-clock work is dominated by `tmux capture-pane`, not
-        # the sleep, so a tighter interval mostly burns CPU for no win.
-        steps = max(1, int(max_wait_s / 0.1))
-        for _ in range(steps):
-            time.sleep(0.1)
-            if _dev_channels_consent_visible(target):
-                tmux("send-keys", "-t", target, "Enter")
-                return
-
-    _bg(f"dismiss-dev-channels-consent[{target}]", _worker)
 
 
 def _spawner_label(parent_pid: str) -> str:
@@ -578,7 +552,7 @@ async def spawn_claude_with_prompt(
     for _ in range(50):  # up to 5s
         await asyncio.sleep(0.1)
         snap = _plain_pane_snapshot(target)
-        if "auto mode on" in snap and "Loading development channels" not in snap:
+        if "auto mode on" in snap and tmux_mod.DEV_CHANNELS_CONSENT_MARKER not in snap:
             await asyncio.sleep(0.5)
             break
 
@@ -1035,30 +1009,22 @@ def _do_get_history_session_tool(pane: str, arguments: dict):
 def _do_resume_session_tool(pane: str, arguments: dict):
     """Resume a past session via the same guarded path as the dashboard's
     resume button — liveness check, double-resume check, sentinel-session
-    auto-create all live in `_window_new_resume`; this just adapts its
+    auto-create all live in `resume.resume_claude`; this just adapts its
     HTTPException contract to the tool-result shape."""
     session_id = str(arguments.get("session_id", "")).strip()
     if not session_id:
         return _tool_result({"ok": False, "error": "session_id is required"})
     if err := _unknown_account_error(arguments):
         return err
-    tmux_session = str(arguments.get("tmux_session") or "resumes").strip()
+    tmux_session = str(arguments.get("tmux_session") or resume.RESUME_SESSION).strip()
     ws_id = str(arguments.get("workspace_id") or "").strip()
 
-    # Lazy import: routes/sessions.py imports from this module at load time
-    # (dismiss_dev_channels_consent_bg) — a top-level import back at it
-    # would be circular.
     from fastapi import HTTPException
 
-    from periscope.config import CLAUDE_EXEC
-    from periscope.routes.sessions import _window_new_resume
-
     try:
-        result = _window_new_resume(
+        result = resume.resume_claude(
             tmux_session,
-            f"{CLAUDE_EXEC} --resume {session_id}",
             session_id,
-            "resume",
             # Account only, never a model: --resume restores the session's own
             # model unless ANTHROPIC_MODEL is set at launch.
             account=usage.choose_launch(arguments.get("account")).account,

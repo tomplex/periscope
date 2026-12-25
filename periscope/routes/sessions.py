@@ -6,24 +6,19 @@ POST /api/window/move
 POST /api/pane/move-account
 DELETE /api/window
 
-window/new's resume mode reads the start directory from Claude's transcript,
-then spawns `claude --resume <id>` in that directory.
-The `resumes` sentinel session is auto-created on first use.
+window/new's resume mode delegates to `periscope.resume`, which reads the
+start directory from Claude's transcript and spawns `claude --resume <id>` in
+that directory (auto-creating the `resumes` sentinel session on first use).
 
 /api/pane/move-account lives here rather than in routes/pane.py despite the
-path: it is a window SPAWN (it drives `_window_new_resume` plus the account
-`-e` plumbing that only exists in this module), while routes/pane.py is a
-read-mostly aggregator. Homing it there would add a routes→routes import edge
-for no gain.
+path: it is a window SPAWN (it drives `resume.resume_claude`), while
+routes/pane.py is a read-mostly aggregator.
 """
 
-import itertools
-import json
 import os
 import shlex
 import sqlite3
 import time
-from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
@@ -33,8 +28,8 @@ from periscope import (
     agent_processes,
     codex_sessions,
     config,
-    idle_close,
     open_ops,
+    resume,
     session_binding_db,
     session_status,
     store,
@@ -42,30 +37,23 @@ from periscope import (
     usage,
 )
 from periscope import tmux as tmux_mod
-from periscope.channels import _resolve_window_by_pid, dismiss_dev_channels_consent_bg
 from periscope.config import CLAUDE_EXEC, MANAGED_SESSION
-from periscope.narrator import is_placeholder_name
 from periscope.panes import (
     _acted_at,
     _active_per_session,
     _focused_at,
-    _resuming,
     drop_target_focus,
     list_windows,
     note_action,
     note_focus,
 )
-from periscope.pids import stamp_new_window, stamped_pids
+from periscope.pids import stamp_new_window
+from periscope.pids import window_by_pid as _resolve_window_by_pid
 from periscope.tmux import _run, _tmux_mutate, tmux
-from periscope.turns import jsonl_for_session, resume_refusal, session_id_for_pane
+from periscope.turns import session_id_for_pane
 from periscope.worktree_spawn import spawn_worktree
 
 router = APIRouter()
-
-# Sentinel tmux session every resumed pane lands in. `_window_new_resume`
-# creates it on first use; the rail never shows it, because membership is
-# track-anchored and every resumed pane is re-tagged into a real track.
-RESUME_SESSION = "resumes"
 
 # The window_new modes that start `agent` itself; the others run a shell or `exec`.
 AGENT_MODES = {"claude", "codex", "agent"}
@@ -96,225 +84,6 @@ def session_rename(session: str, body: RenameSessionBody):
     if session in _active_per_session:
         _active_per_session[name] = _active_per_session.pop(session)
     return {"ok": True, "session": name}
-
-
-def _send_and_stamp(target: str, cmd: str) -> None:
-    """Optionally send `cmd` into `target` — after a 100ms shell-rc settle
-    so the command lands as a real prompt entry, not mid-rc echoed text
-    (CLAUDE.md "Key invariants" note 5) — then stamp focus + action so the
-    window sorts to the top on the next poll. Shared by every window-spawn
-    endpoint.
-
-    Claude launched with --dangerously-load-development-channels shows a
-    consent dialog that blocks keyboard input until dismissed. Fire a
-    background thread to auto-confirm option 1 so the user doesn't have
-    to hit Enter before they can type."""
-    if cmd:
-        time.sleep(0.1)
-        tmux("send-keys", "-t", target, cmd, "Enter")
-        if "--dangerously-load-development-channels" in cmd:
-            dismiss_dev_channels_consent_bg(target)
-    note_focus(target)
-    note_action(target)
-
-
-def _start_cwd(transcript: Path) -> str:
-    """The first `cwd` in Claude's transcript, or "" when it has none — the
-    same rule history.extract._decode_project_path uses. It has to be the START
-    cwd, not wherever the pane has since cd'd to: `claude --resume` resolves
-    the id against the cwd-encoded project dir, and that encoding is fixed at
-    session start."""
-    try:
-        with open(transcript, encoding="utf-8", errors="replace") as fh:
-            # Bounded: cwd rides on the first real event, and an unbounded scan
-            # of a transcript with no cwd at all would read a multi-MB file.
-            for line in itertools.islice(fh, 50):
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(rec, dict) and rec.get("cwd"):
-                    return str(rec["cwd"])
-    except OSError:
-        pass
-    return ""
-
-
-def _finish_resume(record: activity.ClosedPane | None, result: dict) -> dict:
-    """The spawn result; with a closed record, its pid, and the record is gone."""
-    if record is None:
-        return result
-    activity.delete_closed_pane(record["session_id"])
-    return {**result, "pid": record["pid"]}
-
-
-def _window_new_resume(
-    session: str,
-    exec_cmd: str,
-    resume_id: str | None,
-    mode: str,
-    account: str | None = None,
-    profile: str | None = None,
-    force: bool = False,
-    moving: bool = False,
-) -> dict:
-    """`mode=resume`: run `claude --resume <id>` in the directory the session
-    started in. The sentinel `session` is auto-created on first use. Returns
-    the standard window-spawn result dict; raises HTTPException with
-    `turns.resume_refusal`'s answer when it refuses.
-
-    Claude's transcript is the only source, never the history index: Claude
-    resumes from its own file, so an indexed session whose transcript Claude
-    deleted cannot resume, and a LIVE session (what move-account resumes) has
-    no history row until SessionEnd.
-
-    `account` binds the pane to a Claude subscription via `-e
-    CLAUDE_CONFIG_DIR=…` on the tmux window (see `tmux.env_args`) — process
-    env, not a command-string prefix, so a user who exits and re-runs `claude`
-    by hand in that pane stays on the same account. `profile` rides the same
-    window env (`CLAUDE_WRAPPER_PROFILE=…`); when unset, a closed-pane record's
-    profile is used.
-
-    A session whose pane idle close closed has a record: the new window takes
-    back its pid, name and wrapper profile, and the result has that `pid`.
-
-    `force` skips ONLY the transcript-mtime liveness guard. Claude writes the
-    limit-reached message into the JSONL, so a walled pane — the one the user
-    most wants to move off an exhausted subscription — always looks live to
-    that guard. The already-resumed-elsewhere guard is never skipped: two
-    concurrent appenders interleaving into one JSONL is a different failure.
-
-    `moving` (move-account) skips ONLY the check that a live Claude runs the
-    session: the pane it moves still does.
-    """
-    if not resume_id:
-        raise HTTPException(400, "resume_id required for mode=resume")
-    config_dir = store.account_config_dir(account)
-    transcript = jsonl_for_session(resume_id)
-    if refusal := resume_refusal(resume_id, transcript, force=force, moving=moving):
-        raise HTTPException(*refusal)
-    assert transcript is not None  # resume_refusal refuses a missing transcript
-    cwd = _start_cwd(transcript)
-    if not os.path.isdir(cwd):
-        cwd = os.path.expanduser("~")
-
-    record = activity.get_closed_pane(resume_id)
-    if record and idle_close.came_back(record, stamped_pids(list_windows())):
-        # A second window with the record's pid would take its PR, ticket and name pin.
-        activity.delete_closed_pane(resume_id)
-        record = None
-    name_args: list[str] = []
-    stamp_args: list[str] = []
-    if record:
-        # Read before the spawn: the next poll writes the new window's name over it.
-        name = (store.get_window(record["pid"]).get("last_seen") or {}).get("name")
-        if name and not is_placeholder_name(name):
-            name_args = ["-n", name]
-        # In the spawn's own tmux command: a poll that lists the window unstamped
-        # mints an id for it, and the PR, ticket and track stay on the old one.
-        stamp_args = [";", "set-option", "-w", "@periscope_id", record["pid"]]
-    profile_env = config.profile_env(profile or (record["profile"] if record else None))
-
-    # Resume convention: the frontend always sends `session=resumes` (or
-    # any sentinel). If that session doesn't exist yet, create it on first
-    # use so the resume button doesn't bounce.
-    code, _ = _run(["tmux", "has-session", "-t", f"={session}"])
-    if code != 0:
-        # `-P -F #{window_index}` is essential: with `base-index 1` in
-        # tmux.conf the first window isn't 0, and a hardcoded `:0` target
-        # makes the follow-up send-keys silently no-op (tmux() discards
-        # stderr) — the user sees the session appear but claude never
-        # launches.
-        ok, msg = _tmux_mutate(
-            "new-session",
-            "-d",
-            "-s",
-            session,
-            "-c",
-            cwd,
-            *tmux_mod.env_args(config_dir, profile_env),
-            *name_args,
-            "-P",
-            "-F",
-            "#{window_index}",
-            *stamp_args,
-        )
-        if not ok:
-            raise HTTPException(500, f"failed to create session '{session}': {msg}")
-        # `new-session -e` sets the SESSION env, so without this every later
-        # resume into this sentinel inherits this account — silently billing
-        # them to the wrong subscription. This window already forked with the
-        # value; `new-window -e` has no such spillover.
-        if config_dir or profile_env:
-            tmux_mod.scrub_session_env(session)
-        try:
-            index = int(msg)
-        except ValueError:
-            raise HTTPException(500, f"tmux returned unexpected index: {msg!r}") from None
-        target = f"{session}:{index}"
-        # Honour the caller's command. This branch used to rebuild it from
-        # CLAUDE_EXEC, silently discarding whatever the caller passed — while
-        # the existing-session branch below honoured it, so the same call
-        # behaved differently depending on whether the sentinel session
-        # happened to exist yet — flags and resume ids a caller composed were
-        # silently dropped on exactly the branch that runs after a tmux
-        # restart. The fallback only covers callers passing nothing at all;
-        # the branch below
-        # deliberately keeps sending nothing for an empty exec_cmd
-        # (channels.py relies on that).
-        cmd = exec_cmd.strip() or shlex.join(config.build_agent_command("claude", cwd=cwd, resume_id=resume_id))
-        _send_and_stamp(target, cmd)
-        _resuming[resume_id] = {"target": target, "started_at": int(time.time())}
-        return _finish_resume(
-            record,
-            {
-                "ok": True,
-                "session": session,
-                "index": index,
-                "target": target,
-                "mode": mode,
-                "resumed_session_id": resume_id,
-            },
-        )
-
-    # Session exists — spawn a new window into it.
-    ok, msg = _tmux_mutate(
-        "new-window",
-        "-t",
-        f"={session}:",
-        "-c",
-        cwd,
-        *tmux_mod.env_args(config_dir, profile_env),
-        *name_args,
-        "-P",
-        "-F",
-        "#{window_index}",
-        *stamp_args,
-    )
-    if not ok:
-        raise HTTPException(500, msg)
-    try:
-        index = int(msg)
-    except ValueError:
-        raise HTTPException(500, f"tmux returned unexpected index: {msg!r}") from None
-    target = f"{session}:{index}"
-
-    cmd = exec_cmd.strip()
-    _send_and_stamp(target, cmd)
-    if resume_id not in _resuming:
-        _resuming[resume_id] = {"target": target, "started_at": int(time.time())}
-    return _finish_resume(
-        record,
-        {
-            "ok": True,
-            "session": session,
-            "index": index,
-            "target": target,
-            "mode": mode,
-            "exec": cmd,
-            "resumed_session_id": resume_id,
-        },
-    )
 
 
 def _window_new_plain(
@@ -438,7 +207,9 @@ def _window_new_plain(
     cmd = exec_cmd.strip()
     if mode in AGENT_MODES:
         cmd = shlex.join(config.build_agent_command(agent, cwd=cwd, effort=effort, model=model))
-    _send_and_stamp(target, cmd)
+    tmux_mod.send_launch_cmd(target, cmd)
+    note_focus(target)
+    note_action(target)
     return {
         "ok": True,
         "session": MANAGED_SESSION,
@@ -582,24 +353,20 @@ def window_new(
         # Below is Claude's resume: it would hand an agy conversation id to `claude --resume`.
         raise HTTPException(400, "resume is not supported for antigravity")
 
-    if not exec_cmd:
-        if mode in ("claude", "vim", "shell"):
-            exec_cmd = {"claude": CLAUDE_EXEC, "vim": "vim", "shell": ""}.get(mode, "")
-        elif mode == "resume" and resume_id:
-            exec_cmd = f"{CLAUDE_EXEC} --resume {resume_id}"
-
     if mode == "resume":
         # The dashboard's own resume button. Account only (a resumed session
         # keeps its own model); before this it passed nothing and billed the
         # default account regardless of headroom.
-        result = _window_new_resume(
+        result = resume.resume_claude(
             session,
-            exec_cmd,
             resume_id,
-            mode,
+            exec_cmd=exec_cmd,
             account=usage.choose_launch(account).account,
         )
         return {**result, "agent": "claude"}
+
+    if not exec_cmd and mode in ("claude", "vim", "shell"):
+        exec_cmd = {"claude": CLAUDE_EXEC, "vim": "vim", "shell": ""}.get(mode, "")
     # A shell window gets no routed account or model: they would reach only a
     # hand-typed claude, on an account the rail cannot show.
     if agent == "claude" and mode in AGENT_MODES:
@@ -632,7 +399,7 @@ def pane_move_account(pid: str, account: str, force: bool = False):
     if the resume doesn't take, and killing a pane the user hasn't finished
     reading is unrecoverable.
 
-    `_window_new_resume`'s guards apply, except the one on a live Claude that
+    `resume.resume_claude`'s guards apply, except the one on a live Claude that
     runs the session (the original pane's does) — a transcript written
     to in the last 60s 409s (two concurrent appenders would interleave into the
     same JSONL), as does a session already resumed elsewhere. `force=1` bypasses
@@ -659,11 +426,9 @@ def pane_move_account(pid: str, account: str, force: bool = False):
     track_id = tracks.resolve_track_for_window(window)
     profile = session_status.pane_profiles(fresh=True).get(pane_id)
 
-    result = _window_new_resume(
-        RESUME_SESSION,
-        f"{CLAUDE_EXEC} --resume {session_id}",
+    result = resume.resume_claude(
+        resume.RESUME_SESSION,
         session_id,
-        "resume",
         account=account,
         profile=profile,
         force=force,

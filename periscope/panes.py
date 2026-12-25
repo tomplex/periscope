@@ -8,7 +8,7 @@ indicator and agent classification don't flicker. The focus dicts
 ordering.
 
 `_resuming` lives here too (pane-shaped state — used by /api/state for
-the resume-in-flight check and by routes/sessions / routes/history for
+the resume-in-flight check and by resume / routes/history for
 the resume orchestration).
 """
 

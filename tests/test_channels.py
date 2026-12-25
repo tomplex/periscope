@@ -523,7 +523,7 @@ def test_resume_session_tool_wraps_window_new_resume(mocker):
     from periscope.channels import _do_resume_session_tool
 
     resume = mocker.patch(
-        "periscope.routes.sessions._window_new_resume",
+        "periscope.resume.resume_claude",
         return_value={
             "ok": True,
             "target": "resumes:3",
@@ -544,17 +544,14 @@ def test_resume_session_tool_wraps_window_new_resume(mocker):
     stamp.assert_called_once_with("resumes:3")
     assert body["pid"] == "beef4242"
     assert body["track"]["kind"] == "loose"  # no cwd in the result → loose
-    args = resume.call_args[0]
-    assert args[0] == "resumes"  # default sentinel session
-    assert "--resume abc123" in args[1]
-    assert args[2] == "abc123"
+    assert resume.call_args.args == ("resumes", "abc123")
 
 
 def test_resume_session_tool_keeps_the_pid_of_a_closed_pane(mocker):
     from periscope.channels import _do_resume_session_tool
 
     mocker.patch(
-        "periscope.routes.sessions._window_new_resume",
+        "periscope.resume.resume_claude",
         return_value={"ok": True, "target": "resumes:3", "session": "resumes", "index": 3, "pid": "dddd4444"},
     )
     stamp = mocker.patch("periscope.channels.stamp_new_window")
@@ -574,7 +571,7 @@ def test_resume_session_tool_maps_http_errors(mocker):
     from periscope.channels import _do_resume_session_tool
 
     mocker.patch(
-        "periscope.routes.sessions._window_new_resume",
+        "periscope.resume.resume_claude",
         side_effect=HTTPException(409, "session looks live; wait a minute"),
     )
 
@@ -619,7 +616,7 @@ def test_resume_session_tool_tags_pane_track(fresh_activity_db, mocker):
 
     tk = tracks.create_track(name="Auth")
     mocker.patch(
-        "periscope.routes.sessions._window_new_resume",
+        "periscope.resume.resume_claude",
         return_value={
             "ok": True,
             "target": "resumes:3",
@@ -931,14 +928,14 @@ def test_spawn_claude_new_window_does_not_scrub(mocker):
 
 
 def test_resume_session_passes_account_through(mocker):
-    # ONE mechanism for account binding: `_window_new_resume` takes the account
+    # ONE mechanism for account binding: `resume.resume_claude` takes the account
     # and sets tmux `-e CLAUDE_CONFIG_DIR=…` on the window, so the binding lives
     # in the pane's process env. The command string carries no prefix — a prefix
     # would bind only the one invocation.
     from periscope.channels import _do_resume_session_tool
 
     resume = mocker.patch(
-        "periscope.routes.sessions._window_new_resume",
+        "periscope.resume.resume_claude",
         return_value={
             "ok": True,
             "target": "resumes:3",
@@ -951,10 +948,9 @@ def test_resume_session_passes_account_through(mocker):
 
     _body(_do_resume_session_tool("%5", {"session_id": "abc", "account": "b"}))
 
+    assert resume.call_args.args == ("resumes", "abc")
     assert resume.call_args.kwargs["account"] == "b"
-    cmd = resume.call_args[0][1]
-    assert "CLAUDE_CONFIG_DIR" not in cmd
-    assert "--resume abc" in cmd
+    assert "exec_cmd" not in resume.call_args.kwargs
 
 
 def test_resume_session_binds_nothing_when_the_default_account_is_emptiest(mocker):
@@ -969,7 +965,7 @@ def test_resume_session_binds_nothing_when_the_default_account_is_emptiest(mocke
         usage, "choose_launch", side_effect=lambda account=None, model=None: Launch(account or "default", None, "")
     )
     resume = mocker.patch(
-        "periscope.routes.sessions._window_new_resume",
+        "periscope.resume.resume_claude",
         return_value={
             "ok": True,
             "target": "resumes:3",
@@ -982,8 +978,9 @@ def test_resume_session_binds_nothing_when_the_default_account_is_emptiest(mocke
 
     _body(_do_resume_session_tool("%5", {"session_id": "abc"}))
 
+    assert resume.call_args.args == ("resumes", "abc")
     assert resume.call_args.kwargs["account"] == "default"
-    assert "CLAUDE_CONFIG_DIR" not in resume.call_args[0][1]
+    assert "exec_cmd" not in resume.call_args.kwargs
 
 
 def test_spawn_workspace_id_tags_pane_track(fresh_activity_db, mocker):
@@ -1802,7 +1799,7 @@ def test_resume_session_auto_picks_the_emptiest_account(mocker):
     )
     mocker.patch.object(channels, "_resolve_window_by_pid", return_value=None, create=True)
     mocker.patch(
-        "periscope.routes.sessions._window_new_resume",
+        "periscope.resume.resume_claude",
         side_effect=lambda *a, **kw: seen.update(kw) or {"target": "resumes:1"},
     )
 

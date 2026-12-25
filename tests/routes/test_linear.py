@@ -15,7 +15,6 @@ import pytest
 from fastapi import HTTPException
 
 from periscope import branch_spawn, channels, state_hub, store
-from periscope.config import CLAUDE_EXEC
 
 BODY = {
     "repo": "/repos/api",
@@ -607,7 +606,7 @@ def resume(mocker, stamp):
     from periscope.launch_policy import Launch
 
     mocker.patch("periscope.usage.choose_launch", return_value=Launch("b", None, ""))
-    return mocker.patch("periscope.routes.sessions._window_new_resume", return_value=dict(RESUMED))
+    return mocker.patch("periscope.resume.resume_claude", return_value=dict(RESUMED))
 
 
 def test_resume_opens_the_session_again_and_links_the_ticket(client, transcript, git, resume, stamp, email, tmp_path):
@@ -621,7 +620,7 @@ def test_resume_opens_the_session_again_and_links_the_ticket(client, transcript,
         "email": "you@example.com",
     }
     args, kwargs = resume.call_args
-    assert args == ("resumes", f"{CLAUDE_EXEC} --resume {SID}", SID, "resume")
+    assert args == ("resumes", SID)
     assert kwargs == {"account": "b"}
     git.assert_called_once_with(str(tmp_path))
     stamp.assert_called_once_with("resumes:3")

@@ -235,6 +235,84 @@ def test_capture_calls_tmux_capture_pane_with_lines(mocker):
     assert out == "pane body\n"
 
 
+def test_capture_plain_calls_tmux_capture_pane_without_sgr(mocker):
+    mock_tmux = mocker.patch("periscope.tmux.tmux", return_value="plain body\n")
+    assert tmux_mod.capture_plain("s:1") == "plain body\n"
+    mock_tmux.assert_called_once_with("capture-pane", "-t", "s:1", "-p", "-S", "-30")
+
+
+def test_dismiss_dev_channels_consent_bg_polls_until_marker_and_confirms_once(mocker):
+    mocker.patch("periscope.log._bg", side_effect=lambda name, fn, *args: fn(*args))
+    mocker.patch("periscope.tmux.time.sleep")
+    snapshots = iter(["starting...", f"WARNING: {tmux_mod.DEV_CHANNELS_CONSENT_MARKER}\n❯ 1. Yes", "after"])
+    calls: list[tuple] = []
+
+    def fake_tmux(*args):
+        calls.append(args)
+        if args[0] == "capture-pane":
+            return next(snapshots)
+        return ""
+
+    mocker.patch("periscope.tmux.tmux", side_effect=fake_tmux)
+    tmux_mod.dismiss_dev_channels_consent_bg("s:1", max_wait_s=0.5)
+
+    assert calls == [
+        ("capture-pane", "-t", "s:1", "-p", "-S", "-30"),
+        ("capture-pane", "-t", "s:1", "-p", "-S", "-30"),
+        ("send-keys", "-t", "s:1", "Enter"),
+    ]
+
+
+def test_dismiss_dev_channels_consent_bg_no_op_on_timeout(mocker):
+    mocker.patch("periscope.log._bg", side_effect=lambda name, fn, *args: fn(*args))
+    mocker.patch("periscope.tmux.time.sleep")
+    mock_tmux = mocker.patch("periscope.tmux.tmux", return_value="normal prompt")
+
+    tmux_mod.dismiss_dev_channels_consent_bg("s:1", max_wait_s=0.2)
+
+    assert mock_tmux.call_args_list == [
+        mocker.call("capture-pane", "-t", "s:1", "-p", "-S", "-30"),
+        mocker.call("capture-pane", "-t", "s:1", "-p", "-S", "-30"),
+    ]
+
+
+def test_send_launch_cmd_sends_and_dismisses_when_channel_flag_present(mocker):
+    sleep = mocker.patch("periscope.tmux.time.sleep")
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, ""))
+    dismiss = mocker.patch("periscope.tmux.dismiss_dev_channels_consent_bg")
+    cmd = f"claude {config.CHANNEL_FLAG} server:periscope --resume abc"
+
+    tmux_mod.send_launch_cmd("s:1", cmd)
+
+    sleep.assert_called_once_with(0.1)
+    mutate.assert_called_once_with("send-keys", "-t", "s:1", cmd, "Enter")
+    dismiss.assert_called_once_with("s:1")
+
+
+def test_send_launch_cmd_plain_command_skips_consent_dismissal(mocker):
+    sleep = mocker.patch("periscope.tmux.time.sleep")
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, ""))
+    dismiss = mocker.patch("periscope.tmux.dismiss_dev_channels_consent_bg")
+
+    tmux_mod.send_launch_cmd("s:1", "agy --model gemini")
+
+    sleep.assert_called_once_with(0.1)
+    mutate.assert_called_once_with("send-keys", "-t", "s:1", "agy --model gemini", "Enter")
+    dismiss.assert_not_called()
+
+
+def test_send_launch_cmd_empty_is_noop(mocker):
+    sleep = mocker.patch("periscope.tmux.time.sleep")
+    mutate = mocker.patch("periscope.tmux._tmux_mutate")
+    dismiss = mocker.patch("periscope.tmux.dismiss_dev_channels_consent_bg")
+
+    tmux_mod.send_launch_cmd("s:1", "")
+
+    sleep.assert_not_called()
+    mutate.assert_not_called()
+    dismiss.assert_not_called()
+
+
 def test_deliver_input_small_uses_send_keys_hex(mocker):
     """Common path — keystrokes and small pastes — go through a single
     `send-keys -H` subprocess. Each byte becomes a hex arg, which sidesteps
