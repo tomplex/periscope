@@ -5,7 +5,16 @@
 // the transcript keep their scroll. Events delegate from the root; one keydown
 // handler serves the page.
 
-import { SINCE_LABELS, activeFilterLabels, baseName, closedLabel, emptyList, filtersHideSessions, listHead } from "./historyList.js";
+import {
+  SINCE_LABELS,
+  activeFilterLabels,
+  baseName,
+  closedLabel,
+  emptyList,
+  filtersHideSessions,
+  listHead,
+  parseFilter,
+} from "./historyList.js";
 import { resumeAnswer, resumeOffer } from "./resume.js";
 import { escapeHtml, linearTicket, relTime } from "./util.js";
 
@@ -43,18 +52,10 @@ let el = {}; // the regions boot() builds: input, filters, listHead, list, empty
 // ── Persistence ─────────────────────────────────────────
 
 function loadFilter() {
-  const none = { project: "", since: "all", includeTrivial: false, rerank: false };
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-    return {
-      // "all" is the old stored value for "every project".
-      project: typeof raw.project === "string" && raw.project !== "all" ? raw.project : "",
-      since: Object.hasOwn(SINCE_LABELS, raw.since) ? raw.since : "all",
-      includeTrivial: !!raw.includeTrivial,
-      rerank: !!raw.rerank,
-    };
+    return parseFilter(JSON.parse(localStorage.getItem(STORAGE_KEY)));
   } catch {
-    return none;
+    return parseFilter(null);
   }
 }
 
@@ -179,7 +180,7 @@ function renderFilters() {
     )
     .join("");
   // Haiku did not summarize them: too short to be worth it, no API key, or a failed call.
-  const unsummarized = S.stats ? ` (${S.stats.heuristic})` : "";
+  const unsummarized = S.stats ? ` (${S.stats.unsummarized})` : "";
   swap(
     el.filters,
     `
@@ -194,14 +195,14 @@ function renderFilters() {
       <span class="ph-pills">${pills}</span>
     </div>
     <label class="ph-check">
-      <input type="checkbox" data-action="toggle-trivial" data-focus="trivial"${f.includeTrivial ? " checked" : ""}>
+      <input type="checkbox" data-action="toggle-unsummarized" data-focus="unsummarized"${f.includeUnsummarized ? " checked" : ""}>
       unsummarized sessions${unsummarized}
     </label>
     <label class="ph-check">
       <input type="checkbox" data-action="toggle-rerank" data-focus="rerank"${f.rerank ? " checked" : ""}>
       rerank matches with Haiku, about $0.001 a search
     </label>
-    <button type="button" class="ph-text-btn" data-action="clear-filters" data-focus="clear"${filtersHideSessions(f) || f.includeTrivial ? "" : " disabled"}>clear filters</button>
+    <button type="button" class="ph-text-btn" data-action="clear-filters" data-focus="clear"${filtersHideSessions(f) || f.includeUnsummarized ? "" : " disabled"}>clear filters</button>
   `,
   );
   el.filters.hidden = !S.filtersOpen;
@@ -231,7 +232,7 @@ function marksOf(r) {
   if (r.resume_refusal?.status === 404) out.push("no transcript");
   if (r.closed_at) out.push(closedLabel(r.closed_at));
   if (r.was_interrupted) out.push("interrupted");
-  if (r.trivial) out.push("unsummarized");
+  if (r.unsummarized) out.push("unsummarized");
   return out;
 }
 
@@ -289,7 +290,7 @@ function emptyListHtml(empty) {
     return emptyHtml(
       noMatch,
       `${plural(empty.hidden, "unsummarized session")} hidden.`,
-      `<button type="button" class="ph-btn" data-action="include-trivial" data-focus="include-trivial">Include unsummarized sessions</button>`,
+      `<button type="button" class="ph-btn" data-action="include-unsummarized" data-focus="include-unsummarized">Include unsummarized sessions</button>`,
     );
   }
   return emptyHtml(noMatch, q ? "Try fewer or shorter words." : "");
@@ -485,7 +486,7 @@ async function fetchSearch() {
   if (S.filter.project) params.set("project", S.filter.project);
   const since = sinceToEpoch(S.filter.since);
   if (since != null) params.set("since", String(since));
-  if (S.filter.includeTrivial) params.set("include_trivial", "true");
+  if (S.filter.includeUnsummarized) params.set("include_unsummarized", "true");
   if (S.filter.rerank) params.set("rerank", "true");
   try {
     const res = await fetch(`/api/history/search?${params}`);
@@ -612,9 +613,9 @@ function onRootClick(e) {
     S.filtersOpen = !S.filtersOpen;
     renderFilters();
   } else if (action === "set-since") setFilter({ since: value });
-  else if (action === "clear-filters") setFilter({ project: "", since: "all", includeTrivial: false });
+  else if (action === "clear-filters") setFilter({ project: "", since: "all", includeUnsummarized: false });
   else if (action === "retry") fetchSearch();
-  else if (action === "include-trivial") setFilter({ includeTrivial: true });
+  else if (action === "include-unsummarized") setFilter({ includeUnsummarized: true });
   else if (action === "retry-detail") {
     S.detailError = null;
     renderDetail();
@@ -638,7 +639,7 @@ function onRootClick(e) {
 function onRootChange(e) {
   const action = e.target.dataset.action;
   if (action === "set-project") setFilter({ project: e.target.value });
-  else if (action === "toggle-trivial") setFilter({ includeTrivial: e.target.checked });
+  else if (action === "toggle-unsummarized") setFilter({ includeUnsummarized: e.target.checked });
   else if (action === "toggle-rerank") setFilter({ rerank: e.target.checked });
 }
 

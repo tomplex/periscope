@@ -88,7 +88,7 @@ def search(
     branch: str | None = None,
     since: int | None = None,
     until: int | None = None,
-    include_trivial: bool = False,
+    include_unsummarized: bool = False,
     rerank: bool = False,
     limit: int = 50,
 ) -> list[dict]:
@@ -101,8 +101,8 @@ def search(
     if match is None:
         return []
     where, params = match
-    if not include_trivial:
-        # Trivial heuristic-summary rows have summary_model IS NULL.
+    if not include_unsummarized:
+        # Sessions with no Haiku summary have summary_model IS NULL.
         where += " AND s.summary_model IS NOT NULL"
     params["limit"] = row_limit(limit, rerank=rerank)
 
@@ -129,7 +129,7 @@ def count_unsummarized(
     until: int | None = None,
 ) -> int:
     """How many sessions with no Haiku summary match `query` and the filters:
-    the matches that `search()` hides without `include_trivial`."""
+    the matches that `search()` hides without `include_unsummarized`."""
     match = _match_sql(query, project=project, branch=branch, since=since, until=until)
     if match is None:
         return 0
@@ -169,7 +169,7 @@ def _normalize_rows(rows: list[dict]) -> list[dict]:
                 "files_touched": json.loads(r["files_touched"]) if r["files_touched"] else [],
                 "notable_cmds": json.loads(r["notable_cmds"]) if r["notable_cmds"] else [],
                 "tool_use_counts": json.loads(r["tool_use_counts"]) if r["tool_use_counts"] else {},
-                "trivial": r["summary_model"] is None,
+                "unsummarized": r["summary_model"] is None,
                 "rank": i + 1,
                 "rerank_reason": r.get("rerank_reason"),
                 "rerank_score": r.get("rerank_score"),
@@ -199,7 +199,7 @@ def stats(*, db_path: Path | str | None = None) -> dict:
     return {
         "total": total,
         "summarized": summarized,
-        "heuristic": total - summarized,
+        "unsummarized": total - summarized,
         "last_indexed_at": last_indexed_at,
         "project_paths": project_paths,
     }
@@ -210,7 +210,7 @@ def recent(
     db_path: Path | str | None = None,
     project: str | None = None,
     since: int | None = None,
-    include_trivial: bool = False,
+    include_unsummarized: bool = False,
     limit: int = 50,
 ) -> list[dict]:
     """List sessions by their last turn, newest first — what the UI shows on
@@ -225,7 +225,7 @@ def recent(
         if since is not None:
             sql += " AND ended_at >= :since"
             params["since"] = since
-        if not include_trivial:
+        if not include_unsummarized:
             sql += " AND summary_model IS NOT NULL"
         sql += " ORDER BY ended_at DESC LIMIT :limit"
         params["limit"] = row_limit(limit)

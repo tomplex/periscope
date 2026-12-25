@@ -72,7 +72,7 @@ def history_search(
     branch: str | None = None,
     since: int | None = None,
     until: int | None = None,
-    include_trivial: bool = False,
+    include_unsummarized: bool = False,
     rerank: bool = False,
     limit: int = 50,
 ):
@@ -92,7 +92,7 @@ def history_search(
             branch=branch,
             since=since,
             until=until,
-            include_trivial=include_trivial,
+            include_unsummarized=include_unsummarized,
             rerank=rerank,
             limit=limit,
         )
@@ -102,14 +102,14 @@ def history_search(
         results = history.recent(
             project=project,
             since=since,
-            include_trivial=include_trivial,
+            include_unsummarized=include_unsummarized,
             limit=limit,
         )
     _annotate(results)
     # A query that nothing summarized matches: how many unsummarized sessions
     # match it, so the empty state offers to include them only when one does.
     unsummarized_hidden = None
-    if searching and not results and not include_trivial:
+    if searching and not results and not include_unsummarized:
         unsummarized_hidden = history.count_unsummarized(q, project=project, branch=branch, since=since, until=until)
     return {
         "query": q,

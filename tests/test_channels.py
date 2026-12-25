@@ -384,7 +384,7 @@ def _row(**over):
         "files_touched": [f"/f{i}.py" for i in range(25)],
         "notable_cmds": ["pytest -q"],
         "tool_use_counts": {"Bash": 30},
-        "trivial": False,
+        "unsummarized": False,
         "is_live": False,
         "rank": 1,
         "rerank_reason": None,

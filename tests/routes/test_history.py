@@ -146,7 +146,7 @@ def test_history_search_with_no_rows_counts_the_unsummarized_matches(client, moc
     "query, rows",
     [
         ("q=cohort", [{"session_id": "abc"}]),  # rows: nothing to explain
-        ("q=cohort&include_trivial=true", []),  # nothing hidden
+        ("q=cohort&include_unsummarized=true", []),  # nothing hidden
         ("q=", []),  # the empty query: the page reads stats
     ],
 )
@@ -156,6 +156,15 @@ def test_history_search_counts_unsummarized_only_for_a_query_with_no_rows(client
     count = mocker.patch("history.count_unsummarized")
     assert client.get(f"/api/history/search?{query}").json()["unsummarized_hidden"] is None
     count.assert_not_called()
+
+
+def test_history_search_forwards_include_unsummarized(client, mocker, no_transcripts):
+    search = mocker.patch("history.search", return_value=[])
+    recent = mocker.patch("history.recent", return_value=[])
+    client.get("/api/history/search?q=cohort&include_unsummarized=true")
+    assert search.call_args.kwargs["include_unsummarized"] is True
+    client.get("/api/history/search?q=&include_unsummarized=true")
+    assert recent.call_args.kwargs["include_unsummarized"] is True
 
 
 def test_history_search_empty_query_uses_recent(client, mocker):

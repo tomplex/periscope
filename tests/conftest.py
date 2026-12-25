@@ -342,10 +342,12 @@ def kill_tmux_test_server(sock):
 
 @pytest.fixture
 def tmux_test_server(monkeypatch):
-    """Isolated tmux server (-L) + a harmless CLAUDE_EXEC stub, so spawns
-    don't touch the default server or launch real Claude."""
+    """Isolated tmux server (-L) with no user config (-f /dev/null) + a
+    harmless CLAUDE_EXEC stub, so spawns don't touch the default server,
+    run user plugins (TPM / continuum), or launch real Claude."""
     sock = f"periscope-open-test-{uuid.uuid4().hex[:8]}"
     monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", sock)
+    monkeypatch.setenv("PERISCOPE_TMUX_CONFIG", "/dev/null")
     monkeypatch.setenv("PERISCOPE_CLAUDE_EXEC", "cat")  # sits on stdin; window stays alive
     yield sock
     kill_tmux_test_server(sock)

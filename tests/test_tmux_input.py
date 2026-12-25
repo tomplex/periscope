@@ -8,14 +8,14 @@ the control client actually delivers bytes into a real pane.
 
 import asyncio
 import logging
-import shutil
 import subprocess
 import uuid
 
 import pytest
 
 from periscope import tmux_input
-from tests.conftest import kill_tmux_test_server
+from periscope.tmux import _tmux_argv
+from tests.conftest import needs_tmux
 
 
 def test_cmd_wire_format():
@@ -67,33 +67,20 @@ def test_a_fork_path_tmux_timeout_is_logged_not_raised(mocker, monkeypatch, capl
     assert f"tmux {command} failed: timed out after 5 s" in caplog.text
 
 
-# Dedicated server, unique per run (test_tmux_mirror's TEST_SOCKET pattern):
-# the default server hosts prod periscope's live INPUT_CTL_SESSION — killing
-# it there tears down real dashboard input — and a fixed socket name lets
-# concurrent suites kill each other's test servers.
-TEST_SOCKET = f"periscope-input-test-{uuid.uuid4().hex[:8]}"
-
-
 def _t(*args):
-    # -f /dev/null: the first _t() call boots a fresh server on the test
-    # socket, which would otherwise source ~/.tmux.conf (tmux-continuum
-    # restore-on-start would resurrect the user's real sessions onto it).
     return subprocess.run(
-        ["tmux", "-L", TEST_SOCKET, "-f", "/dev/null", *args],
+        _tmux_argv(*args),
         capture_output=True,
         text=True,
         check=False,
     ).stdout
 
 
-@pytest.mark.skipif(not shutil.which("tmux"), reason="tmux not installed")
-def test_roundtrip_into_real_pane(monkeypatch):
-    monkeypatch.setattr(tmux_input, "_TMUX", ("tmux", "-L", TEST_SOCKET))
-
-    # The fork fallback runs periscope.tmux.deliver_input against the DEFAULT
-    # server — fail loudly instead of silently escaping the test sandbox.
+@needs_tmux
+def test_roundtrip_into_real_pane(monkeypatch, tmux_test_server):
+    # The fork fallback would mask a broken control-mode path — fail loudly.
     async def no_fork(target, text):
-        pytest.fail("control-mode path failed; fork fallback would hit the default server")
+        pytest.fail("control-mode path failed; fork fallback ran unexpectedly")
 
     monkeypatch.setattr(tmux_input, "_fork_fallback", no_fork)
 
@@ -103,8 +90,7 @@ def test_roundtrip_into_real_pane(monkeypatch):
         # A throwaway target pane running `cat` so sent bytes echo into its
         # capture-pane output verbatim (no shell prompt interpretation).
         _t("new-session", "-d", "-s", target_session, "-x", "80", "-y", "24", "cat")
-        # base-index may be 0 or 1 depending on the host's tmux config; ask
-        # tmux for the real window index rather than assuming.
+        # Ask tmux for the real window index rather than assuming.
         idx = _t("list-windows", "-t", target_session, "-F", "#{window_index}").strip()
         target = f"{target_session}:{idx}"
         await asyncio.sleep(0.2)
@@ -117,4 +103,3 @@ def test_roundtrip_into_real_pane(monkeypatch):
         assert "hello" in out
     finally:
         asyncio.run(tmux_input.shutdown())
-        kill_tmux_test_server(TEST_SOCKET)

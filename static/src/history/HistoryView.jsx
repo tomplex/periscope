@@ -144,7 +144,7 @@ function HistorySessionRow({ row }) {
           {row.closed_at && <span class="hist-mark is-closed">{closedLabel(row.closed_at)}</span>}
           {noTranscript && <span class="hist-mark">no transcript</span>}
           {row.was_interrupted && <span class="hist-mark">interrupted</span>}
-          {row.trivial && <span class="hist-mark">unsummarized</span>}
+          {row.unsummarized && <span class="hist-mark">unsummarized</span>}
         </div>
         <div class="hist-row-note" role="alert">{note}</div>
       </div>
@@ -178,7 +178,7 @@ export function HistoryView({ tab = "all", initialResults = null }) {
   const [results, setResults] = useState(initialResults);
   const [loading, setLoading] = useState(initialResults === null);
   const [searchError, setSearchError] = useState("");
-  const [includeTrivial, setIncludeTrivial] = useState(false);
+  const [includeUnsummarized, setIncludeUnsummarized] = useState(false);
   const searchToken = useRef(0);
   const searchInputRef = useRef(null);
 
@@ -211,7 +211,7 @@ export function HistoryView({ tab = "all", initialResults = null }) {
       setLoading(true);
       setSearchError("");
       const params = new URLSearchParams({ q: query, limit: "50" });
-      if (includeTrivial) params.set("include_trivial", "true");
+      if (includeUnsummarized) params.set("include_unsummarized", "true");
       try {
         const res = await fetch(`/api/history/search?${params}`);
         if (!res.ok) {
@@ -231,7 +231,7 @@ export function HistoryView({ tab = "all", initialResults = null }) {
     };
     const timer = setTimeout(run, query.trim() ? DEBOUNCE_MS : 0);
     return () => { alive = false; clearTimeout(timer); };
-  }, [tab, query, includeTrivial]);
+  }, [tab, query, includeUnsummarized]);
 
   const closedList = closedPanes.value;
   const closedCount = Array.isArray(closedList) ? closedList.length : 0;
@@ -296,8 +296,8 @@ export function HistoryView({ tab = "all", initialResults = null }) {
           <label class="hist-check">
             <input
               type="checkbox"
-              checked={includeTrivial}
-              onChange={(e) => setIncludeTrivial(e.currentTarget.checked)}
+              checked={includeUnsummarized}
+              onChange={(e) => setIncludeUnsummarized(e.currentTarget.checked)}
             />
             unsummarized
           </label>

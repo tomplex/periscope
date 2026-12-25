@@ -50,6 +50,27 @@ def test_tmux_invokes_subprocess_with_tmux_prefix(mocker):
     assert kwargs["text"] is True
 
 
+def test_tmux_argv_uses_periscope_tmux_socket_and_config(monkeypatch):
+    monkeypatch.delenv("PERISCOPE_TMUX_SOCKET", raising=False)
+    monkeypatch.delenv("PERISCOPE_TMUX_CONFIG", raising=False)
+    assert tmux_mod._tmux_argv("list-sessions") == ["tmux", "list-sessions"]
+
+    monkeypatch.setenv("PERISCOPE_TMUX_CONFIG", "/dev/null")
+    assert tmux_mod._tmux_argv("list-sessions") == ["tmux", "-f", "/dev/null", "list-sessions"]
+
+    # -L precedes -f so kill_tmux_test_server's `pkill -f "tmux -L <sock>"` matches.
+    monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", "periscope-iso")
+    assert tmux_mod._tmux_argv("new-session", "-d") == [
+        "tmux",
+        "-L",
+        "periscope-iso",
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-d",
+    ]
+
+
 def test_tmux_mutate_returns_ok_on_zero_exit(mocker):
     mocker.patch(
         "subprocess.run",
@@ -679,6 +700,36 @@ def test_server_status_and_start_server_against_real_tmux(tmux_test_server, monk
 
     subprocess.run(["tmux", "-L", tmux_test_server, "kill-server"], check=True, capture_output=True)
     assert tmux_mod.server_status() == "stopped"
+
+
+@needs_tmux
+def test_tmux_test_server_never_loads_user_tmux_conf(tmux_test_server, monkeypatch, tmp_path, mocker):
+    # Plant both user config locations tmux searches by default so the test
+    # proves `-f /dev/null` suppresses them even on CI hosts with no ~/.tmux.conf.
+    conf = "set -g @continuum-restore 'on'\nset -g base-index 7\n"
+    (tmp_path / ".tmux.conf").write_text(conf)
+    xdg_tmux = tmp_path / "xdg" / "tmux"
+    xdg_tmux.mkdir(parents=True)
+    (xdg_tmux / "tmux.conf").write_text(conf)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    mocker.patch("periscope.state_hub.kick")
+
+    ok, msg = tmux_mod._tmux_mutate("new-session", "-d", "-s", "probe", "cat")
+    assert ok, msg
+    assert tmux_mod.tmux("list-sessions", "-F", "#{session_name}").splitlines() == ["probe"]
+    # Positive check that show-options is talking to the live server (tmux's default base-index is 0).
+    assert tmux_mod.tmux("show-options", "-gv", "base-index").strip() == "0"
+    assert tmux_mod.tmux("show-options", "-gv", "@continuum-restore").strip() == ""
+    assert "@continuum-restore" not in tmux_mod.tmux("show-options", "-g")
+
+    # Killing and re-booting via start_server() must stay config-free too.
+    subprocess.run(tmux_mod._tmux_argv("kill-server"), check=True, capture_output=True)
+    assert tmux_mod.start_server() == "started"
+    assert tmux_mod.tmux("list-sessions", "-F", "#{session_name}").splitlines() == ["0"]
+    assert tmux_mod.tmux("show-options", "-gv", "base-index").strip() == "0"
+    assert tmux_mod.tmux("show-options", "-gv", "@continuum-restore").strip() == ""
+    assert "@continuum-restore" not in tmux_mod.tmux("show-options", "-g")
 
 
 @needs_tmux
