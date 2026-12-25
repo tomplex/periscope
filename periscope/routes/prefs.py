@@ -124,6 +124,8 @@ class UIPatch(BaseModel):
     # from one window's stale cache dropped the other kind's note.
     clawd_merged: str | None = None
     clawd_furious: str | None = None
+    # Local "YYYY-MM-DD" for which the morning idle-close toast was dismissed.
+    morning_toast_dismissed_date: str | None = None
     # Settings → Tamagotchi: one of TAMA_CRITTERS. Declared, or Pydantic drops
     # it and the client's optimistic pick reverts on the echo.
     tama_critter: str | None = None
@@ -167,6 +169,10 @@ def patch_prefs_ui(body: UIPatch):
     for key in ("clawd_merged", "clawd_furious"):
         if key in patch and not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", patch[key]):
             raise HTTPException(400, f"invalid {key}: {patch[key]!r}")
+    if "morning_toast_dismissed_date" in patch and not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}", patch["morning_toast_dismissed_date"]
+    ):
+        raise HTTPException(400, f"invalid morning_toast_dismissed_date: {patch['morning_toast_dismissed_date']!r}")
     # The client clamps to the window; this only keeps junk out of the file.
     for key in ("rail_width", "side_width"):
         if key in patch and not 100 <= patch[key] <= 4000:

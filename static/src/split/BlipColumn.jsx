@@ -19,7 +19,7 @@ import { nextWords } from "../notify/copy.js";
 import { openShortcutsModal } from "../overlays/ShortcutsModal.jsx";
 import * as prefs from "../prefs.js";
 import { unresolvedTotal } from "../review/walkthrough.js";
-import { lastStateAt, projects, railSelection, reviews, tmuxRunning, tracks, windows, workspaces } from "../store.js";
+import { lastStateAt, projects, railSelection, reviews, tmuxRunning, tracks, windows, workspaces, closedPanes } from "../store.js";
 import { formatFreshness, paneLabel, prStateMeta, prUrl } from "../util.js";
 import {
   attnCursorKey,
@@ -27,6 +27,7 @@ import {
   nextEntries,
   openNextEntry,
   replyFocusRequest,
+  selectHistory,
   selectPane,
   selectReviewsQueue,
   waitingSince,
@@ -496,7 +497,10 @@ export function BlipColumn() {
               <button type="button" class="tb-dd-item" title="open branches, walkthroughs, review comments" onClick={selectReviewsQueue}>
                 reviews{unresolved ? <span class="rail-review-badge">{unresolved}</span> : null}
               </button>
-              <a class="tb-dd-item" href="/history" title="search conversation history (⌘/)">history <span class="ps-kbd">⌘/</span></a>
+              <button type="button" class="tb-dd-item" title="past sessions and idle-closed panes (⌘/)"
+                      onClick={() => selectHistory((closedPanes.value?.length || 0) > 0 ? "closed" : "all")}>
+                ▣ history{(closedPanes.value?.length || 0) > 0 ? <span class="rail-closed-badge">{closedPanes.value.length}</span> : null} <span class="ps-kbd">⌘/</span>
+              </button>
               <button type="button" id="cleanup-btn" class="tb-dd-item" title="archive worktrees with merged PRs, deleted branches, or idle activity">cleanup</button>
               <button type="button" id="settings-btn" class="tb-dd-item">settings</button>
               <button type="button" id="open-commands" class="tb-dd-item" title="edit + claude / + shell / + ... commands">commands</button>

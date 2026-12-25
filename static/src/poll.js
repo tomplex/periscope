@@ -17,6 +17,7 @@ import {
   accounts,
   alerts,
   buildStats,
+  closedPanes,
   connectionState,
   dragState,
   editingTarget,
@@ -225,37 +226,54 @@ function stopFallbackPoll() {
   }
 }
 
-const REVIEWS_MS = 10000;
-let reviewsTimer = null;
-let reviewsReq = 0;
+// Chained low-frequency JSON poller for convenience feeds (/api/reviews,
+// /api/closed). Out-of-order responses drop via a monotonic request id, and a
+// failure keeps the last good value — never worth a connection banner.
+function makePoller({ url, intervalMs, write }) {
+  let timer = null;
+  let req = 0;
 
-// Refresh the review queue. Out-of-order responses are dropped (monotonic
-// request id) and a failure keeps the last good rows — the queue is a
-// convenience view, never worth a banner.
-export async function refreshReviews() {
-  const id = ++reviewsReq;
-  try {
-    const res = await fetch("/api/reviews");
-    if (!res.ok) return;
-    const data = await res.json();
-    if (id === reviewsReq) reviews.value = data.rows || [];
-  } catch {}
-}
-
-function startReviewsLoop() {
-  if (reviewsTimer) return;
-  const tick = async () => {
-    await refreshReviews();
-    if (reviewsTimer !== null) reviewsTimer = setTimeout(tick, REVIEWS_MS);
-  };
-  reviewsTimer = setTimeout(tick, 0);
-}
-function stopReviewsLoop() {
-  if (reviewsTimer) {
-    clearTimeout(reviewsTimer);
-    reviewsTimer = null;
+  async function refresh() {
+    const id = ++req;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (id === req) write(data);
+    } catch {}
   }
+
+  function start() {
+    if (timer) return;
+    const tick = async () => {
+      await refresh();
+      if (timer !== null) timer = setTimeout(tick, intervalMs);
+    };
+    timer = setTimeout(tick, 0);
+  }
+
+  function stop() {
+    clearTimeout(timer);
+    timer = null;
+  }
+
+  return { refresh, start, stop };
 }
+
+const reviewsPoller = makePoller({
+  url: "/api/reviews",
+  intervalMs: 10000,
+  write: (data) => { reviews.value = data.rows || []; },
+});
+
+const closedPoller = makePoller({
+  url: "/api/closed",
+  intervalMs: 30000,
+  write: (data) => { closedPanes.value = Array.isArray(data) ? data : []; },
+});
+
+export const refreshReviews = reviewsPoller.refresh;
+export const refreshClosedPanes = closedPoller.refresh;
 
 function connectWs() {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -296,10 +314,12 @@ export function startPolling() {
   started = true;
   stopped = false;
   connectWs();
-  startReviewsLoop();
+  reviewsPoller.start();
+  closedPoller.start();
   return () => {
     stopped = true;
-    stopReviewsLoop();
+    reviewsPoller.stop();
+    closedPoller.stop();
     started = false;
     if (ws) {
       try {

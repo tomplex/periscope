@@ -7,11 +7,13 @@
 // path lists its subdirectories (GET /api/fs/dirs), and Tab completes it.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { resumeSession } from "../history/resumeSession.js";
 import { useEscape } from "../hooks/useEscape.js";
-import { classify, classifyPanes, completePath, parsePathRef } from "../open/classify.js";
+import { classifyPalette, completePath, parsePathRef } from "../open/classify.js";
+import { refreshClosedPanes } from "../poll.js";
 import { setLastSelected, setUI } from "../prefs.js";
-import { selectPane, selectReviewsQueue } from "../split/alertFeed.js";
-import { installedAgents, railSelection, spawnAgent, windows } from "../store.js";
+import { selectHistory, selectPane, selectReviewsQueue } from "../split/alertFeed.js";
+import { closedPanes, installedAgents, railSelection, spawnAgent, windows } from "../store.js";
 import { track } from "../track.js";
 import { apiCall, offeredAgents, relTime } from "../util.js";
 
@@ -22,6 +24,7 @@ function close() { open.value = false; }
 // kind → (section header, row glyph). Drives the grouped palette rendering.
 const KIND_META = {
   pane:     { group: "Open panes",   icon: "↗" },
+  closed:   { group: "Closed",       icon: "↺" },
   open:     { group: "Open",         icon: "▸" },
   worktree: { group: "New worktree", icon: "✦" },
   pr:       { group: "Review PR",    icon: "◆" },
@@ -31,6 +34,7 @@ const KIND_META = {
   track:    { group: "New track",    icon: "▧" },
   command:  { group: "Command",       icon: "⚡" },
   reviews:  { group: "Reviews",       icon: "◉" },
+  history:  { group: "History",       icon: "▣" },
 };
 
 const JOBS_POLL_MS = 3000;
@@ -134,6 +138,7 @@ export function OpenOmnibox() {
     if (open.value) {
       prevFocusRef.current = document.activeElement;
       setQuery(""); setDrill(null); setSelectedJob(null); setError(""); setAgent(null);
+      refreshClosedPanes();
       (async () => {
         const data = await apiCall("open catalog", "/api/open/catalog");
         if (data) setCatalog(data);
@@ -225,22 +230,35 @@ export function OpenOmnibox() {
     setJobsView(true);
   }
 
+  async function resumeClosed(card) {
+    if (busy) return;
+    setBusy(true); setError("");
+    const res = await resumeSession(card.session_id, { label: card.label });
+    setBusy(false);
+    if (!res.ok) { setError(res.detail || "resume failed"); return; }
+    close();
+  }
+
   function pick(card) {
     if (card.kind === "pane") { selectPane(card.w); close(); return; }
+    if (card.kind === "closed") return resumeClosed(card);
     if (card.kind === "reviews") { selectReviewsQueue(); close(); return; }
+    if (card.kind === "history") { selectHistory(card.tab || "all"); close(); return; }
     if (card.kind === "open") return post(card.descriptor);
     if (card.kind === "command") return runCommand(card.text);
     if (card.kind === "pr" && !card.needsRepo) return post({ repo: card.pr.repo, pr: card.pr.pr });
     setDrill({ card });   // worktree → branch entry; track → name entry; pr w/o repo → repo picker
   }
 
-  // Main palette items = live open panes first, then catalog/open cards.
-  // On empty query, classifyPanes() supplies open panes + quick-open repos so
-  // ⌘K never opens blank.
-  const combined = [...classifyPanes(query, windows.value, catalog), ...classify(query, catalog, pathDirs)];
+  const combined = classifyPalette(query, {
+    windows: windows.value,
+    closed: closedPanes.value || [],
+    catalog,
+    dirs: pathDirs,
+  });
   const items = combined.map((c) => ({
     ...c, group: c.group || KIND_META[c.kind].group, icon: KIND_META[c.kind].icon,
-    key: `${c.kind}:${c.pid || c.repo || c.descriptor?.path || c.label}`,
+    key: `${c.kind}:${c.pid || c.session_id || c.repo || c.descriptor?.path || c.label}`,
   }));
 
   return (

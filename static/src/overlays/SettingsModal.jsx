@@ -10,11 +10,11 @@
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useEscape } from "../hooks/useEscape.js";
+import { idleCloseLine, verdictWords } from "../idleClose.js";
 import { getBlipTileFields, setBlipTileField, setLayout } from "../prefs.js";
 import { LEAN } from "../split/panels.js";
 import { track } from "../track.js";
 import { FontPicker } from "./FontPicker.jsx";
-import { idleCloseLine } from "./idleClose.js";
 import { modalRequest } from "./modalRequest.js";
 import { NotifySettings } from "./NotifySettings.jsx";
 import { TabColourPicker } from "./TabColourPicker.jsx";
@@ -335,7 +335,23 @@ export function SettingsModal() {
                   <span>weekdays</span>
                   <button type="button" disabled={loading || idleClose === ""} onClick={() => editIdleClose("")}>off</button>
                 </div>
-                {idleCloseRows && <p class="settings-overrides-hint">{idleCloseLine(idleCloseRows)}</p>}
+                {idleCloseRows && (
+                  <>
+                    <p class="settings-overrides-hint">{idleCloseLine(idleCloseRows)}</p>
+                    {idleCloseRows.length > 0 && (
+                      <ul class="settings-idle-close-list">
+                        {idleCloseRows.map((r, i) => (
+                          <li key={`${r.name}-${i}`} class="settings-idle-close-item">
+                            <span class="settings-idle-close-name">{r.name}</span>
+                            <span class={`hist-verdict${r.verdict === "closes" ? " is-closes" : ""}`}>
+                              {verdictWords(r.verdict)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                )}
               </div>
             </>
           )}

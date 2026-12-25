@@ -152,3 +152,14 @@ describe("patchUI concurrency", () => {
     expect(prefs.getPanelHidden("side")).toBe(true);
   });
 });
+
+describe("morning toast dismissal pref", () => {
+  it("reads and persists morning_toast_dismissed_date via PATCH /api/prefs/ui", async () => {
+    await prefs.loadPrefs();
+    expect(prefs.getMorningToastDismissedDate()).toBeNull();
+    await prefs.setMorningToastDismissedDate("2026-11-20");
+    expect(prefs.getMorningToastDismissedDate()).toBe("2026-11-20");
+    const sent = JSON.parse(apiCall.mock.calls.at(-1)[2].body);
+    expect(sent).toEqual({ morning_toast_dismissed_date: "2026-11-20" });
+  });
+});

@@ -133,9 +133,9 @@ function AskQuestions({ input }) {
   );
 }
 
-function ToolCall({ t }) {
+function ToolCall({ t, readonly = false }) {
   const [open, setOpen] = useState(false);
-  const running = t.result == null;
+  const running = !readonly && t.result == null;
   const isEdit = t.name === "Edit";
   const isAsk = t.name === "AskUserQuestion";
   const isAgent = t.name === "Agent" || t.name === "Task";
@@ -148,6 +148,7 @@ function ToolCall({ t }) {
   return (
     <div class={`tc${isAgent ? " tc-agent" : ""}`}>
       <button
+        type="button"
         class={`tc-head${expandable ? " expandable" : ""}`}
         onClick={expandable ? () => setOpen(!open) : undefined}
       >
@@ -156,8 +157,10 @@ function ToolCall({ t }) {
         {subtype && <span class="tc-agent-type">{subtype}</span>}
         {arg && (() => {
           const isFileTool =
-            t.name === "Read" || t.name === "Edit" || t.name === "Write" ||
-            t.name === "MultiEdit" || t.name === "NotebookEdit";
+            !readonly && (
+              t.name === "Read" || t.name === "Edit" || t.name === "Write" ||
+              t.name === "MultiEdit" || t.name === "NotebookEdit"
+            );
           if (!isFileTool) {
             return <span class="tc-arg">{arg}</span>;
           }
@@ -193,7 +196,7 @@ function ToolCall({ t }) {
   );
 }
 
-function Turn({ m, current }) {
+function Turn({ m, current, readonly = false }) {
   if (m.role === "user") {
     return (
       <div class={`turn turn-user${current ? " turn-current" : ""}`}>
@@ -208,10 +211,35 @@ function Turn({ m, current }) {
       {m.text && <div class="turn-prose">{renderMarkdown(m.text)}</div>}
       {tools.length > 0 && (
         <div class="turn-tools">
-          {tools.map((t, i) => <ToolCall key={t.id || i} t={t} />)}
+          {tools.map((t, i) => <ToolCall key={t.id || i} t={t} readonly={readonly} />)}
         </div>
       )}
     </div>
+  );
+}
+
+// Reusable structured turn list — shared between live Claude panes
+// (TranscriptView) and past/archived sessions (ArchivedSessionDetail).
+export function TranscriptMessages({
+  messages,
+  emptyText = "No transcript yet.",
+  readonly = false,
+  highlightLast = true,
+}) {
+  const list = messages || [];
+  if (list.length === 0) {
+    return <div class="transcript-empty">{emptyText}</div>;
+  }
+  let lastUuid = "";
+  if (highlightLast) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].role !== "system") { lastUuid = list[i].uuid; break; }
+    }
+  }
+  return list.map((m, i) =>
+    m.role === "system" && m.kind === "compact"
+      ? <div key={m.uuid || `c-${i}`} class="transcript-compact"><span>context compacted</span></div>
+      : <Turn key={m.uuid || `m-${i}`} m={m} current={highlightLast && m.uuid === lastUuid} readonly={readonly} />
   );
 }
 
@@ -359,22 +387,10 @@ export function TranscriptView({ target, pid, selected, state, waitingFor, spinn
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   }
 
-  // Newest non-system message — gets a subtle highlight as the live turn.
-  let lastUuid = "";
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role !== "system") { lastUuid = messages[i].uuid; break; }
-  }
-
   return (
     <>
       <div class="transcript" ref={scrollRef} onScroll={onScroll}>
-        {messages.length === 0
-          ? <div class="transcript-empty">No transcript yet.</div>
-          : messages.map((m) =>
-              m.role === "system" && m.kind === "compact"
-                ? <div key={m.uuid} class="transcript-compact"><span>context compacted</span></div>
-                : <Turn key={m.uuid} m={m} current={m.uuid === lastUuid} />
-            )}
+        <TranscriptMessages messages={messages} emptyText="No transcript yet." />
         {/* Live status banner at the transcript tail, sourced from the
             session-status file via /api/state — NOT the JSONL. It's the only
             in-transcript signal during the in-flight window: a pending turn

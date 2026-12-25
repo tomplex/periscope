@@ -402,3 +402,12 @@ def test_patch_prefs_ui_clawd_notes_keep_the_days_first(client, clean_state):
     assert client.patch("/api/prefs/ui", json={"clawd_merged": "2026-10-22T09:10"}).json()["ui"]["clawd_merged"] == (
         "2026-10-22T09:10"
     )
+
+
+def test_patch_prefs_ui_morning_toast_dismissed_date(client, clean_state):
+    r = client.patch("/api/prefs/ui", json={"morning_toast_dismissed_date": "2026-11-20"})
+    assert r.status_code == 200
+    assert r.json()["ui"]["morning_toast_dismissed_date"] == "2026-11-20"
+    bad = client.patch("/api/prefs/ui", json={"morning_toast_dismissed_date": "2026-11-20T04:00"})
+    assert bad.status_code == 400
+    assert "morning_toast_dismissed_date" in bad.json()["detail"]

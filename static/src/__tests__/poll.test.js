@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { poll, resetPollState, startPolling } from "../poll.js";
-import { connectionState, dragState, editingTarget, lastStateAt } from "../store.js";
+import { poll, refreshClosedPanes, resetPollState, startPolling } from "../poll.js";
+import { closedPanes, connectionState, dragState, editingTarget, lastStateAt } from "../store.js";
 import { formatFreshness } from "../util.js";
 
 function makeDom() {
@@ -190,5 +190,76 @@ describe("poll() connection state", () => {
     } finally {
       stop();
     }
+  });
+});
+
+describe("refreshClosedPanes() and closed polling loop", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    closedPanes.value = null;
+  });
+
+  afterEach(() => {
+    closedPanes.value = null;
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("drops out-of-order responses, retains last good rows on 500 or network error, and coerces non-arrays", async () => {
+    let resolveFirst;
+    const first = new Promise((r) => { resolveFirst = r; });
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => first)
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => [{ session_id: "newer" }] });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const p1 = refreshClosedPanes();
+    const p2 = refreshClosedPanes();
+    await p2;
+    expect(closedPanes.value).toEqual([{ session_id: "newer" }]);
+
+    // Older in-flight response lands late and must not overwrite newer data.
+    resolveFirst({ ok: true, status: 200, json: async () => [{ session_id: "stale" }] });
+    await p1;
+    expect(closedPanes.value).toEqual([{ session_id: "newer" }]);
+
+    // HTTP 500 retains last good value.
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500 })));
+    await refreshClosedPanes();
+    expect(closedPanes.value).toEqual([{ session_id: "newer" }]);
+
+    // Network error retains last good value.
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    await refreshClosedPanes();
+    expect(closedPanes.value).toEqual([{ session_id: "newer" }]);
+
+    // Non-array JSON coerces to [].
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ unexpected: true }) })));
+    await refreshClosedPanes();
+    expect(closedPanes.value).toEqual([]);
+  });
+
+  it("starts and stops the /api/closed polling loop with startPolling()", async () => {
+    class FakeWebSocket { close() {} }
+    vi.stubGlobal("location", { protocol: "http:", host: "127.0.0.1:17374" });
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    const fetchSpy = vi.fn(async (url) => {
+      if (url === "/api/closed") return { ok: true, status: 200, json: async () => [{ session_id: "c1" }] };
+      return { ok: true, status: 200, json: async () => ({ rows: [] }) };
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const stop = startPolling();
+    await vi.advanceTimersByTimeAsync(0);
+    const closedCountAfterStart = fetchSpy.mock.calls.filter(([u]) => u === "/api/closed").length;
+    expect(closedCountAfterStart).toBe(1);
+    expect(closedPanes.value).toEqual([{ session_id: "c1" }]);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetchSpy.mock.calls.filter(([u]) => u === "/api/closed").length).toBe(2);
+
+    stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchSpy.mock.calls.filter(([u]) => u === "/api/closed").length).toBe(2);
   });
 });

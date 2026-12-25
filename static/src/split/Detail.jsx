@@ -20,6 +20,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { accountLabel, multiAccount } from "../accounts.js";
 import { fmtCpu, fmtMem } from "../chrome/resources.js";
 import { ChangesTab } from "../diff/ChangesTab.jsx";
+import { ArchivedSessionDetail } from "../history/ArchivedSessionDetail.jsx";
+import { HistoryView } from "../history/HistoryView.jsx";
 import { Inspector } from "../inspector/Inspector.jsx";
 import { unknownReason } from "../notify/copy.js";
 import { showToast } from "../overlays/Toast.jsx";
@@ -696,14 +698,23 @@ export function Detail() {
   const isPane = !!sel && sel.startsWith("pane:");
   const isReview = !!sel && sel.startsWith("review:");
   const isQueue = sel === "reviews";
+  const isHistory = sel === "history:all" || sel === "history:closed";
+  const isArchived = !!sel && sel.startsWith("archived:");
+  const archivedTarget = (() => {
+    if (!isArchived) return null;
+    const rest = sel.slice("archived:".length);
+    if (rest.startsWith("closed:")) return { fromTab: "closed", sessionId: rest.slice("closed:".length) };
+    if (rest.startsWith("all:")) return { fromTab: "all", sessionId: rest.slice("all:".length) };
+    return { fromTab: "all", sessionId: rest };
+  })();
   let reviewRow = null;
   if (isReview) {
     const [repo, slug] = (() => { const k = sel.slice("review:".length); const i = k.indexOf("/"); return i < 0 ? [k, ""] : [k.slice(0, i), k.slice(i + 1)]; })();
     reviewRow = (reviews.value || []).find((r) => r.repo === repo && r.slug === slug) || null;
   }
-  // A review or queue selection has no pane: paste/poll targets must not
-  // keep pointing at the previously selected one.
-  useEffect(() => { if (isReview || isQueue) activeTarget.value = null; }, [sel]);
+  // A review, queue, history, or archived selection has no live pane: paste/poll
+  // targets must not keep pointing at the previously selected one.
+  useEffect(() => { if (isReview || isQueue || isHistory || isArchived) activeTarget.value = null; }, [sel]);
 
   const paneW = isPane ? lookupWindow(sel.slice("pane:".length)) : null;
 
@@ -738,6 +749,10 @@ export function Detail() {
         <PaneDetail w={paneW} />
       ) : isQueue ? (
         <ReviewsQueue />
+      ) : isHistory ? (
+        <HistoryView tab={sel === "history:closed" ? "closed" : "all"} />
+      ) : isArchived ? (
+        <ArchivedSessionDetail key={sel} sessionId={archivedTarget.sessionId} fromTab={archivedTarget.fromTab} />
       ) : isReview ? (
         reviews.value === null ? (
           <div class="wt-empty">loading…</div>

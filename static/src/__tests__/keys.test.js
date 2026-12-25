@@ -34,7 +34,7 @@ const {
 } = await import("../split/alertFeed.js");
 const { approveAttentionEntry } = await import("../split/PaneInlineActions.jsx");
 const { freezeReleases } = await import("../split/layoutFreeze.js");
-const { alerts, railSelection, windows } = await import("../store.js");
+const { alerts, historyFocusNonce, railSelection, windows } = await import("../store.js");
 
 const key = (over = {}) => ({ key: "r", metaKey: false, ctrlKey: false, shiftKey: false, ...over });
 
@@ -189,14 +189,15 @@ describe("isNextKey", () => {
 describe("⌘/", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it.each(["metaKey", "ctrlKey"])("opens the history search on %s and /", (mod) => {
-    vi.stubGlobal("window", { location: { href: "/" } });
+  it.each(["metaKey", "ctrlKey"])("opens the in-dashboard history view and bumps focus nonce on %s and /", (mod) => {
+    const before = historyFocusNonce.value;
     const target = new EventTarget();
     installKeys(target);
     const ev = Object.assign(new Event("keydown", { cancelable: true }), { key: "/", metaKey: false, ctrlKey: false, [mod]: true });
     target.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
-    expect(window.location.href).toBe("/history");
+    expect(railSelection.value).toBe("history:all");
+    expect(historyFocusNonce.value).toBe(before + 1);
   });
 });
 

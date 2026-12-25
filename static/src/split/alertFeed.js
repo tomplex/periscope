@@ -263,3 +263,20 @@ export function selectReviewsQueue() {
   railSelection.value = "reviews";
   prefs.setLastSelected({ kind: "reviews" });
 }
+
+// Open the in-dashboard History view (`▣ › all` or `▣ › closed`).
+export function selectHistory(tab = "all") {
+  const norm = tab === "closed" ? "closed" : "all";
+  closeLeanRail();
+  railSelection.value = `history:${norm}`;
+  prefs.setLastSelected({ kind: "history", tab: norm });
+}
+
+// Open a past or idle-closed session in the detail area's Transcript tab.
+export function selectArchivedSession(sessionId, fromTab = "all") {
+  if (!sessionId) return;
+  const norm = fromTab === "closed" ? "closed" : "all";
+  closeLeanRail();
+  railSelection.value = `archived:${norm}:${sessionId}`;
+  prefs.setLastSelected({ kind: "archived", session_id: sessionId, fromTab: norm });
+}
