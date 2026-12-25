@@ -12,7 +12,7 @@ import {
 } from "../critters.js";
 import { BELL_REACH, KEYS_REACH } from "../TamaDuty.jsx";
 import { Tamagotchi, TamaScene } from "../Tamagotchi.jsx";
-import { BASS_FRET, Bass, FRIEND_HUE, PASTIME_SCENES } from "../TamaPastimes.jsx";
+import { BASS_FRET, Bass, CAT_PET_REACH, FRIEND_HUE, PASTIME_SCENES, YARN_REACH } from "../TamaPastimes.jsx";
 import { activityAt, activityLabel, BRUNCH, CALM_MOOD_RULE, MEALS, PASTIMES, SCHEDULE, SKIN, Y0 } from "../tamagotchi.js";
 
 const ids = [...new Set([...SCHEDULE.map((s) => s.id).filter(Boolean), ...PASTIMES.map((p) => p.id)])];
@@ -38,7 +38,7 @@ describe("<TamaScene>", () => {
     for (const id of ["code", "read", "game", "swim", "sled"]) {
       expect(render(<TamaScene activity={id} />), id).not.toContain("tama-legs-a");
     }
-    for (const id of ["sleep", "coffee", "eat", "run", "cycle", "music", "beer", "kids", "garden", "cook", "dog"]) {
+    for (const id of ["sleep", "coffee", "eat", "run", "cycle", "music", "beer", "kids", "garden", "cook", "dog", "cat"]) {
       expect(render(<TamaScene activity={id} />), id).toContain("tama-legs-a");
     }
   });
@@ -59,7 +59,7 @@ describe("<TamaScene>", () => {
     for (const id of ["run", "cycle", "garden", "dog", "sled"]) {
       expect(render(<TamaScene activity={id} season="winter" />), id).toContain("tama-scenery");
     }
-    for (const id of ["code", "music", "beer", "kids", "game", "cook", "swim"]) {
+    for (const id of ["code", "music", "beer", "kids", "game", "cook", "cat", "swim"]) {
       expect(render(<TamaScene activity={id} season="winter" />), id).not.toContain("tama-scenery");
     }
   });
@@ -124,6 +124,16 @@ describe("pastimes and meals", () => {
     expect(html).toContain("tama-legs-b");
   });
 
+  it("pets a sitting cat with a hand inside Clawd's group, smiling", () => {
+    const html = render(<TamaScene activity="cat" />);
+    expect(html).toContain("tama-cat");
+    expect(html).toContain("tama-cat-tail");
+    expect(html).toContain("tama-purr");
+    expect(html).not.toContain("tama-yarn");
+    expect(inCreature(html, "tama-pet")).toBe(true);
+    expect(html).toContain("tama-happy-eyes");
+  });
+
   it("swims in goggles, the water drawn over Clawd", () => {
     const html = render(<TamaScene activity="swim" season="summer" />);
     expect(inCreature(html, "tama-goggles")).toBe(true);
@@ -159,8 +169,8 @@ describe("pastimes and meals", () => {
     expect(render(<TamaScene activity="kids" />).split('class="tama-kid').length - 1).toBe(2);
   });
 
-  it("smiles with friends and the kids, unless something on duty takes the face", () => {
-    for (const id of ["beer", "kids"]) {
+  it("smiles with friends, the kids and the cat, unless something on duty takes the face", () => {
+    for (const id of ["beer", "kids", "cat"]) {
       expect(render(<TamaScene activity={id} />), id).toContain("tama-happy-eyes");
       const bell = render(<TamaScene activity={id} duty={{ kind: "bell", label: "1", more: 0 }} />);
       expect(bell, id).not.toContain("tama-happy-eyes");
@@ -1128,6 +1138,62 @@ describe("critters at their pastimes", () => {
     expect(render(<TamaScene activity="beer" critter={nox} />)).not.toContain("crit-nox-1");
   });
 
+  it.each(holders.filter(([id]) => id !== "nox"))("%s pets the cat with its own limb and paw, no skin hand or yarn ball", (_id, c) => {
+    const html = render(<TamaScene activity="cat" critter={c} />);
+    const mascot = groupAt(html, html.indexOf('<g class="tama-creature'));
+    expect(html).toContain("tama-cat");
+    expect(html).not.toContain("tama-yarn");
+    expect(mascot).not.toContain(`fill="${SKIN}"`);
+    const pawMatch = mascot.match(/<rect class="tama-pet"[^>]*>/);
+    expect(pawMatch).not.toBeNull();
+    const pawTag = pawMatch[0];
+    expect(pawTag).toContain('x="21.8"');
+    expect(pawTag).toContain('y="11"');
+    expect(pawTag).toContain('width="2.5"');
+    expect(pawTag).toContain(`fill="${c.sprite.limb.color}"`);
+    const place = drawnPlace(html);
+    const tip = sceneToSprite(place, CAT_PET_REACH);
+    const limbNodes = limbGlyphs(c.sprite, null, tip);
+    const [x, y, w, h] = limbNodes.at(-1).g.at(-1).r;
+    expect(mascot).toContain(`<rect x="${x}" y="${y}" width="${w}" height="${h}">`);
+    // Paw stays overlapped with the reaching limb at rest and at peak stroke (0.5px right).
+    const limbRight = Math.max(...limbNodes.at(-1).g.map(({ r: [rx, , rw] }) => place.tx + place.scale * (rx + rw)));
+    expect(21.8).toBeLessThan(limbRight);
+    expect(21.8 + 0.5).toBeLessThan(limbRight);
+  });
+
+  it("swaps the cat for a yarn ball when Nox is chosen, batting it with an outlined paw", () => {
+    const html = render(<TamaScene activity="cat" critter={nox} />);
+    const mascot = groupAt(html, html.indexOf('<g class="tama-creature'));
+    expect(html).toContain("tama-yarn");
+    expect(html).toContain("tama-yarn-ball");
+    expect(html).toContain("tama-yarn-thread");
+    expect(html).not.toContain("tama-cat");
+    expect(mascot).not.toContain("tama-pet");
+    expect(mascot).not.toContain("crit-nox-1"); // its limb reaches the yarn ball, so the resting tail goes
+    expect(mascot).not.toContain(`fill="${SKIN}"`);
+    const pawMatch = mascot.match(/<rect class="tama-yarn-paw"[^>]*>/);
+    expect(pawMatch).not.toBeNull();
+    const pawTag = pawMatch[0];
+    expect(pawTag).toContain('x="20"');
+    expect(pawTag).toContain('y="15.3"');
+    expect(pawTag).toContain(`fill="${nox.sprite.limb.color}"`);
+    expect(pawTag).toContain(`stroke="${nox.sprite.limb.outline}"`);
+    expect(pawTag).toContain('stroke-width="0.25"');
+    const place = drawnPlace(html);
+    const tip = sceneToSprite(place, YARN_REACH);
+    const limbNodes = limbGlyphs(nox.sprite, null, tip);
+    const [x, y, w, h] = limbNodes.at(-1).g.at(-1).r;
+    expect(mascot).toContain(`<rect x="${x}" y="${y}" width="${w}" height="${h}">`);
+    // Batting paw stays overlapped with Nox's reaching limb at rest and at peak bat (1.2px right).
+    const limbRight = Math.max(...limbNodes.at(-1).g.map(({ r: [rx, , rw] }) => place.tx + place.scale * (rx + rw)));
+    expect(20 + 1.2).toBeLessThan(limbRight);
+    // On bell duty away from the desk, the "!" moves left clear of the reaching limb.
+    const bell = render(<TamaScene activity="cat" critter={nox} duty={{ kind: "bell", label: "1", urgent: false, more: 0 }} />);
+    const sx = r4(spriteBox(nox.sprite).x - 1.4);
+    expect(bell).toContain(`class="tama-startle" fill="#f2c14e"><rect x="${sx}"`);
+  });
+
   it("moves a holding critter's startle glyph off its held prop, to the body's left", () => {
     const c = critterById("ember");
     const x = r4(spriteBox(c.sprite).x - 1.4);
@@ -1460,6 +1526,37 @@ describe("<Tamagotchi> with a critter", () => {
     expect(html).not.toContain("data-critter");
     expect(html).toContain('title="Claude is coding (1pm–5pm)');
   });
+
+  it("describes and draws the yarn ball for Nox during the cat pastime, and petting the cat for everyone else", () => {
+    vi.useFakeTimers();
+    // Find a weekday whose 5pm half hour rolls the cat pastime so we can check
+    // both the active tooltip and the 4:30pm "up next" preview.
+    const catDay = Array.from({ length: 60 }, (_, n) => new Date(2026, 0, 5 + n, 17, 10))
+      .find((d) => d.getDay() % 6 && activityAt(d).id === "cat");
+    expect(catDay).toBeDefined();
+
+    vi.setSystemTime(catDay);
+    const clawdHtml = render(<Tamagotchi />);
+    expect(clawdHtml).toContain("tama-cat");
+    expect(clawdHtml).not.toContain("tama-yarn");
+    expect(clawdHtml).toContain('title="Claude is petting the cat (5pm–5:30pm)');
+
+    prefsSignal.value = { ...prefsSignal.value, loaded: true, ui: { tama_critter: "scope" } };
+    const scopeHtml = render(<Tamagotchi />);
+    expect(scopeHtml).toContain("tama-cat");
+    expect(scopeHtml).not.toContain("tama-yarn");
+    expect(scopeHtml).toContain('title="Scope is petting the cat (5pm–5:30pm)');
+
+    prefsSignal.value = { ...prefsSignal.value, loaded: true, ui: { tama_critter: "nox" } };
+    const noxHtml = render(<Tamagotchi />);
+    expect(noxHtml).toContain("tama-yarn");
+    expect(noxHtml).not.toContain("tama-cat");
+    expect(noxHtml).toContain('title="Nox is playing with a yarn ball (5pm–5:30pm)');
+
+    // Before 5pm, "up next" also reflects Nox's yarn-ball label.
+    vi.setSystemTime(new Date(catDay.getFullYear(), catDay.getMonth(), catDay.getDate(), 16, 30));
+    expect(render(<Tamagotchi />)).toContain("up next at 5pm: playing with a yarn ball");
+  });
 });
 
 describe("critters flush red when furious at the desk", () => {
@@ -1533,9 +1630,8 @@ describe("Clawd's drawing, pinned", () => {
         }
       }
     }
-    expect(n).toBe(3264);
-    // 2026-10-24: game scenes changed on purpose — Clawd holds the controller
-    // in both hands, side arms on it.
-    expect(hash.digest("hex")).toBe("c72dc4e395d40aa31c659155dd0be43d5552f196cf46d30bb1db76678857bb06");
+    expect(n).toBe(3456);
+    // Added the `cat` pastime; every prior activity hashes unchanged.
+    expect(hash.digest("hex")).toBe("4fa0270b26b38cfe2727947a6eb973cf22f34de9459a847cde2db356abf8c6bb");
   });
 });

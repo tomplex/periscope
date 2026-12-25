@@ -537,6 +537,84 @@ export function Dog({ from }) {
   );
 }
 
+// ---- petting the cat (or playing with a yarn ball for Nox, who is a cat) ---
+// Where a critter's limb reaches in the cat pastime (Tamagotchi.jsx): just in
+// front of the cat's crown (so the riser clears its face), and the yarn ball's
+// left edge for Nox.
+export const CAT_PET_REACH = [22.2, 11.5];
+export const YARN_REACH = [20.8, 16];
+
+function Cat() {
+  return (
+    <g class="tama-cat" shape-rendering={GEO}>
+      <path class="tama-cat-tail" d="M28.8 18.2 Q32 17.8 31.6 14.4 Q31.4 12.6 30.2 13"
+            fill="none" stroke="#e6c79c" stroke-width="1.05" stroke-linecap="round" />
+      <rect x="23.6" y="14.8" width="5.4" height="4.2" rx="1.6" fill="#e6c79c" />
+      <rect x="23.7" y="15.4" width="1.9" height="3.2" rx="0.8" fill="#f6eee2" />
+      <g fill="#c48f5a">
+        <rect x="26.8" y="15.6" width="1.4" height="0.5" rx="0.2" />
+        <rect x="27.3" y="16.5" width="1.3" height="0.5" rx="0.2" />
+      </g>
+      <g fill="#f6eee2">
+        <rect x="22.8" y="18.1" width="1.6" height="0.9" rx="0.4" />
+        <rect x="24.8" y="18.1" width="1.5" height="0.9" rx="0.4" />
+      </g>
+      <g class="tama-cat-head">
+        <polygon points="22.6,12.4 22.9,10.6 24.2,12" fill="#e6c79c" />
+        <polygon points="22.9,12.2 23.1,11.1 23.9,12" fill="#f2a7c3" />
+        <polygon points="25.2,12 26.4,10.6 26.7,12.4" fill="#e6c79c" />
+        <polygon points="25.5,12 26.2,11.1 26.4,12.2" fill="#f2a7c3" />
+        <rect x="22.4" y="11.8" width="4.6" height="3.6" rx="1.4" fill="#e6c79c" />
+        <rect x="24.3" y="11.9" width="0.8" height="0.7" rx="0.2" fill="#c48f5a" />
+        <path d="M23 13.7 q0.45 -0.6 0.9 0 M25.1 13.7 q0.45 -0.6 0.9 0"
+              fill="none" stroke={EYE} stroke-width="0.38" stroke-linecap="round" />
+        <rect x="24.1" y="14.1" width="0.7" height="0.45" rx="0.2" fill="#f2a7c3" />
+        <path d="M22.5 14 l-1.1 -0.25 M22.5 14.5 l-1.1 0.25" stroke="#b8a894" stroke-width="0.2" />
+      </g>
+      <path class="tama-purr" fill="#e8657a" opacity="0.85"
+            d="M29.2 10.6 l-1.1 -1.1 a0.6 0.6 0 0 1 1.1 -0.8 a0.6 0.6 0 0 1 1.1 0.8z" />
+    </g>
+  );
+}
+
+function YarnBall() {
+  return (
+    <g class="tama-yarn" shape-rendering={GEO}>
+      <path class="tama-yarn-thread"
+            d="M25.4 18.4 Q27.4 19.2 28.6 18 Q29.6 17 28.8 16.6 Q28 16.4 28.6 17.6 Q29.4 19 32 18.5"
+            fill="none" stroke="#e05263" stroke-width="0.45" stroke-linecap="round" />
+      <g class="tama-yarn-ball">
+        <circle cx="23.4" cy="16.4" r="2.6" fill="#e05263" />
+        <g fill="none" stroke-linecap="round">
+          <path d="M21.2 15.2 Q23.4 14.4 25.6 15.6" stroke="#f28ab2" stroke-width="0.4" />
+          <path d="M21 16.9 Q23.4 15.9 25.8 17.1" stroke="#a83244" stroke-width="0.4" />
+          <path d="M22.2 14 Q23.8 16.4 22.8 18.8" stroke="#a83244" stroke-width="0.4" />
+          <path d="M23.8 13.9 Q25 16.2 24.2 18.7" stroke="#f28ab2" stroke-width="0.38" />
+          <path d="M21.8 18.2 Q23.6 17.4 25.4 18" stroke="#f28ab2" stroke-width="0.35" />
+        </g>
+      </g>
+    </g>
+  );
+}
+
+// Strokes the cat's head (Clawd's skin hand or a critter's paw) inside the
+// creature group so it bobs along with the reaching limb without detaching.
+export function PetHand({ x0, limb }) {
+  if (limb) return <Paw limb={limb} x={21.8} y={11} w={2.5} h={1} cls="tama-pet" />;
+  return (
+    <g fill={SKIN}>
+      <rect x={x0 + 16.8} y="13" width="2.8" height="1.2" />
+      <rect x={x0 + 18.8} y="11.5" width="1.8" height="2.4" />
+      <rect x={x0 + 19.8} y="11.2" width="2" height="1" />
+      <rect class="tama-pet" x={x0 + 21.1} y="11" width="1.8" height="1" rx="0.3" />
+    </g>
+  );
+}
+
+export function YarnPaw({ limb }) {
+  return <Paw limb={limb} x={20} y={15.3} w={1.6} h={1.2} cls="tama-yarn-paw" />;
+}
+
 // ---- swimming: summer only; sky and a beach ball behind, the water in front
 export function Pool() {
   return (
@@ -636,12 +714,14 @@ export function Scarf({ x0 }) {
 //   snowcap   snow on Clawd's head in winter, under no hat
 //   jack      the Halloween week's jack-o'-lantern spot; none if no floor for one
 //   Behind    behind Clawd, given { season, trick, critter, from }
-//   Held      held or worn, in Clawd's group so it bobs along, given { x0 }
-//             (the bass and the controller also take a critter's `limb`)
+//   Held      held or worn, in Clawd's group so it bobs along, given { x0, limb }
+//             (critters pass their `limb` for paws and petting/batting hands)
+//   reach     fixed scene [x, y] a critter's limb reaches to (like desk reaches)
 //   paws      held in both hands: the side arms are on the prop (Clawd's body
 //             drawn armless, a critter's `hold-arms` hidden)
 //   Headwear  on Clawd's head unless any hat outranks it, given { x0 }
 //   Front     drawn over Clawd
+//   critters  per-critter overrides merged onto the record by critter id
 //   trick     what changes on a Halloween round (tamagotchi.activityAt's
 //             `trick`): Clawd goes as a ghost; `pail` hands it a pail
 export const PASTIME_SCENES = {
@@ -657,6 +737,10 @@ export const PASTIME_SCENES = {
   garden: { pose: { x0: 2 }, tempo: 0.8, outdoors: true, Behind: GardenBed, Held: WateringCan },
   cook: { pose: { x0: 2 }, tempo: 0.6, Behind: Stove, Held: Spoon, Headwear: Toque },
   dog: { pose: { x0: 1 }, tempo: 0.5, stride: true, smile: true, outdoors: true, Behind: Dog },
+  cat: {
+    pose: { x0: 2 }, tempo: 0.9, smile: true, Behind: Cat, Held: PetHand, reach: CAT_PET_REACH,
+    critters: { nox: { Behind: YarnBall, Held: YarnPaw, reach: YARN_REACH } },
+  },
   swim: { pose: { x0: 6, sitting: true }, tempo: 1, Behind: Pool, Held: Goggles, Front: Water },
   sled: {
     pose: { x0: 5, sitting: true }, tempo: 0.35, smile: true, outdoors: true, snowcap: true, Behind: Sled, Held: Scarf,
