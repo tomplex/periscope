@@ -352,9 +352,8 @@ def _open_path(
     repo = resolve_repo(toplevel)  # --git-common-dir → parent
     # Check-then-create under a per-dir lock. A double submit is two POSTs on
     # two threadpool threads, and the MCP `open` tool races ⌘K the same way;
-    # the agent window gets its @periscope_id only as _layout_two_window's last
-    # step, so a second check landing mid-layout saw no agent here and built a
-    # second pair. ensure_project is inside too: two first opens of a dir both
+    # a second check landing before _layout_two_window creates its agent window
+    # saw no agent here and built a second pair. ensure_project is inside too: two first opens of a dir both
     # inserted, and the loser's "project already exists" surfaced as a 400
     # (resolve_worktree_session takes the same lock for spawn_claude's insert).
     with open_lock(toplevel):

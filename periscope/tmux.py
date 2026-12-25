@@ -22,6 +22,7 @@ import subprocess
 import threading
 import time
 import uuid
+from collections.abc import Sequence
 from contextvars import ContextVar
 from typing import Literal
 
@@ -358,6 +359,50 @@ def scrub_session_env(session: str) -> bool:
                 msg,
             )
     return ok
+
+
+def open_window(
+    session: str,
+    cwd: str,
+    *,
+    env: Sequence[str] = (),
+    name: str | None = None,
+    options: Sequence[tuple[str, str]] = (),
+    fmt: str | None = "#{window_id}",
+    create_session: bool = True,
+) -> tuple[bool, str]:
+    """Open a window in `session` at `cwd` — creating `session` on first use
+    when `create_session=True` — and apply any window `options` atomically in
+    the same tmux command queue.
+
+    Uses `new-session -d -s <session>` (whose sole window is its current
+    window) or `new-window -t =<session>:` WITHOUT `-d` (which selects the new
+    window as the session's current window). Every chained `set-option -w`
+    passes `-t =<session>:` explicitly so tmux never falls back to an attached
+    client's session (e.g. `tmux_input`'s `periscope-input` or a user's
+    terminal) or `$TMUX_PANE`.
+
+    When `new-session` succeeds with `env`, immediately scrubs the session env
+    so subsequent windows in the shared session don't inherit this launch's
+    account, profile, or model.
+    """
+    creating = False
+    if create_session:
+        code, _ = _run(_tmux_argv("has-session", "-t", f"={session}"))
+        creating = code != 0
+    target = f"={session}:"
+    argv: list[str] = ["new-session", "-d", "-s", session] if creating else ["new-window", "-t", target]
+    argv += ["-c", cwd, *env]
+    if name:
+        argv += ["-n", name]
+    if fmt:
+        argv += ["-P", "-F", fmt]
+    for key, value in options:
+        argv += [";", "set-option", "-w", "-t", target, key, value]
+    ok, msg = _tmux_mutate(*argv)
+    if ok and creating and env:
+        scrub_session_env(session)
+    return ok, msg
 
 
 # Substring of Claude's --dangerously-load-development-channels consent dialog

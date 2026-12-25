@@ -20,9 +20,9 @@ from periscope import agent_processes, config, store, tracks, usage
 from periscope import tmux as tmux_mod
 from periscope.log import log
 from periscope.panes import antigravity_composer_shown, note_action, note_focus
-from periscope.pids import stamp_new_window
+from periscope.pids import mint_pid, stamp_options
 from periscope.store import set_window_fields
-from periscope.tmux import _run, _tmux_checked, _tmux_mutate, bracketed_paste, tmux
+from periscope.tmux import _tmux_checked, bracketed_paste, tmux
 
 
 def _plain_pane_snapshot(target: str) -> str:
@@ -55,7 +55,7 @@ def _dev_channels_consent_visible(target: str) -> bool:
 
 class SpawnFailed(Exception):
     """tmux refused to create the window, returned an unparseable window id, the window vanished
-    before stamping, or tmux refused or timed out on loading, pasting or submitting the prompt."""
+    before finalizing, or tmux refused or timed out on loading, pasting or submitting the prompt."""
 
 
 class Spawned(TypedDict):
@@ -78,12 +78,13 @@ async def spawn_claude_with_prompt(
     account: str | None = None,
     model: str | None = None,
 ) -> Spawned:
-    """Create a tmux window in `session` running `claude` in `cwd`, wait for
-    its TUI, paste `prompt`, stamp a fresh @periscope_id, and (when given)
-    tag the pane into `track_id`. Claude starts with a new --session-id, which
-    the answer reports with the account. Shared by the spawn_claude MCP tool and
-    branch_spawn (prepare, Linear start); everything caller-specific (provenance,
-    rail placement, track precedence) stays with the caller.
+    """Create a tmux window in `session` (stamped with a fresh `@periscope_id`
+    in the same tmux command), run `claude` in `cwd`, wait for its TUI, paste
+    `prompt`, and (when given) tag the pane into `track_id`. Claude starts with
+    a new --session-id, which the answer reports with the account. Shared by the
+    spawn_claude MCP tool and branch_spawn (prepare, Linear start); everything
+    caller-specific (provenance, rail placement, track precedence) stays with
+    the caller.
 
     Async because Claude's TUI needs ~1.5s to mount before it can absorb a
     paste — time.sleep here would block the event loop for every other
@@ -95,7 +96,7 @@ async def spawn_claude_with_prompt(
     # never blocked or delayed on it.
     launch = usage.choose_launch(account, model)
     env = tmux_mod.env_args(store.account_config_dir(launch.account), None, config.model_env(launch.model))
-    window_id = _new_window(session, cwd, name, env)
+    window_id, pid = _new_window(session, cwd, name, env)
 
     # Let the shell rc finish before the `claude` command line arrives, so
     # it runs as a real prompt entry rather than mid-rc echoed text. The
@@ -127,7 +128,7 @@ async def spawn_claude_with_prompt(
             break
 
     await _submit_prompt(window_id, prompt)
-    index, target, pid, pane_id = _stamp_spawned(session, window_id, name, track_id)
+    index, target, pane_id = _finalize_spawned(session, window_id, pid, name, track_id)
     return {
         "target": target,
         "session": session,
@@ -148,12 +149,12 @@ AGY_CONVERSATION_WAIT_S = 20.0
 async def spawn_antigravity_with_prompt(
     cwd: str, track_id: str | None, prompt: str, *, session: str, trusted: bool, name: str | None = None
 ) -> Spawned:
-    """Create a tmux window in `session` running `agy` in `cwd`, wait for its composer, paste `prompt`, stamp a
-    fresh @periscope_id, and (when given) tag the pane into `track_id`. agy asks to trust each new folder: a
-    `trusted` start trusts `cwd` for this run only. agy has no flag that names a new conversation, so the answer's
-    session_id is the conversation agy holds open once it takes the prompt, or None when none shows within
-    AGY_CONVERSATION_WAIT_S."""
-    window_id = _new_window(session, cwd, name, [])
+    """Create a tmux window in `session` (stamped with a fresh `@periscope_id` in the same tmux command), run `agy`
+    in `cwd`, wait for its composer, paste `prompt`, and (when given) tag the pane into `track_id`. agy asks to trust
+    each new folder: a `trusted` start trusts `cwd` for this run only. agy has no flag that names a new conversation,
+    so the answer's session_id is the conversation agy holds open once it takes the prompt, or None when none shows
+    within AGY_CONVERSATION_WAIT_S."""
+    window_id, pid = _new_window(session, cwd, name, [])
     await asyncio.sleep(0.1)  # Let the shell rc finish, as for Claude.
     argv = config.build_agent_command("antigravity", cwd=cwd)
     if trusted:
@@ -170,7 +171,7 @@ async def spawn_antigravity_with_prompt(
             raise SpawnFailed(f"agy showed no composer in {AGY_COMPOSER_WAIT_S:.0f} s{hint}")
         await asyncio.sleep(0.1)
     await _submit_prompt(window_id, prompt)
-    index, target, pid, pane_id = _stamp_spawned(session, window_id, name, track_id)
+    index, target, pane_id = _finalize_spawned(session, window_id, pid, name, track_id)
     pane_pid_s = tmux("display-message", "-t", window_id, "-p", "#{pane_pid}").strip()
     pane_pid = int(pane_pid_s) if pane_pid_s.isdigit() else 0
     session_id = None
@@ -215,52 +216,40 @@ def _kill_unprompted(window_id: str) -> None:
         log.warning("spawn: %s keeps an agent after a failed prompt: %s", window_id, kill_error)
 
 
-def _new_window(session: str, cwd: str, name: str | None, env: list[str]) -> str:
-    """Open a window at `cwd` in `session`, creating the session when missing; returns its stable `#{window_id}`
-    (`@N`). `env` is `tmux_mod.env_args`' `-e` args."""
+def _new_window(session: str, cwd: str, name: str | None, env: list[str]) -> tuple[str, str]:
+    """Open a window at `cwd` in `session`, creating the session when missing, and stamp a fresh `@periscope_id` in
+    the same tmux command; returns `(window_id, pid)` (`@N`, 8-char hex). `env` is `tmux_mod.env_args`' `-e` args."""
     # `-P -F "#{window_id}"` captures the stable `@N` window id (invariant 11):
     # `renumber-windows` can shift `window_index` during the TUI wait, so the
-    # live index is only read after submission in `_stamp_spawned`.
-    code, _ = _run(tmux_mod._tmux_argv("has-session", "-t", f"={session}"))
-    verb = ["new-session", "-d", "-s", session] if code != 0 else ["new-window", "-t", f"={session}:"]
-    ok, msg = _tmux_mutate(*verb, "-c", cwd, *env, "-P", "-F", "#{window_id}", *(["-n", name] if name else []))
-    # `new-session -e` sets the SESSION env, so without this every later
-    # window spawned into this session inherits this account — silently
-    # billing them to the wrong subscription. This window's shell already
-    # forked with the value; `new-window -e` has no such spillover.
-    if ok and code != 0 and env:
-        tmux_mod.scrub_session_env(session)
+    # live index is only read after submission in `_finalize_spawned`.
+    # Stamp `@periscope_id` in the spawn command itself so a poll during the
+    # TUI wait cannot mint a competing id and orphan name_pinned / track / provenance.
+    pid = mint_pid()
+    ok, msg = tmux_mod.open_window(session, cwd, env=env, name=name, options=stamp_options(pid))
     if not ok:
         raise SpawnFailed(msg)
     window_id = msg.strip()
     if not window_id.startswith("@"):
         raise SpawnFailed(f"tmux returned unexpected window id: {msg!r}")
-    return window_id
+    return window_id, pid
 
 
-def _stamp_spawned(session: str, window_id: str, name: str | None, track_id: str | None) -> tuple[int, str, str, str]:
-    """Read the window's live index and pane id after the wait, stamp focus/action, stamp `@periscope_id` by
-    `window_id` (invariant 11), pin `name`, and tag `track_id`. Returns `(index, target, pid, pane_id)`."""
+def _finalize_spawned(
+    session: str, window_id: str, pid: str, name: str | None, track_id: str | None
+) -> tuple[int, str, str]:
+    """Read the window's live index and pane id after the wait, stamp focus/action, pin `name`, and tag `track_id`.
+    `@periscope_id` (`pid`) was stamped atomically in `_new_window`. Returns `(index, target, pane_id)`."""
     # The dashboard's focus keys on session:index, so read the live index now
     # (renumber-windows may have shifted it during the wait). Fail loudly if
     # the window vanished rather than falling back to a stale pre-wait slot.
     meta = tmux("display-message", "-t", window_id, "-p", "#{window_index} #{pane_id}").strip()
     index_s, _, pane_id = meta.partition(" ")
     if not index_s.isdigit():
-        raise SpawnFailed(f"spawned window {window_id} vanished before stamping (got {meta!r})")
+        raise SpawnFailed(f"spawned window {window_id} vanished before finalizing (got {meta!r})")
     index = int(index_s)
     target = f"{session}:{index}"
     note_focus(target)
     note_action(target)
-
-    # Mint + stamp a fresh unique @periscope_id for the brand-new window.
-    # Do NOT resolve via rebind here: a just-created window has no stamp yet,
-    # and resolving a single window (empty taken-set) lets _rebind_pid match it
-    # to a LIVE window's entry on (branch, cwd) — stealing that pid, so every
-    # later write (e.g. the spawn_claude tool's provenance write) would corrupt
-    # that window's row. stamp_new_window mints a guaranteed-unique id,
-    # sidestepping rebind entirely. Stamp by window id (invariant 11).
-    pid = stamp_new_window(window_id)
 
     # An explicit spawn name is a deliberate label — pin it so the narrator
     # never renames it (narrator.is_name_pinned). Only when `name` was passed:
@@ -270,4 +259,4 @@ def _stamp_spawned(session: str, window_id: str, name: str | None, track_id: str
         set_window_fields(pid, name_pinned=True)
     if pid and track_id:
         tracks.move_pane(pid, track_id)
-    return index, target, pid, pane_id.strip()
+    return index, target, pane_id.strip()

@@ -30,7 +30,6 @@ from periscope import (
     branch_spawn,
     cleanup,
     git_pr,
-    pids,
     projects,
     resume,
     reviews,
@@ -183,5 +182,4 @@ def _resume_pane(sid: str) -> tuple[str, str]:
     """Resume `sid` in a new window of `resumes`, as the dashboard's resume does: the window's pid and its account."""
     account = usage.choose_launch().account
     result = resume.resume_claude(resume.RESUME_SESSION, sid, account=account)
-    # An idle-closed pane comes back with its own pid, stamped in the spawn; any other window gets one now.
-    return result.get("pid") or pids.stamp_new_window(result["target"]), account
+    return result["pid"], account

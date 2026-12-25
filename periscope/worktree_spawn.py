@@ -380,7 +380,8 @@ def _layout_two_window(
     callers run `usage.choose_launch` or read the agent pins first — this
     layout primitive applies no pin of its own.
 
-    Returns `(claude_pid, shell_pid)` — both windows stamped (by window id).
+    Returns `(claude_pid, shell_pid)` — both windows stamped with `@periscope_id`
+    and `@periscope_opened` in the same tmux command that opens each window.
     Phase 4's PR-review endpoint uses claude_pid to write
     state.windows[pid].linked_pr synchronously; other callers can ignore the
     return.
@@ -390,12 +391,13 @@ def _layout_two_window(
     route handlers) can let the exception propagate as an HTTP error.
     """
     from periscope.panes import note_action, note_focus
-    from periscope.pids import stamp_new_window
+    from periscope.pids import mint_pid, stamp_options
 
-    # Create the shared session lazily (first pane), or add a claude window to
+    # Create the shared session lazily (first pane), or add an agent window to
     # the existing one. Either way capture the new window's stable id from
     # `-P -F "#{window_id}"` so subsequent targets can't drift onto a
-    # same-named sibling window.
+    # same-named sibling window, and chain `@periscope_id` + `@periscope_opened`
+    # into the same tmux command so a poll cannot see the window unstamped.
     agent_name = agent
     config_dir = store.account_config_dir(account)
     # Only the agent window carries the model (the shell below gets the account
@@ -403,45 +405,16 @@ def _layout_two_window(
     # override with nothing on the card saying so. Effort rides the agent's own
     # command line (build_agent_command below), so the shell never sees it.
     model_env = config.model_env(model) if agent == "claude" else ""
-    if not _tmux_mutate("has-session", "-t", f"={tmux_session}")[0]:
-        ok, claude_win = _tmux_mutate(
-            "new-session",
-            "-d",
-            "-s",
-            tmux_session,
-            "-c",
-            pinned_dir,
-            *tmux_mod.env_args(config_dir, None, model_env),
-            "-n",
-            agent_name,
-            "-P",
-            "-F",
-            "#{window_id}",
-        )
-        if not ok:
-            raise HTTPException(500, f"tmux new-session failed: {claude_win}")
-        # `new-session -e` sets the SESSION env, so without this every later
-        # window in the one shared session inherits this account — silently
-        # billing account-A panes to account B. This window already forked
-        # with the value; `new-window -e` has no such spillover.
-        if config_dir or model_env:
-            tmux_mod.scrub_session_env(tmux_session)
-    else:
-        ok, claude_win = _tmux_mutate(
-            "new-window",
-            "-t",
-            f"={tmux_session}:",
-            "-c",
-            pinned_dir,
-            *tmux_mod.env_args(config_dir, None, model_env),
-            "-n",
-            agent_name,
-            "-P",
-            "-F",
-            "#{window_id}",
-        )
-        if not ok:
-            raise HTTPException(500, f"tmux new-window (claude) failed: {claude_win}")
+    claude_pid = mint_pid()
+    ok, claude_win = tmux_mod.open_window(
+        tmux_session,
+        pinned_dir,
+        env=tmux_mod.env_args(config_dir, None, model_env),
+        name=agent_name,
+        options=stamp_options(claude_pid, opened_dir=pinned_dir),
+    )
+    if not ok:
+        raise HTTPException(500, f"tmux open_window ({agent_name}) failed: {claude_win}")
 
     # Send `claude` into the captured claude window, with the periscope
     # channels flag so the spawned Claude connects to periscope's MCP socket.
@@ -450,30 +423,23 @@ def _layout_two_window(
     exec_cmd = shlex.join(build_agent_command(agent, cwd=pinned_dir, effort=effort, model=model))
     tmux_mod.send_launch_cmd(claude_win, exec_cmd)
 
-    # Second window: shell.
-    ok, shell_win = _tmux_mutate(
-        "new-window",
-        "-t",
-        f"={tmux_session}:",
-        "-c",
+    # Second window: shell. Stamp in the same tmux command so server-side rail
+    # placement learns both pids synchronously without a poll racing between
+    # creation and stamping.
+    shell_pid = mint_pid()
+    ok, shell_err = tmux_mod.open_window(
+        tmux_session,
         pinned_dir,
-        *tmux_mod.env_args(config_dir),
-        "-n",
-        "shell",
-        "-P",
-        "-F",
-        "#{window_id}",
+        env=tmux_mod.env_args(config_dir),
+        name="shell",
+        options=stamp_options(shell_pid, opened_dir=pinned_dir),
+        fmt=None,
+        create_session=False,
     )
     if not ok:
         # Session + claude window already exist; don't roll back.
-        log.warning("new-project: failed to create shell window: %s", shell_win)
-        shell_win = ""
-
-    # Stamp the shell window too — server-side rail placement needs the
-    # complete pane list synchronously (it would otherwise only learn the
-    # shell pid on the next /api/state poll's resolve_pids). `set-option -w`
-    # accepts a `@id` target, so the captured window id works directly.
-    shell_pid = stamp_new_window(shell_win, opened_dir=pinned_dir) if shell_win else ""
+        log.warning("new-project: failed to create shell window: %s", shell_err)
+        shell_pid = ""
 
     # Park focus on the claude window.
     _tmux_mutate("select-window", "-t", claude_win)
@@ -489,5 +455,4 @@ def _layout_two_window(
     claude_si = f"{tmux_session}:{claude_idx}"
     note_focus(claude_si)
     note_action(claude_si)
-    claude_pid = stamp_new_window(claude_win, opened_dir=pinned_dir)
     return claude_pid, shell_pid

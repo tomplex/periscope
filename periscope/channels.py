@@ -38,7 +38,7 @@ from periscope import prompt_spawn, resume, store, tracks, usage
 from periscope.config import MCP_SOCKET_PATH
 from periscope.log import log
 from periscope.panes import list_windows
-from periscope.pids import _attach_git_then_resolve_pids, stamp_new_window
+from periscope.pids import _attach_git_then_resolve_pids
 from periscope.pids import window_by_pid as _resolve_window_by_pid
 from periscope.store import get_window, set_window_fields
 from periscope.tabs import open_tab
@@ -771,11 +771,10 @@ def _do_resume_session_tool(pane: str, arguments: dict):
     except HTTPException as e:
         return _tool_result({"ok": False, "error": str(e.detail)})
 
-    # A closed pane comes back with its own pid, stamped in the spawn. Any other
-    # window is new: mint one now, so the caller gets the durable handle and its
-    # track without a follow-up list_claudes.
-    target = result.get("target") or f"{result.get('session')}:{result.get('index')}"
-    new_pid = result.get("pid") or stamp_new_window(target)
+    # `resume_claude` stamps `@periscope_id` in the spawn command — either the
+    # closed pane's id or a fresh one — so the caller gets the durable handle
+    # and its track without a second tmux command or follow-up list_claudes.
+    new_pid = result["pid"]
     # Tag the resumed pane into a track (the grouping authority) so it surfaces
     # under that group instead of the default "dev" bucket — the same tagging
     # spawn_claude does. workspace_id is a track id; pane_tracks keys on the

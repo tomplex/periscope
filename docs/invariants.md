@@ -281,8 +281,9 @@ These are the non-obvious behaviors worth preserving:
     `--resume <uuid>` lineage but ONLY with cwd corroboration — the hint is
     regex over ps argv, which flattens prompts, so a pane whose prompt merely
     quotes a resume command must not inherit a dead session's identity.
-    Several records can have one session (a poll mints a pid for a new window,
-    then `stamp_new_window` stamps another), so both passes take the record
+    Several records can have one session (historically a poll could mint a pid
+    for a new window before a second command stamped another, and external
+    restarts can still leave older records), so both passes take the record
     seen last. A window restored by tmux-resurrect is listed before its Claude
     starts: its first pass finds no session, mints and stamps. A later pass
     therefore takes back the pid the window wore before the tmux server

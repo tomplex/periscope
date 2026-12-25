@@ -16,22 +16,13 @@ from periscope import activity, config, idle_close, store
 from periscope import tmux as tmux_mod
 from periscope.narrator import is_placeholder_name
 from periscope.panes import _resuming, list_windows, note_action, note_focus
-from periscope.pids import stamped_pids
-from periscope.tmux import _run, _tmux_mutate
+from periscope.pids import mint_pid, pid_for_session, stamp_options, stamped_pids
 from periscope.turns import jsonl_for_session, resume_refusal
 
 # Sentinel tmux session every resumed pane lands in. `resume_claude` creates
 # it on first use; the rail never shows it, because membership is
 # track-anchored and every resumed pane is re-tagged into a real track.
 RESUME_SESSION = "resumes"
-
-
-def _finish_resume(record: activity.ClosedPane | None, result: dict) -> dict:
-    """The spawn result; with a closed record, its pid, and the record is gone."""
-    if record is None:
-        return result
-    activity.delete_closed_pane(record["session_id"])
-    return {**result, "pid": record["pid"]}
 
 
 def resume_claude(
@@ -62,7 +53,12 @@ def resume_claude(
     profile is used.
 
     A session whose pane idle close closed has a record: the new window takes
-    back its pid, name and wrapper profile, and the result has that `pid`.
+    back its pid, name and wrapper profile. A manually-closed session with a
+    non-live `state.json` entry (`pid_for_session`) also takes back its prior
+    pid (keeping its linked PR, Linear ticket, name pin, and track); otherwise
+    (including `moving=True` or a session that already came back) a fresh pid
+    is minted. Either way `@periscope_id` is stamped in the same tmux command
+    that opens the window, and the result always carries `pid`.
 
     `force` skips ONLY the transcript-mtime liveness guard. Claude writes the
     limit-reached message into the JSONL, so a walled pane — the one the user
@@ -85,68 +81,42 @@ def resume_claude(
         cwd = os.path.expanduser("~")
 
     record = activity.get_closed_pane(resume_id)
-    if record and idle_close.came_back(record, stamped_pids(list_windows())):
+    live_pids = stamped_pids(list_windows()) if (record is not None or not moving) else set()
+    came_back = False
+    if record and idle_close.came_back(record, live_pids):
         # A second window with the record's pid would take its PR, ticket and name pin.
         activity.delete_closed_pane(resume_id)
         record = None
-    name_args: list[str] = []
-    stamp_args: list[str] = []
+        came_back = True
+    if record:
+        pid = record["pid"]
+    elif not moving and not came_back:
+        # Recover a manually-closed session's prior non-live pid so resuming
+        # from /history or ⌘K keeps its linked PR, Linear ticket, name pin, and track.
+        pid = pid_for_session(resume_id, live_pids) or mint_pid()
+    else:
+        pid = mint_pid()
+    window_name: str | None = None
     if record:
         # Read before the spawn: the next poll writes the new window's name over it.
         name = (store.get_window(record["pid"]).get("last_seen") or {}).get("name")
         if name and not is_placeholder_name(name):
-            name_args = ["-n", name]
-        # In the spawn's own tmux command: a poll that lists the window unstamped
-        # mints an id for it, and the PR, ticket and track stay on the old one.
-        stamp_args = [";", "set-option", "-w", "@periscope_id", record["pid"]]
+            window_name = name
     profile_env = config.profile_env(profile or (record["profile"] if record else None))
 
-    # Resume convention: the frontend always sends `session=resumes` (or
-    # any sentinel). If that session doesn't exist yet, create it on first
-    # use so the resume button doesn't bounce.
-    code, _ = _run(["tmux", "has-session", "-t", f"={session}"])
-    if code != 0:
-        # `-P -F #{window_index}` is essential: with `base-index 1` in
-        # tmux.conf the first window isn't 0, and a hardcoded `:0` target
-        # makes the follow-up send-keys silently no-op.
-        ok, msg = _tmux_mutate(
-            "new-session",
-            "-d",
-            "-s",
-            session,
-            "-c",
-            cwd,
-            *tmux_mod.env_args(config_dir, profile_env),
-            *name_args,
-            "-P",
-            "-F",
-            "#{window_index}",
-            *stamp_args,
-        )
-        if not ok:
-            raise HTTPException(500, f"failed to create session '{session}': {msg}")
-        # `new-session -e` sets the SESSION env, so without this every later
-        # resume into this sentinel inherits this account — silently billing
-        # them to the wrong subscription. This window already forked with the
-        # value; `new-window -e` has no such spillover.
-        if config_dir or profile_env:
-            tmux_mod.scrub_session_env(session)
-    else:
-        ok, msg = _tmux_mutate(
-            "new-window",
-            "-t",
-            f"={session}:",
-            "-c",
-            cwd,
-            *tmux_mod.env_args(config_dir, profile_env),
-            *name_args,
-            "-P",
-            "-F",
-            "#{window_index}",
-            *stamp_args,
-        )
-        if not ok:
-            raise HTTPException(500, msg)
+    # `-P -F #{window_index}` is essential: with `base-index 1` in tmux.conf
+    # the first window isn't 0, and a hardcoded `:0` target makes the follow-up
+    # send-keys silently no-op.
+    ok, msg = tmux_mod.open_window(
+        session,
+        cwd,
+        env=tmux_mod.env_args(config_dir, profile_env),
+        name=window_name,
+        options=stamp_options(pid),
+        fmt="#{window_index}",
+    )
+    if not ok:
+        raise HTTPException(500, msg)
 
     try:
         index = int(msg)
@@ -159,15 +129,15 @@ def resume_claude(
     note_focus(target)
     note_action(target)
     _resuming[resume_id] = {"target": target, "started_at": int(time.time())}
-    return _finish_resume(
-        record,
-        {
-            "ok": True,
-            "session": session,
-            "index": index,
-            "target": target,
-            "mode": "resume",
-            "exec": cmd,
-            "resumed_session_id": resume_id,
-        },
-    )
+    if record is not None:
+        activity.delete_closed_pane(record["session_id"])
+    return {
+        "ok": True,
+        "session": session,
+        "index": index,
+        "target": target,
+        "pid": pid,
+        "mode": "resume",
+        "exec": cmd,
+        "resumed_session_id": resume_id,
+    }

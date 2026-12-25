@@ -514,19 +514,16 @@ def test_resume_session_tool_wraps_window_new_resume(mocker):
             "target": "resumes:3",
             "session": "resumes",
             "index": 3,
+            "pid": "beef4242",
             "mode": "resume",
             "resumed_session_id": "abc123",
         },
     )
-    stamp = mocker.patch("periscope.channels.stamp_new_window", return_value="beef4242")
 
     body = _body(_do_resume_session_tool("%5", {"session_id": "abc123"}))
 
     assert body["ok"] is True
     assert body["target"] == "resumes:3"
-    # Untagged resumes stamp too: the caller gets the durable handle and its
-    # (repo-default/loose) track without a follow-up list_claudes.
-    stamp.assert_called_once_with("resumes:3")
     assert body["pid"] == "beef4242"
     assert body["track"]["kind"] == "loose"  # no cwd in the result → loose
     assert resume.call_args.args == ("resumes", "abc123")
@@ -539,14 +536,12 @@ def test_resume_session_tool_keeps_the_pid_of_a_closed_pane(mocker):
         "periscope.resume.resume_claude",
         return_value={"ok": True, "target": "resumes:3", "session": "resumes", "index": 3, "pid": "dddd4444"},
     )
-    stamp = mocker.patch("periscope.channels.stamp_new_window")
     move = mocker.patch("periscope.channels.tracks.move_pane")
     mocker.patch("periscope.activity.get_track", return_value={"id": "t2", "archived_at": None})
 
     body = _body(_do_resume_session_tool("%5", {"session_id": "abc123", "workspace_id": "t2"}))
 
     assert body["pid"] == "dddd4444"
-    stamp.assert_not_called()
     move.assert_called_once_with("dddd4444", "t2")
 
 
@@ -607,22 +602,53 @@ def test_resume_session_tool_tags_pane_track(fresh_activity_db, mocker):
             "target": "resumes:3",
             "session": "resumes",
             "index": 3,
+            "pid": "resu8888",
             "mode": "resume",
             "resumed_session_id": "abc",
         },
     )
-    # The tag keys on the @periscope_id stamped onto the brand-new window,
-    # never a %N pane id.
-    stamp = mocker.patch("periscope.channels.stamp_new_window", return_value="resu8888")
 
     body = _body(_do_resume_session_tool("%5", {"session_id": "abc", "workspace_id": tk["id"]}))
 
     assert body["ok"] is True and body["workspace_id"] == tk["id"]
     assert body["pid"] == "resu8888"
-    stamp.assert_called_once_with("resumes:3")
     assert activity.get_pane_track("resu8888") == tk["id"]
     # The result names the track the resumed pane joined (its roster group).
     assert body["track"] == {"id": tk["id"], "label": "Auth", "kind": "goal"}
+
+
+def test_resume_session_tool_chains_stamp_through_resume_claude(fresh_activity_db, mocker, tmp_path):
+    """End-to-end wiring: `_do_resume_session_tool` → real `resume.resume_claude`
+    → `tmux.open_window` chains `set-option -w -t =resumes: @periscope_id <pid>`
+    and issues no standalone `set-option`."""
+    import os
+    import time
+
+    from periscope import activity, resume, tracks
+    from periscope.channels import _do_resume_session_tool
+
+    jsonl = tmp_path / "abc.jsonl"
+    jsonl.write_text(json.dumps({"type": "user", "cwd": str(tmp_path)}) + "\n")
+    os.utime(jsonl, (time.time() - 300, time.time() - 300))
+
+    tk = tracks.create_track(name="Auth")
+    calls: list[tuple] = []
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=jsonl)
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    mocker.patch("periscope.resume.mint_pid", return_value="wire1111")
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", side_effect=lambda *a: (calls.append(a), (True, "3"))[1])
+    mocker.patch("periscope.tmux.send_launch_cmd")
+    mocker.patch.dict(resume._resuming, clear=True)
+
+    body = _body(_do_resume_session_tool("%5", {"session_id": "abc", "workspace_id": tk["id"]}))
+
+    assert body["ok"] is True and body["pid"] == "wire1111"
+    spawn = next(list(c) for c in calls if c[0] in ("new-window", "new-session"))
+    assert spawn[-7:] == [";", "set-option", "-w", "-t", "=resumes:", "@periscope_id", "wire1111"]
+    assert not any(c[0] == "set-option" for c in calls)
+    assert activity.get_pane_track("wire1111") == tk["id"]
 
 
 # --- inter-claude management tools ---
@@ -842,6 +868,7 @@ def test_resume_session_passes_account_through(mocker):
             "target": "resumes:3",
             "session": "resumes",
             "index": 3,
+            "pid": "resu1111",
             "mode": "resume",
             "resumed_session_id": "abc",
         },
@@ -872,6 +899,7 @@ def test_resume_session_binds_nothing_when_the_default_account_is_emptiest(mocke
             "target": "resumes:3",
             "session": "resumes",
             "index": 3,
+            "pid": "resu1111",
             "mode": "resume",
             "resumed_session_id": "abc",
         },
@@ -1600,7 +1628,7 @@ def test_resume_session_auto_picks_the_emptiest_account(mocker):
     mocker.patch.object(channels, "_resolve_window_by_pid", return_value=None, create=True)
     mocker.patch(
         "periscope.resume.resume_claude",
-        side_effect=lambda *a, **kw: seen.update(kw) or {"target": "resumes:1"},
+        side_effect=lambda *a, **kw: seen.update(kw) or {"target": "resumes:1", "pid": "resu2222"},
     )
 
     channels._do_resume_session_tool("%1", {"session_id": "sid-1"})

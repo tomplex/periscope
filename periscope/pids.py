@@ -39,7 +39,8 @@ _REBIND_TTL_S = 15 * 60  # 15 minutes
 _TRACKS_MAINTAINED = False
 
 
-def _mint_pid() -> str:
+def mint_pid() -> str:
+    """Mint a fresh 8-char lowercase hex periscope id."""
     return uuid.uuid4().hex[:8]
 
 
@@ -60,26 +61,34 @@ def _stamp_pid(target: str, pid: str) -> None:
     tmux("set-option", "-w", "-t", target, "@periscope_id", pid)
 
 
-def stamp_new_window(target: str, opened_dir: str = "") -> str:
-    """Mint a fresh periscope id, stamp it onto the tmux window at `target`,
-    and return it. Used by handlers that need to write `state.windows[pid]`
-    fields synchronously after creating a window — without this, the pid
-    wouldn't be assigned until the next /api/state poll runs resolve_pids.
+def stamp_options(pid: str, opened_dir: str = "") -> list[tuple[str, str]]:
+    """Window-option `(name, value)` pairs for `tmux.open_window(options=...)`.
 
-    Re-stamping a window that already has an `@periscope_id` is harmless
-    (this function unconditionally mints + stamps), but resolve_pids will
-    accept either id on the next poll. Callers should only invoke this on
-    freshly-created windows.
-
-    `opened_dir` also records `@periscope_opened` ("<epoch> <dir>"): while a
-    fresh pane's shell runs its rc its live cwd reads wrong, so open_ops'
-    create-or-focus needs to know where the window was opened, and since when.
+    Stamps `@periscope_id` (and optionally `@periscope_opened`, `"<epoch> <dir>"`
+    so `open_ops`' create-or-focus knows where a fresh window was opened while
+    its shell runs its rc) in the same tmux command that opens the window —
+    closing the race where a dashboard poll lists the window unstamped and
+    stamps a competing id last.
     """
-    pid = _mint_pid()
-    _stamp_pid(target, pid)
+    opts = [("@periscope_id", pid)]
     if opened_dir:
-        tmux("set-option", "-w", "-t", target, "@periscope_opened", f"{int(time.time())} {opened_dir}")
-    return pid
+        opts.append(("@periscope_opened", f"{int(time.time())} {opened_dir}"))
+    return opts
+
+
+def pid_for_session(session_id: str, live_pids: set[str]) -> str | None:
+    """Most recently seen non-live pid recorded for `session_id` (Pass 0 lookup),
+    or None when no orphan record exists.
+
+    Used by `resume_claude` so resuming a manually-closed session from
+    `/history` or ⌘K takes back its prior `@periscope_id` (linked PR, Linear
+    ticket, name pin, track) in the spawn command instead of stamping a fresh
+    id that suppresses Pass 0 rebind.
+    """
+    with _store._STATE_LOCK:
+        wblock = _store._STATE.get("windows") or {}
+        match = _pid_of_session(wblock, None, live_pids, session_id, None)
+    return match[0] if match else None
 
 
 def _pid_of_session(
@@ -279,7 +288,7 @@ def _resolve_one(
         # `grep rebind` is the regression signal.
         log.info("rebind %s -> %s via %s (was %s)", pid, target, matched_on, (wblock[pid].get("last_seen") or {}))
     if pid is None:
-        pid = _mint_pid()
+        pid = mint_pid()
     dirty = False
     # Stamp tmux only when we synthesized the id (mint or rebind).
     # Target the WINDOW ID (@N), never session:index. Indices renumber under

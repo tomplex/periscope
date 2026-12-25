@@ -8,10 +8,12 @@ from periscope.pids import (
     _PID_TTL_S,
     _REBIND_TTL_S,
     _gc_windows,
-    _mint_pid,
     _rebind_pid,
     _stamp_pid,
+    mint_pid,
+    pid_for_session,
     resolve_pids,
+    stamp_options,
 )
 
 
@@ -62,8 +64,8 @@ def test_gc_windows_reaps_stale_unannotated_entry():
 
 
 def test_mint_pid_format():
-    """_mint_pid returns an 8-char lowercase hex string."""
-    pid = _mint_pid()
+    """mint_pid returns an 8-char lowercase hex string."""
+    pid = mint_pid()
     assert isinstance(pid, str)
     assert len(pid) == 8
     assert all(c in "0123456789abcdef" for c in pid)
@@ -72,8 +74,33 @@ def test_mint_pid_format():
 def test_mint_pid_uniqueness():
     """100 mints are highly unlikely to collide — guards against accidental
     counter-based regressions."""
-    seen = {_mint_pid() for _ in range(100)}
+    seen = {mint_pid() for _ in range(100)}
     assert len(seen) == 100
+
+
+def test_stamp_options_without_opened_dir():
+    assert stamp_options("abcd1234") == [("@periscope_id", "abcd1234")]
+
+
+def test_stamp_options_with_opened_dir(mocker):
+    mocker.patch("periscope.pids.time.time", return_value=1700000000.9)
+    assert stamp_options("abcd1234", opened_dir="/tmp/my repo") == [
+        ("@periscope_id", "abcd1234"),
+        ("@periscope_opened", "1700000000 /tmp/my repo"),
+    ]
+
+
+def test_pid_for_session_returns_most_recent_non_live_pid(clean_state):
+    clean_state["windows"] = {
+        "aaaa1111": _record("sid-1", ts=100),
+        "bbbb2222": _record("sid-1", ts=200),
+        "cccc3333": _record("sid-2", ts=300),
+    }
+    assert pid_for_session("sid-1", set()) == "bbbb2222"
+    # Live pids are excluded so a resume never steals a live window's identity.
+    assert pid_for_session("sid-1", {"bbbb2222"}) == "aaaa1111"
+    assert pid_for_session("sid-1", {"aaaa1111", "bbbb2222"}) is None
+    assert pid_for_session("unknown", set()) is None
 
 
 def test_stamp_pid_calls_tmux_set_option(mocker):
@@ -283,7 +310,7 @@ def test_resolve_pids_uses_existing_periscope_id_when_well_formed(clean_state, m
 def test_resolve_pids_mints_when_periscope_id_missing(clean_state, mocker):
     """When @periscope_id is empty, resolve_pids mints + stamps a fresh id."""
     mock_stamp = mocker.patch("periscope.pids._stamp_pid")
-    mocker.patch("periscope.pids._mint_pid", return_value="aaaabbbb")
+    mocker.patch("periscope.pids.mint_pid", return_value="aaaabbbb")
     windows = [
         {
             "session": "main",
@@ -302,7 +329,7 @@ def test_resolve_pids_assigns_unique_pids_to_each_window(clean_state, mocker):
     """resolve_pids walks every window; each ends up with a non-empty pid."""
     mocker.patch("periscope.pids._stamp_pid")
     mocker.patch(
-        "periscope.pids._mint_pid",
+        "periscope.pids.mint_pid",
         side_effect=[f"pid{i:05x}" for i in range(10)],
     )
     windows = [
@@ -336,7 +363,7 @@ def test_resolve_pids_re_mints_when_two_windows_share_periscope_id(clean_state, 
     """
     mock_stamp = mocker.patch("periscope.pids._stamp_pid")
     mocker.patch(
-        "periscope.pids._mint_pid",
+        "periscope.pids.mint_pid",
         side_effect=[f"minted{i:02x}" for i in range(10)],
     )
     windows = [
@@ -478,7 +505,7 @@ def test_rebind_pass0_never_steals_a_carried_pid(clean_state, mocker):
     carries must not hand that pid to an unstamped window — same duplicate
     factory as the (session, name) / (branch, cwd) steal, just via sid."""
     mocker.patch("periscope.pids._stamp_pid")
-    mocker.patch("periscope.pids._mint_pid", side_effect=[f"fresh{i:03x}" for i in range(10)])
+    mocker.patch("periscope.pids.mint_pid", side_effect=[f"fresh{i:03x}" for i in range(10)])
     from periscope import store
 
     now = int(time.time())
@@ -683,7 +710,7 @@ def test_rebind_never_steals_a_pid_a_live_window_still_carries(clean_state, mock
     the `spawned_by` breadcrumb that `report()` routes on.
     """
     mocker.patch("periscope.pids._stamp_pid")
-    mocker.patch("periscope.pids._mint_pid", side_effect=[f"fresh{i:03x}" for i in range(10)])
+    mocker.patch("periscope.pids.mint_pid", side_effect=[f"fresh{i:03x}" for i in range(10)])
     from periscope import store as _store
 
     now = int(time.time())

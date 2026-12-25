@@ -494,17 +494,17 @@ def test_concurrent_repeat_open_focuses_instead_of_duplicating(
 ):
     """A double submit is two POSTs on two threadpool threads (the MCP `open`
     tool races ⌘K the same way), so the second open's check can land while
-    the first is still inside _layout_two_window: shell stamped, agent window
-    not yet. It saw no agent at the repo and built a second pair. Here the
-    second open starts right before the first stamps its agent window."""
+    the first is still inside _layout_two_window before its agent window is
+    created. It saw no agent at the repo and built a second pair. Here the
+    second open starts right before the first creates its agent window."""
     import threading
 
-    from periscope import pids
+    from periscope import tmux as tmux_mod
 
     repo = str(tmp_git_repo)
-    real_stamp, real_layout = pids.stamp_new_window, open_ops._layout_two_window
+    real_open, real_layout = tmux_mod.open_window, open_ops._layout_two_window
     first = threading.current_thread()
-    first_stamps: list[str] = []
+    first_started = False
     second_built = threading.Event()
     second: dict = {}
 
@@ -516,15 +516,15 @@ def test_concurrent_repeat_open_focuses_instead_of_duplicating(
 
     t2 = threading.Thread(target=second_open)
 
-    def stamp(target, opened_dir=""):
-        if threading.current_thread() is first:
-            first_stamps.append(target)
-            if len(first_stamps) == 2:  # the agent window, after the shell
-                t2.start()
-                # Unserialised, the second open builds its pair now; serialised,
-                # it waits for this one to return, and this times out.
-                second_built.wait(timeout=1.0)
-        return real_stamp(target, opened_dir=opened_dir)
+    def hooked_open(*args, **kwargs):
+        nonlocal first_started
+        if threading.current_thread() is first and not first_started:
+            first_started = True
+            t2.start()
+            # Unserialised, the second open builds its pair now; serialised,
+            # it waits for this one to return, and this times out.
+            second_built.wait(timeout=1.0)
+        return real_open(*args, **kwargs)
 
     def layout(*a, **kw):
         try:
@@ -533,7 +533,7 @@ def test_concurrent_repeat_open_focuses_instead_of_duplicating(
             if threading.current_thread() is not first:
                 second_built.set()
 
-    monkeypatch.setattr(pids, "stamp_new_window", stamp)
+    monkeypatch.setattr(tmux_mod, "open_window", hooked_open)
     monkeypatch.setattr(open_ops, "_layout_two_window", layout)
     r1 = open_ops.open_target(open_ops.PathTarget(path=repo))
     t2.join(timeout=10)
@@ -582,12 +582,13 @@ def test_open_of_the_server_cwd_leaves_a_pane_reading_empty_cwd_alone(
     from periscope import pids
 
     (tmp_path / "other").mkdir()
+    there = pids.mint_pid()
     ok, there_win = _tmux_mutate(
         "new-session", "-d", "-s", config.MANAGED_SESSION, "-n", "claude", "-c", str(tmp_path / "other"),
         "-P", "-F", "#{window_id}", "sleep 600",
+        ";", "set-option", "-w", "-t", f"={config.MANAGED_SESSION}:", "@periscope_id", there,
     )  # fmt: skip
     assert ok, there_win
-    there = pids.stamp_new_window(there_win)
     real = open_ops.list_windows
     monkeypatch.setattr(
         open_ops, "list_windows", lambda: [{**w, "cwd": ""} if w.get("pid_raw") == there else w for w in real()]
@@ -615,11 +616,17 @@ def test_open_claims_untagged_panes_at_its_toplevel_only(
     (tmp_path / "other").mkdir()
     repo_s, other_s = str(tmp_git_repo), os.path.realpath(tmp_path / "other")
     sess = config.MANAGED_SESSION
-    ok, here_win = _tmux_mutate("new-session", "-d", "-s", sess, "-c", repo_s, "-P", "-F", "#{window_id}", "sleep 600")
+    here, there = pids.mint_pid(), pids.mint_pid()
+    ok, here_win = _tmux_mutate(
+        "new-session", "-d", "-s", sess, "-c", repo_s, "-P", "-F", "#{window_id}", "sleep 600",
+        ";", "set-option", "-w", "-t", f"={sess}:", "@periscope_id", here,
+    )  # fmt: skip
     assert ok, here_win
-    ok, there_win = _tmux_mutate("new-window", "-t", f"{sess}:", "-c", other_s, "-P", "-F", "#{window_id}", "sleep 600")
+    ok, there_win = _tmux_mutate(
+        "new-window", "-t", f"{sess}:", "-c", other_s, "-P", "-F", "#{window_id}", "sleep 600",
+        ";", "set-option", "-w", "-t", f"={sess}:", "@periscope_id", there,
+    )  # fmt: skip
     assert ok, there_win
-    here, there = pids.stamp_new_window(here_win), pids.stamp_new_window(there_win)
 
     open_ops.open_target(open_ops.PathTarget(path=repo_s))
 

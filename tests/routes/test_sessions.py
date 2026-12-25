@@ -5,7 +5,6 @@ POST /api/open (open_ops.ensure_session). Tests for session/new have been
 removed; the equivalent coverage lives in tests/test_open_ops.py.
 """
 
-import subprocess
 import time
 
 import pytest
@@ -43,19 +42,21 @@ def test_window_new_simple_shell(client, mocker, fresh_activity_db):
     # created in MANAGED_SESSION; the new pane is tagged into the track param.
     from periscope import config
 
-    _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="3", pane_id="%new"))
-    _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))  # new-window → window_id
-    _patch(mocker, "_run", return_value=(0, ""))  # has-session: exists
-    stamp = _patch(mocker, "stamp_new_window", return_value="feed0001")
+    tmux_mock = _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="3", pane_id="%new"))
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@9"))  # new-window → window_id
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))  # has-session: exists
+    _patch(mocker, "mint_pid", return_value="feed0001")
     r = client.post("/api/window/new?session=untracked&mode=shell")
     body = r.json()
     assert body["ok"] is True
     assert body["session"] == config.MANAGED_SESSION
     assert body["index"] == 3
     assert body["target"] == f"{config.MANAGED_SESSION}:3"
-    # The tag keys on the @periscope_id stamped onto the new window (by its
-    # stable @N id), never a %N pane id.
-    stamp.assert_called_once_with("@9")
+    # `@periscope_id` is chained onto the spawn command — never a follow-up set-option.
+    created = next(list(c.args) for c in mutate.call_args_list if c.args[0] == "new-window")
+    assert created[-7:] == [";", "set-option", "-w", "-t", f"={config.MANAGED_SESSION}:", "@periscope_id", "feed0001"]
+    assert not any(c.args and c.args[0] == "set-option" for c in tmux_mock.call_args_list)
+    assert not any(c.args and c.args[0] == "set-option" for c in mutate.call_args_list)
     assert fresh_activity_db.get_pane_track("feed0001") == "untracked"
 
 
@@ -63,9 +64,9 @@ def test_window_new_codex_builds_typed_command(client, mocker, fresh_activity_db
     cwd = tmp_path / "repo with spaces"
     cwd.mkdir()
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="3", pane_id="%codex"))
-    _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
-    _patch(mocker, "_run", return_value=(0, ""))
-    _patch(mocker, "stamp_new_window", return_value="feed0002")
+    mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@9"))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    _patch(mocker, "mint_pid", return_value="feed0002")
     send = mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.config.codex_exec", return_value="/opt/Codex CLI/codex")
 
@@ -92,9 +93,9 @@ def test_window_new_antigravity_runs_plain_agy_in_the_cwd(client, mocker, fresh_
     cwd = tmp_path / "repo with spaces"
     cwd.mkdir()
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="3", pane_id="%agy"))
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
-    _patch(mocker, "_run", return_value=(0, ""))
-    _patch(mocker, "stamp_new_window", return_value="feed0003")
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@9"))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    _patch(mocker, "mint_pid", return_value="feed0003")
     send = mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.store.get_settings", return_value={"spawn_effort": "xhigh"})
 
@@ -115,9 +116,9 @@ def test_window_new_antigravity_carries_the_launchers_model_and_effort(client, m
     # agy reads both from its own flags; ANTHROPIC_MODEL on its window would only
     # reach a hand-typed claude there.
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="3", pane_id="%agy"))
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
-    _patch(mocker, "_run", return_value=(0, ""))
-    _patch(mocker, "stamp_new_window", return_value="feed0004")
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@9"))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    _patch(mocker, "mint_pid", return_value="feed0004")
     send = mocker.patch("periscope.tmux.send_launch_cmd")
 
     r = client.post(
@@ -141,9 +142,9 @@ def test_window_new_antigravity_carries_the_launchers_model_and_effort(client, m
 
 def test_window_new_codex_carries_the_launchers_model_and_effort(client, mocker, fresh_activity_db, tmp_path):
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="3", pane_id="%codex"))
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@9"))
-    _patch(mocker, "_run", return_value=(0, ""))
-    _patch(mocker, "stamp_new_window", return_value="feed0005")
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@9"))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    _patch(mocker, "mint_pid", return_value="feed0005")
     send = mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.config.codex_exec", return_value="codex")
 
@@ -223,8 +224,9 @@ def test_window_new_resume_honours_caller_exec_cmd(mocker, tmp_path):
     sent: list[str] = []
 
     mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
-    mocker.patch("periscope.resume._run", return_value=(1, ""))  # nonzero code → no session → create branch
-    mocker.patch("periscope.resume._tmux_mutate", return_value=(True, "0"))
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.tmux._run", return_value=(1, ""))  # nonzero code → no session → create branch
+    mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "0"))
     mocker.patch("periscope.tmux.send_launch_cmd", side_effect=lambda target, cmd: sent.append(cmd))
     mocker.patch.dict(resume._resuming, clear=True)
 
@@ -281,9 +283,9 @@ def test_window_new_repo_track_uses_repo_cwd(client, mocker, fresh_activity_db):
 
     tid = tracks.repo_default_track("/Users/foo/dev/myproj")
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="7", pane_id="%p7"))
-    _patch(mocker, "_run", return_value=(0, ""))  # MANAGED_SESSION exists
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@7"))
-    _patch(mocker, "stamp_new_window", return_value="feed0007")
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))  # MANAGED_SESSION exists
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@7"))
+    _patch(mocker, "mint_pid", return_value="feed0007")
     r = client.post(f"/api/window/new?session={tid}&mode=shell")
     assert r.status_code == 200, r.text
     call = next(c for c in mutate.call_args_list if c.args[0] == "new-window")
@@ -303,9 +305,9 @@ def test_window_new_loose_track_defaults_to_dev_dir(client, mocker, fresh_activi
 
     tk = tracks.create_track(name="my goal")  # repo=None
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="2", pane_id="%pg"))
-    _patch(mocker, "_run", return_value=(0, ""))  # MANAGED_SESSION exists
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@2"))
-    _patch(mocker, "stamp_new_window", return_value="feed0022")
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))  # MANAGED_SESSION exists
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@2"))
+    _patch(mocker, "mint_pid", return_value="feed0022")
     r = client.post(f"/api/window/new?session={tk['id']}&mode=shell")
     assert r.status_code == 200, r.text
     call = next(c for c in mutate.call_args_list if c.args[0] == "new-window")
@@ -319,16 +321,28 @@ def test_window_new_creates_managed_session_when_absent(client, mocker, fresh_ac
     # window IS the tab — no follow-on new-window).
     import os
 
-    _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="1", pane_id="%p1"))
-    _patch(mocker, "_run", return_value=(1, ""))  # has-session: missing
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@1"))
-    _patch(mocker, "stamp_new_window", return_value="feed0011")
+    from periscope import config
+
+    tmux_mock = _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="1", pane_id="%p1"))
+    mocker.patch("periscope.tmux._run", return_value=(1, ""))  # has-session: missing
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@1"))
+    _patch(mocker, "mint_pid", return_value="feed0011")
     r = client.post("/api/window/new?session=untracked&mode=shell")
     assert r.status_code == 200
     new_session = next(c for c in mutate.call_args_list if c.args[0] == "new-session")
     cwd_idx = list(new_session.args).index("-c") + 1
     assert new_session.args[cwd_idx] == os.path.expanduser("~/dev")
+    assert list(new_session.args)[-7:] == [
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        f"={config.MANAGED_SESSION}:",
+        "@periscope_id",
+        "feed0011",
+    ]
     assert not any(c.args[0] == "new-window" for c in mutate.call_args_list)
+    assert not any(c.args and c.args[0] == "set-option" for c in tmux_mock.call_args_list)
     assert fresh_activity_db.get_pane_track("feed0011") == "untracked"
 
 
@@ -342,9 +356,9 @@ def test_window_new_existing_branch_cwd_override(client, mocker, fresh_activity_
 
     tid = tracks.repo_default_track("/Users/foo/dev/myproj")
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="4", pane_id="%pb"))
-    _patch(mocker, "_run", return_value=(0, ""))  # MANAGED_SESSION exists
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@4"))
-    _patch(mocker, "stamp_new_window", return_value="feed0044")
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))  # MANAGED_SESSION exists
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@4"))
+    _patch(mocker, "mint_pid", return_value="feed0044")
     with tempfile.TemporaryDirectory() as wt:
         r = client.post(f"/api/window/new?session={tid}&mode=shell&cwd={wt}")
         assert r.status_code == 200, r.text
@@ -361,9 +375,9 @@ def test_window_new_nonexistent_cwd_falls_back_to_repo(client, mocker, fresh_act
 
     tid = tracks.repo_default_track("/Users/foo/dev/myproj")
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="4", pane_id="%pn"))
-    _patch(mocker, "_run", return_value=(0, ""))
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@4"))
-    _patch(mocker, "stamp_new_window", return_value="feed0045")
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@4"))
+    _patch(mocker, "mint_pid", return_value="feed0045")
     r = client.post(f"/api/window/new?session={tid}&mode=shell&cwd=/no/such/dir")
     assert r.status_code == 200, r.text
     call = next(c for c in mutate.call_args_list if c.args[0] == "new-window")
@@ -387,9 +401,9 @@ def test_window_new_branch_spawns_worktree_when_none_exists(client, mocker, fres
         },
     )
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="6", pane_id="%pw"))
-    _patch(mocker, "_run", return_value=(0, ""))
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@6"))
-    _patch(mocker, "stamp_new_window", return_value="feed0066")
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@6"))
+    _patch(mocker, "mint_pid", return_value="feed0066")
     r = client.post(f"/api/window/new?session={tid}&mode=shell&branch=tc/feat")
     assert r.status_code == 200, r.text
     spawn.assert_called_once_with("/Users/foo/dev/myproj", "tc/feat")
@@ -406,8 +420,8 @@ def test_window_new_branch_409_on_existing(client, mocker, fresh_activity_db):
 
     tid = tracks.repo_default_track("/Users/foo/dev/myproj")
     _patch(mocker, "spawn_worktree", side_effect=ValueError("worktree path already exists: /x"))
-    _patch(mocker, "_run", return_value=(0, ""))
-    _patch(mocker, "_tmux_mutate", return_value=(True, "@6"))
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@6"))
     r = client.post(f"/api/window/new?session={tid}&mode=shell&branch=tc/dup")
     assert r.status_code == 409
 
@@ -422,9 +436,9 @@ def test_window_new_branch_ignored_for_loose_track(client, mocker, fresh_activit
     tk = tracks.create_track(name="my goal")  # repo=None
     spawn = _patch(mocker, "spawn_worktree", return_value={})
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="2", pane_id="%pl"))
-    _patch(mocker, "_run", return_value=(0, ""))
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@2"))
-    _patch(mocker, "stamp_new_window", return_value="feed0023")
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@2"))
+    _patch(mocker, "mint_pid", return_value="feed0023")
     r = client.post(f"/api/window/new?session={tk['id']}&mode=shell&branch=tc/x")
     assert r.status_code == 200, r.text
     spawn.assert_not_called()
@@ -446,9 +460,9 @@ def test_window_new_branch_reuses_an_existing_worktree(client, mocker, fresh_act
     mocker.patch.object(open_ops, "worktree_for_branch", return_value="/Users/foo/dev/worktrees/myproj/tc-old")
     spawn = _patch(mocker, "spawn_worktree", return_value={})
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="7", pane_id="%pr"))
-    _patch(mocker, "_run", return_value=(0, ""))
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@7"))
-    _patch(mocker, "stamp_new_window", return_value="feed0077")
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@7"))
+    _patch(mocker, "mint_pid", return_value="feed0077")
 
     r = client.post(f"/api/window/new?session={tid}&mode=shell&branch=tc/old")
 
@@ -460,24 +474,16 @@ def test_window_new_branch_reuses_an_existing_worktree(client, mocker, fresh_act
 
 
 def _patch_account_path(mocker, calls, has_session=0):
-    """Patch the plain-window path down to captured tmux argv.
-
-    `_run` (the `tmux has-session` probe) MUST be patched: unpatched it shells
-    out to the real tmux, and whether prod's session exists then decides which
-    branch runs. `_tmux_mutate` is patched in BOTH modules — routes.sessions
-    bound the name at import time, while `tmux.scrub_session_env` calls its own
-    module-level binding, so patching one alone lets the scrub reach real tmux.
-    """
+    """Patch the plain-window path down to captured tmux argv."""
 
     def fake_mutate(*args):
         calls.append(args)
         return True, "@9"
 
-    _patch(mocker, "_run", return_value=(has_session, ""))
-    _patch(mocker, "_tmux_mutate", side_effect=fake_mutate)
+    mocker.patch("periscope.tmux._run", return_value=(has_session, ""))
     mocker.patch("periscope.tmux._tmux_mutate", side_effect=fake_mutate)
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="9", pane_id="%99"))
-    _patch(mocker, "stamp_new_window", return_value="feed0099")
+    _patch(mocker, "mint_pid", return_value="feed0099")
     mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.tracks.move_pane")
 
@@ -715,18 +721,15 @@ def _transcript(tmp_path, *, age_s):
 
 def _patch_resume_path(mocker, calls, tmp_path, has_session=0, age_s=300):
     """Patch the resume path down to captured tmux argv, over a transcript
-    written `age_s` seconds ago. Same both-module `_tmux_mutate` patch as
-    `_patch_account_path` — `tmux.scrub_session_env` calls its OWN
-    module-level binding, so patching one alone lets the scrub reach the real
-    tmux server."""
+    written `age_s` seconds ago."""
 
     def fake_mutate(*args):
         calls.append(args)
         return True, "3"
 
     mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=age_s))
-    mocker.patch("periscope.resume._run", return_value=(has_session, ""))
-    mocker.patch("periscope.resume._tmux_mutate", side_effect=fake_mutate)
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.tmux._run", return_value=(has_session, ""))
     mocker.patch("periscope.tmux._tmux_mutate", side_effect=fake_mutate)
     mocker.patch("periscope.tmux.send_launch_cmd")
     from periscope import resume
@@ -954,6 +957,7 @@ def _patch_move_account(mocker, session_id="sess-abc", track="tk_1"):
             "session": "resumes",
             "index": 3,
             "target": "resumes:3",
+            "pid": "bb22",
             "mode": "resume",
             "resumed_session_id": session_id,
         },
@@ -961,7 +965,6 @@ def _patch_move_account(mocker, session_id="sess-abc", track="tk_1"):
     _patch(mocker, "_resolve_window_by_pid", return_value=("aa11", "%7", {"pane_id": "%7", "cwd": "/dev/repo"}))
     _patch(mocker, "session_id_for_pane", return_value=session_id)
     _patch(mocker, "tmux", return_value="%99")
-    _patch(mocker, "stamp_new_window", return_value="bb22")
     mocker.patch("periscope.tracks.resolve_track_for_window", return_value=track)
     move = mocker.patch("periscope.tracks.move_pane")
     return resume, move
@@ -1000,8 +1003,8 @@ def test_move_account_passes_account_and_profile_env_without_model_to_tmux(clien
     _patch_resume_path(mocker, calls, tmp_path, has_session=has_session)
     _patch(mocker, "_resolve_window_by_pid", return_value=("aa11", "%7", {"pane_id": "%7", "cwd": str(tmp_path)}))
     _patch(mocker, "session_id_for_pane", return_value="abc")
-    _patch(mocker, "tmux", return_value="%99")
-    _patch(mocker, "stamp_new_window", return_value="bb22")
+    tmux_mock = _patch(mocker, "tmux", return_value="%99")
+    mocker.patch("periscope.resume.mint_pid", return_value="bb22")
     mocker.patch("periscope.tracks.resolve_track_for_window", return_value="tk_1")
     mocker.patch("periscope.tracks.move_pane")
     mocker.patch("periscope.session_status.pane_profiles", return_value={"%7": "full"})
@@ -1009,10 +1012,14 @@ def test_move_account_passes_account_and_profile_env_without_model_to_tmux(clien
     r = client.post("/api/pane/move-account?pid=aa11&account=b")
 
     assert r.status_code == 200, r.text
+    assert r.json()["pid"] == "bb22"
     spawn = _spawn(calls)
     assert any(a.startswith("CLAUDE_CONFIG_DIR=") and a.endswith("/.claude-b") for a in spawn)
     assert "CLAUDE_WRAPPER_PROFILE=full" in spawn
     assert not any(a.startswith("ANTHROPIC_MODEL=") for a in spawn)
+    assert spawn[-7:] == [";", "set-option", "-w", "-t", "=resumes:", "@periscope_id", "bb22"]
+    assert not any(c[0] == "set-option" for c in calls)
+    assert not any(c.args and c.args[0] == "set-option" for c in tmux_mock.call_args_list)
     scrubbed = any(c[0] == "set-environment" and "-u" in c and "CLAUDE_WRAPPER_PROFILE" in c for c in calls)
     assert scrubbed == (has_session == 1)
 
@@ -1085,9 +1092,9 @@ def test_window_new_loose_track_uses_first_repo_root(client, mocker, fresh_activ
     clean_state["settings"]["repo_roots"] = [str(tmp_path), "/elsewhere"]
     tk = tracks.create_track(name="my goal")  # repo=None
     _patch(mocker, "tmux", side_effect=_fake_window_tmux(index="3", pane_id="%pr"))
-    _patch(mocker, "_run", return_value=(0, ""))  # MANAGED_SESSION exists
-    mutate = _patch(mocker, "_tmux_mutate", return_value=(True, "@3"))
-    _patch(mocker, "stamp_new_window", return_value="feed0033")
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))  # MANAGED_SESSION exists
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "@3"))
+    _patch(mocker, "mint_pid", return_value="feed0033")
     r = client.post(f"/api/window/new?session={tk['id']}&mode=shell")
     assert r.status_code == 200, r.text
     call = next(c for c in mutate.call_args_list if c.args[0] == "new-window")
@@ -1148,7 +1155,8 @@ def test_resume_of_a_closed_pane_takes_back_its_pid_name_track_and_links(mocker,
 
     spawn = _spawn(calls)
     assert spawn[spawn.index("-n") + 1] == "notify-buttons"
-    assert spawn[-5:] == [";", "set-option", "-w", "@periscope_id", "dddd4444"]
+    assert spawn[-7:] == [";", "set-option", "-w", "-t", "=resumes:", "@periscope_id", "dddd4444"]
+    assert not any(c[0] == "set-option" for c in calls)
     assert result["pid"] == "dddd4444"
     assert activity.get_closed_pane("abc") is None
     # The next poll keeps the stamp, so the window gets its old entry and tag.
@@ -1189,11 +1197,16 @@ def test_resume_does_not_restore_a_placeholder_name(mocker, tmp_path, closed_pan
 
 
 @BOTH_BRANCHES
-def test_resume_of_a_session_with_no_closed_record_adds_nothing(mocker, tmp_path, has_session):
+def test_resume_of_a_session_with_no_closed_record_stamps_a_fresh_pid(mocker, tmp_path, has_session):
+    mocker.patch("periscope.resume.mint_pid", return_value="beef1234")
+    stamp = mocker.patch("periscope.pids._stamp_pid")
     result, calls = _resume_closed(mocker, tmp_path, has_session)
-    assert _spawn(calls)[-1] == "#{window_index}"
-    assert "-n" not in _spawn(calls)
-    assert "pid" not in result
+    spawn = _spawn(calls)
+    assert spawn[-7:] == [";", "set-option", "-w", "-t", "=resumes:", "@periscope_id", "beef1234"]
+    assert "-n" not in spawn
+    assert result["pid"] == "beef1234"
+    assert not any(c[0] == "set-option" for c in calls)
+    stamp.assert_not_called()
 
 
 @pytest.mark.parametrize("how", ["a window wears the pid", "a live Claude runs the session"])
@@ -1202,6 +1215,7 @@ def test_resume_of_a_session_that_came_back_takes_a_fresh_pid(mocker, tmp_path, 
 
     calls: list[tuple] = []
     _patch_resume_path(mocker, calls, tmp_path)
+    mocker.patch("periscope.resume.mint_pid", return_value="beef5678")
     by_window = how == "a window wears the pid"
     mocker.patch("periscope.resume.list_windows", return_value=[{"pid_raw": "dddd4444"}] if by_window else [])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None if by_window else {"pid": 1})
@@ -1209,9 +1223,72 @@ def test_resume_of_a_session_that_came_back_takes_a_fresh_pid(mocker, tmp_path, 
     # Only a move resumes a session that a live Claude runs.
     result = resume.resume_claude("resumes", "abc", moving=not by_window)
 
-    assert _spawn(calls)[-1] == "#{window_index}"
-    assert "pid" not in result
+    assert _spawn(calls)[-7:] == [";", "set-option", "-w", "-t", "=resumes:", "@periscope_id", "beef5678"]
+    assert result["pid"] == "beef5678"
     assert activity.get_closed_pane("abc") is None
+
+
+@BOTH_BRANCHES
+def test_resume_of_a_manually_closed_session_recovers_its_prior_pid_and_metadata(
+    mocker, tmp_path, clean_state, has_session
+):
+    """Resuming a manually-closed session (no `closed_panes` record) from
+    /history or ⌘K must take back its prior non-live `state.json` pid so its
+    PR, ticket, name pin, and track survive — even across a tmux restart."""
+    from periscope import store
+    from periscope.pids import resolve_pids
+
+    clean_state["windows"]["aaaa1111"] = {
+        "linked_pr": 42,
+        "name_pinned": True,
+        "last_seen": {"name": "my-task", "session": "periscope", "sid": "abc", "ts": 100},
+    }
+    stamp = mocker.patch("periscope.pids._stamp_pid")
+    result, calls = _resume_closed(mocker, tmp_path, has_session)
+
+    spawn = _spawn(calls)
+    assert spawn[-7:] == [";", "set-option", "-w", "-t", "=resumes:", "@periscope_id", "aaaa1111"]
+    assert result["pid"] == "aaaa1111"
+    assert not any(c[0] == "set-option" for c in calls)
+    # Post-poll resolve_pids keeps the recovered pid and metadata even after a tmux restart (ts < server_start).
+    window = {
+        "session": "resumes",
+        "index": 3,
+        "name": "claude",
+        "pid_raw": "aaaa1111",
+        "pane_id": "%9",
+        "window_id": "@9",
+        "cwd": str(tmp_path),
+        "branch": None,
+    }
+    resolve_pids([window], session_hints={"%9": {"sid": "abc", "resume": "abc"}}, server_start=200)
+    assert window["pid"] == "aaaa1111"
+    assert store.get_window("aaaa1111")["linked_pr"] == 42
+    stamp.assert_not_called()
+
+
+@pytest.mark.parametrize("reason", ["live", "moving"])
+def test_resume_mints_fresh_pid_when_prior_pid_is_live_or_moving(mocker, tmp_path, clean_state, reason):
+    """When the prior pid is still worn by a live window, or on `moving=True`
+    (move-account of a live pane), resume must mint a fresh pid instead of
+    reusing `aaaa1111`."""
+    from periscope import resume
+
+    clean_state["windows"]["aaaa1111"] = {
+        "linked_pr": 42,
+        "last_seen": {"name": "my-task", "session": "periscope", "sid": "abc", "ts": 100},
+    }
+    calls: list[tuple] = []
+    _patch_resume_path(mocker, calls, tmp_path)
+    mocker.patch("periscope.resume.mint_pid", return_value="beef9999")
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    if reason == "live":
+        mocker.patch("periscope.resume.list_windows", return_value=[{"pid_raw": "aaaa1111"}])
+
+    result = resume.resume_claude("resumes", "abc", moving=(reason == "moving"))
+
+    assert result["pid"] == "beef9999"
+    assert _spawn(calls)[-7:] == [";", "set-option", "-w", "-t", "=resumes:", "@periscope_id", "beef9999"]
 
 
 def test_a_failed_spawn_keeps_the_closed_record(mocker, tmp_path, closed_pane):
@@ -1222,7 +1299,7 @@ def test_a_failed_spawn_keeps_the_closed_record(mocker, tmp_path, closed_pane):
     _patch_resume_path(mocker, [], tmp_path)
     mocker.patch("periscope.resume.list_windows", return_value=[])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
-    mocker.patch("periscope.resume._tmux_mutate", return_value=(False, "no space for new pane"))
+    mocker.patch("periscope.tmux._tmux_mutate", return_value=(False, "no space for new pane"))
     with pytest.raises(HTTPException):
         resume.resume_claude("resumes", "abc")
     assert activity.get_closed_pane("abc") is not None
@@ -1235,13 +1312,24 @@ def test_the_resumed_window_wears_the_records_pid_in_tmux(
 ):
     from periscope import resume, tmux
 
-    def on_test_server(cmd, **_):
-        r = subprocess.run(tmux._tmux_argv(*cmd[1:]), capture_output=True, text=True)
-        return r.returncode, r.stdout
-
-    on_test_server(["tmux", "new-session", "-d", "-s", "resumes" if session_exists else "other"])
+    pre_sess = "resumes" if session_exists else "other"
+    ok, _ = tmux._tmux_mutate(
+        "new-session",
+        "-d",
+        "-s",
+        pre_sess,
+        "-n",
+        "existing",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        f"={pre_sess}:",
+        "@periscope_id",
+        "keep0000",
+    )
+    assert ok
     mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
-    mocker.patch("periscope.resume._run", side_effect=on_test_server)
     mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.resume.list_windows", return_value=[])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
@@ -1249,8 +1337,47 @@ def test_the_resumed_window_wears_the_records_pid_in_tmux(
 
     resume.resume_claude("resumes", "abc")
 
-    _, listed = on_test_server(["tmux", "list-windows", "-a", "-F", "#{window_name} #{@periscope_id}"])
-    assert "notify-buttons dddd4444" in listed.splitlines()
+    listed = tmux.tmux("list-windows", "-a", "-F", "#{session_name} #{window_name} #{@periscope_id}")
+    rows = listed.splitlines()
+    assert "resumes notify-buttons dddd4444" in rows
+    assert f"{pre_sess} existing keep0000" in rows
+
+
+@needs_tmux
+@pytest.mark.parametrize("session_exists", [True, False], ids=["new-window", "new-session"])
+def test_window_new_plain_stamps_new_window_without_overwriting_existing_in_tmux(
+    client, mocker, fresh_activity_db, tmux_test_server, session_exists
+):
+    from periscope import config, tmux
+
+    pre_sess = config.MANAGED_SESSION if session_exists else "other"
+    ok, _ = tmux._tmux_mutate(
+        "new-session",
+        "-d",
+        "-s",
+        pre_sess,
+        "-n",
+        "existing",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        f"={pre_sess}:",
+        "@periscope_id",
+        "keep1111",
+    )
+    assert ok
+    _patch(mocker, "mint_pid", return_value="aaaa2222")
+    mocker.patch("periscope.tmux.send_launch_cmd")
+
+    r = client.post("/api/window/new?session=untracked&mode=shell")
+    assert r.status_code == 200, r.text
+
+    listed = tmux.tmux("list-windows", "-a", "-F", "#{session_name} #{window_name} #{@periscope_id}")
+    rows = listed.splitlines()
+    assert f"{pre_sess} existing keep1111" in rows
+    assert any(row.startswith(f"{config.MANAGED_SESSION} ") and row.endswith(" aaaa2222") for row in rows)
+    assert fresh_activity_db.get_pane_track("aaaa2222") == "untracked"
 
 
 def test_codex_binding_detects_live_codex_via_process_tree(mocker, fresh_activity_db):
@@ -1272,8 +1399,8 @@ def test_window_new_resume_uses_exact_session_match(mocker, tmp_path, clean_stat
     run_calls: list[list[str]] = []
     mutate_calls: list[tuple] = []
     mocker.patch("periscope.resume.jsonl_for_session", return_value=_transcript(tmp_path, age_s=300))
-    mocker.patch("periscope.resume._run", side_effect=lambda cmd, **_: (run_calls.append(cmd), (0, ""))[1])
-    mocker.patch("periscope.resume._tmux_mutate", side_effect=lambda *a: (mutate_calls.append(a), (True, "2"))[1])
+    mocker.patch("periscope.tmux._run", side_effect=lambda cmd, **_: (run_calls.append(cmd), (0, ""))[1])
+    mocker.patch("periscope.tmux._tmux_mutate", side_effect=lambda *a: (mutate_calls.append(a), (True, "2"))[1])
     mocker.patch("periscope.tmux.send_launch_cmd")
     mocker.patch("periscope.resume.list_windows", return_value=[])
     mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
