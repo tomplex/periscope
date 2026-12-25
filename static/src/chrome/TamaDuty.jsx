@@ -290,7 +290,7 @@ export function Extinguisher() {
 const NOISE_A = Array.from({ length: 18 }, (_, i) => [23.6 + ((i * 1.7) % 7.4), 6.2 + ((i * 1.3) % 4.8)]);
 const NOISE_B = Array.from({ length: 18 }, (_, i) => [24.1 + ((i * 2.3) % 7.2), 6.5 + ((i * 0.9) % 4.8)]);
 
-export function ApiScreen() {
+export function ApiScreen({ code = null }) {
   const dots = (pts) => pts.map(([x, y]) => <rect key={`${x},${y}`} x={x.toFixed(1)} y={y.toFixed(1)} width="0.6" height="0.6" />);
   return (
     <g>
@@ -298,7 +298,7 @@ export function ApiScreen() {
       <g class="tama-static" fill="#8b93a1">{dots(NOISE_A)}</g>
       <g class="tama-static tama-static2" fill="#5d6470">{dots(NOISE_B)}</g>
       <rect x="25.2" y="7.8" width="4.6" height="2.4" fill="#22252b" />
-      <Label x="27.5" y="9.7" size="2" fill="#ffd166" anchor="middle">529</Label>
+      <Label x="27.5" y="9.7" size="2" fill="#ffd166" anchor="middle">{code ? String(code) : "ERR"}</Label>
     </g>
   );
 }
