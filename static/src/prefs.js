@@ -508,3 +508,12 @@ export async function noteClawdDay(kind, stamp) {
   if (!P().loaded || getClawdDay()[kind]?.slice(0, 10) === stamp.slice(0, 10)) return false;
   return patchUI({ [`clawd_${kind}`]: stamp });
 }
+
+// Local "YYYY-MM-DD" for which the morning idle-close toast was dismissed.
+export function getMorningToastDismissedDate() {
+  return P().ui?.morning_toast_dismissed_date || null;
+}
+
+export function setMorningToastDismissedDate(dateKey) {
+  return patchUI({ morning_toast_dismissed_date: dateKey });
+}

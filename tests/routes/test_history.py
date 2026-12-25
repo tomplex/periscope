@@ -171,6 +171,8 @@ def test_history_session_found(client, mocker):
         "history.search.get_session",
         return_value={"session_id": "abc", "messages": []},
     )
+    mocker.patch("periscope.routes.history.jsonl_for_session", return_value=None)
+    mocker.patch("periscope.store.all_windows", return_value={})
     r = client.get("/api/history/session/abc")
     assert r.status_code == 200
     assert r.json()["session_id"] == "abc"
@@ -178,6 +180,7 @@ def test_history_session_found(client, mocker):
 
 def test_history_session_missing_returns_404(client, mocker):
     mocker.patch("history.search.get_session", return_value=None)
+    mocker.patch("periscope.routes.history.jsonl_for_session", return_value=None)
     r = client.get("/api/history/session/nope")
     assert r.status_code == 404
     assert "unknown session_id" in r.json()["detail"]
@@ -194,3 +197,169 @@ def test_history_page_serves_html(client):
     r = client.get("/history")
     assert r.status_code == 200
     assert "text/html" in r.headers["content-type"]
+
+
+# --- GET /api/history/session/{session_id} (upgraded in place) ----------------
+
+
+def test_history_session_reads_archive_and_enriches_metadata(client, clean_state, mocker, tmp_path):
+    import os
+    import time
+
+    from periscope import activity
+
+    clean_state["windows"]["dddd4444"] = {
+        "last_seen": {"name": "idle-pane", "branch": "feat/x", "cwd": "/dev/worktrees/periscope/feat-x", "ts": 100},
+        "linked_pr": 42,
+        "linked_linear": "THI-473",
+    }
+    activity.insert_track({"id": "tk_1", "name": "IdleClose", "repo": "/dev/periscope", "created_at": 1})
+    activity.set_pane_track("dddd4444", "tk_1")
+    activity.record_closed_pane(
+        {
+            "session_id": "arch-1",
+            "pid": "dddd4444",
+            "mem_mb": 640,
+            "profile": None,
+            "idle_since": 1000,
+            "closed_at": 2000,
+        }
+    )
+
+    mocker.patch(
+        "history.search.get_session",
+        return_value={
+            "session_id": "arch-1",
+            "summary": "Implemented closed panes",
+            "project_path": "/dev/worktrees/periscope/feat-x",
+            "branch": "feat/x",
+            "started_at": 900,
+            "ended_at": 1000,
+            "duration_s": 100,
+            "user_msg_count": 2,
+            "tool_use_count": 3,
+            "was_interrupted": False,
+            "jsonl_missing": False,
+            "messages": [
+                {"role": "user", "uuid": "u1", "ts_ms": 900000, "text": "hello"},
+                {"role": "assistant", "uuid": "a1", "ts_ms": 901000, "text": "hi", "tool_uses": []},
+            ],
+        },
+    )
+    live_jsonl = tmp_path / "arch-1.jsonl"
+    live_jsonl.write_text("{}\n")
+    os.utime(live_jsonl, (time.time() - 600, time.time() - 600))
+    mocker.patch("periscope.routes.history.jsonl_for_session", return_value=live_jsonl)
+
+    r = client.get("/api/history/session/arch-1")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["source"] == "archive"
+    assert body["jsonl_missing"] is False
+    assert len(body["messages"]) == 2
+    assert body["pane_name"] == "idle-pane"
+    assert body["track_name"] == "IdleClose"
+    assert body["repo_label"] == "periscope"
+    assert body["closed_at"] == 2000
+    assert body["mem_mb"] == 640
+    assert body["linked_pr"] == 42
+    assert body["linked_linear"] == "THI-473"
+    assert body["resume_refusal"] is None
+
+
+def test_history_session_falls_back_to_live_transcript_when_unindexed(client, mocker, tmp_path):
+    import json
+
+    jsonl = tmp_path / "unindexed.jsonl"
+    jsonl.write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "uuid": "u1",
+                "timestamp": "2026-11-20T03:00:00Z",
+                "message": {"role": "user", "content": "ping"},
+            }
+        )
+        + "\n"
+    )
+    mocker.patch("history.search.get_session", return_value=None)
+    mocker.patch("periscope.routes.history.jsonl_for_session", return_value=jsonl)
+    mocker.patch("periscope.store.all_windows", return_value={})
+
+    r = client.get("/api/history/session/unindexed")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["source"] == "transcript"
+    assert body["jsonl_missing"] is False
+    assert body["messages"][0]["text"] == "ping"
+
+
+def test_history_session_falls_back_when_archive_jsonl_missing_preserving_summary_and_enrichment(
+    client, clean_state, mocker, tmp_path
+):
+    import json
+
+    from periscope import activity
+
+    clean_state["windows"]["p-live"] = {
+        "last_seen": {"sid": "combo-1", "ts": 500, "name": "claude", "branch": "feat/combo", "cwd": "/dev/app"},
+        "linked_pr": 99,
+    }
+    activity.insert_track({"id": "tk_arch", "name": "OldTrack", "repo": "/dev/app", "created_at": 1, "archived_at": 50})
+    activity.set_pane_track("p-live", "tk_arch")
+
+    live_jsonl = tmp_path / "combo-1.jsonl"
+    live_jsonl.write_text(
+        json.dumps(
+            {
+                "type": "user",
+                "uuid": "u1",
+                "timestamp": "2026-11-20T03:00:00Z",
+                "message": {"role": "user", "content": "from live file"},
+            }
+        )
+        + "\n"
+    )
+    mocker.patch(
+        "history.search.get_session",
+        return_value={
+            "session_id": "combo-1",
+            "summary": "Preserved archive summary",
+            "jsonl_missing": True,
+            "messages": [],
+        },
+    )
+    mocker.patch("periscope.routes.history.jsonl_for_session", return_value=live_jsonl)
+
+    r = client.get("/api/history/session/combo-1")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["source"] == "transcript"
+    assert body["jsonl_missing"] is False
+    assert body["summary"] == "Preserved archive summary"
+    assert body["messages"][0]["text"] == "from live file"
+    assert body["pane_name"] is None
+    assert body["track_name"] is None
+    assert body["linked_pr"] == 99
+
+
+def test_history_session_reports_missing_archive_jsonl(client, mocker):
+    mocker.patch(
+        "history.search.get_session",
+        return_value={"session_id": "gone-file", "jsonl_missing": True, "messages": []},
+    )
+    mocker.patch("periscope.routes.history.jsonl_for_session", return_value=None)
+    mocker.patch("periscope.store.all_windows", return_value={})
+
+    r = client.get("/api/history/session/gone-file")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["source"] == "missing"
+    assert body["jsonl_missing"] is True
+    assert body["messages"] == []
+    assert body["resume_refusal"]["status"] == 404
+
+
+def test_history_session_rejects_bad_id_with_400(client):
+    assert client.get("/api/history/session/bad*glob").status_code == 400
+    assert client.get("/api/history/session/..secret").status_code == 400

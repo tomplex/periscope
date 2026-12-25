@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classify, classifyPanes, completePath, parsePathRef, parsePrRef } from "../classify.js";
+import { classify, classifyClosed, classifyPalette, classifyPanes, completePath, parsePathRef, parsePrRef } from "../classify.js";
 
 describe("parsePrRef", () => {
   it("parses a github PR url", () => {
@@ -195,5 +195,65 @@ describe("classifyPanes", () => {
     const cards = classifyPanes("faraday", wins, catalog);
     expect(cards.map((c) => c.pid)).toEqual(["p2"]);
     expect(cards[0].group).toBe("Open panes");
+  });
+});
+
+describe("classifyClosed (⌘K Closed group)", () => {
+  const closed = [
+    { session_id: "s1", name: "notify-buttons", track_name: "periscope", branch: "feat/notify", closed_at: 2000, resume_refusal: null },
+    { session_id: "s2", name: "bq-cost-guard", track_name: "faraday", branch: "fix/bq", linked_linear: "FDY-900", closed_at: 3000, resume_refusal: null },
+    { session_id: "s3", name: "expired-pane", track_name: "periscope", closed_at: 4000, resume_refusal: { status: 404, detail: "missing" } },
+    { session_id: "s4", name: "old-pane", track_name: "periscope", closed_at: 1000, resume_refusal: { status: 409, detail: "session looks live" } },
+  ];
+
+  it("shows resumable closed panes newest first under Closed, retains 409s, and drops 404s", () => {
+    const cards = classifyClosed("", closed);
+    expect(cards.every((c) => c.kind === "closed" && c.group === "Closed")).toBe(true);
+    expect(cards.map((c) => c.session_id)).toEqual(["s2", "s1", "s4"]);
+  });
+
+  it("filters by name, track_name, branch, or ticket", () => {
+    expect(classifyClosed("fdy-900", closed).map((c) => c.session_id)).toEqual(["s2"]);
+    expect(classifyClosed("faraday", closed).map((c) => c.session_id)).toEqual(["s2"]);
+    expect(classifyClosed("feat/notify", closed).map((c) => c.session_id)).toEqual(["s1"]);
+    expect(classifyClosed("zzz", closed)).toEqual([]);
+  });
+
+  it("ranks exact match before prefix before substring, then newest closed_at first", () => {
+    const ranked = classifyClosed("cost", [
+      { session_id: "sub", name: "bq-cost-guard", closed_at: 5000, resume_refusal: null },
+      { session_id: "pre-old", name: "cost-audit", closed_at: 1000, resume_refusal: null },
+      { session_id: "pre-new", name: "cost-check", closed_at: 4000, resume_refusal: null },
+      { session_id: "exact", name: "cost", closed_at: 500, resume_refusal: null },
+    ]);
+    expect(ranked.map((c) => c.session_id)).toEqual(["exact", "pre-new", "pre-old", "sub"]);
+  });
+
+  it("caps empty query at 4 items and non-empty query at 6 items", () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      session_id: `s${i}`,
+      name: `pane-${i}`,
+      closed_at: 1000 + i,
+      resume_refusal: null,
+    }));
+    expect(classifyClosed("", many)).toHaveLength(4);
+    expect(classifyClosed("pane", many)).toHaveLength(6);
+  });
+
+  it("orders palette groups as Open panes -> Closed -> Quick open on empty query", () => {
+    const cards = classifyPalette("", {
+      windows: [{ pid: "p1", name: "live-pane", state: "idle" }],
+      closed: [{ session_id: "c1", name: "closed-pane", closed_at: 2000, resume_refusal: null }],
+      catalog: {
+        repos: [{ repo: "/d/periscope", label: "periscope", default_branch: "main", branches: ["main"] }],
+        worktrees: [{ path: "/d/periscope", repo: "/d/periscope", branch: "main", is_main: true }],
+      },
+    });
+    expect(cards.map((c) => c.group)).toEqual(["Jump to pane", "Closed", "Quick open", "Quick open"]);
+  });
+
+  it("offers History / Closed jump cards in classify()", () => {
+    expect(classify("his", { repos: [], worktrees: [] })[0]).toMatchObject({ kind: "history", tab: "all" });
+    expect(classify("clo", { repos: [], worktrees: [] })[0]).toMatchObject({ kind: "history", tab: "closed" });
   });
 });

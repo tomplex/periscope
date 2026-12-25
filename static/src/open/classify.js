@@ -1,6 +1,8 @@
 // Pure: query string (+ catalog) → ranked candidate cards. No DOM, no signals.
-// Each card: { kind: 'open'|'worktree'|'track'|'pr'|'reviews'|'command', label,
+// Each card: { kind: 'open'|'worktree'|'track'|'pr'|'reviews'|'history'|'closed'|'command', label,
 // descriptor }, plus `group` where the section header isn't the kind's own.
+import { closedLabel } from "../../historyList.js";
+import { closedTitle, filterClosedRows } from "../idleClose.js";
 
 const PR_URL = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/;
 const PR_HASH = /^#?(\d+)$/;
@@ -56,6 +58,16 @@ export function classify(query, catalog, dirs = []) {
 
   if ("reviews".startsWith(q.toLowerCase()) && q.length >= 2) {
     cards.push({ kind: "reviews", label: "Reviews · open branches and walkthroughs", sub: "the review queue", descriptor: null });
+  }
+  if (("history".startsWith(q.toLowerCase()) || "closed".startsWith(q.toLowerCase())) && q.length >= 2) {
+    const tab = "closed".startsWith(q.toLowerCase()) ? "closed" : "all";
+    cards.push({
+      kind: "history",
+      tab,
+      label: tab === "closed" ? "History · closed panes" : "History · past sessions and closed panes",
+      sub: `▣ › ${tab}`,
+      descriptor: null,
+    });
   }
 
   // An explicit path leads the repo/worktree cards (it never collides with the
@@ -190,4 +202,48 @@ export function classifyPanes(query, windows = [], catalog = {}) {
     }
   }
   return cards;
+}
+
+// Idle-closed panes for the ⌘K "Closed" group. Resumable records only (a 404
+// means Claude deleted its transcript, so resuming would fail; those remain
+// readable in ▣ › closed). Sorted by query match rank, then newest close first.
+export function classifyClosed(query, closed = []) {
+  const q = (query || "").trim();
+  const resumable = (closed || []).filter((r) => r?.session_id && r.resume_refusal?.status !== 404);
+  if (!resumable.length) return [];
+  const matched = q ? filterClosedRows(resumable, q) : resumable;
+  const sorted = [...matched].sort((a, b) => {
+    if (q) {
+      const ra = rank(closedTitle(a), q);
+      const rb = rank(closedTitle(b), q);
+      if (ra !== rb) return ra - rb;
+    }
+    return (b.closed_at || 0) - (a.closed_at || 0);
+  });
+  const limit = q ? 6 : 4;
+  return sorted.slice(0, limit).map((r) => {
+    const subParts = [
+      r.track_name || r.repo_label,
+      r.branch,
+      r.closed_at ? closedLabel(r.closed_at) : null,
+    ].filter(Boolean);
+    return {
+      kind: "closed",
+      group: "Closed",
+      session_id: r.session_id,
+      label: closedTitle(r),
+      sub: subParts.join(" · ") || "resume",
+      closed: r,
+    };
+  });
+}
+
+// Full ⌘K palette assembly in display order: live open panes first, then
+// idle-closed panes ("Closed"), then quick-open/catalog/command cards.
+export function classifyPalette(query, { windows = [], closed = [], catalog = {}, dirs = [] } = {}) {
+  const paneCards = classifyPanes(query, windows, catalog);
+  const livePaneCards = paneCards.filter((c) => c.kind === "pane");
+  const quickOpenCards = paneCards.filter((c) => c.kind !== "pane");
+  const closedCards = classifyClosed(query, closed);
+  return [...livePaneCards, ...closedCards, ...quickOpenCards, ...classify(query, catalog, dirs)];
 }

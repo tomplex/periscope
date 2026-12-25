@@ -20,7 +20,7 @@ const { alerts, dismissedAlertIds, dismissedNeedsPids, dismissedReadyPids, railS
 const {
   attnCursorKey, clearAttentionCursor, clearReplyFocusRequest, dismissalFor, dismissEvents,
   focusAttentionReply, markDoneCardsSeen, markReadySeen, openAttentionCursor, openNeedsPane, openNext, openNextEntry,
-  openReadyPane, replyFocusRequest, selectedPid, selectReview, stepAttentionCursor, targetPermissionEntry,
+  openReadyPane, replyFocusRequest, selectArchivedSession, selectedPid, selectHistory, selectReview, stepAttentionCursor, targetPermissionEntry,
 } = await import("../alertFeed.js");
 const { freezeReleases } = await import("../layoutFreeze.js");
 const prefs = await import("../../prefs.js");
@@ -346,5 +346,43 @@ describe("attention queue keyboard cursor (j / k / Enter / r / Esc)", () => {
     leanFeed.clearAttentionCursor();
     leanStore.alerts.value = [];
     leanStore.windows.value = [];
+  });
+});
+
+describe("selectHistory and selectArchivedSession", () => {
+  it("normalizes tab for selectHistory and persists last_selected", () => {
+    selectHistory("closed");
+    expect(railSelection.value).toBe("history:closed");
+    expect(prefs.setLastSelected).toHaveBeenLastCalledWith({ kind: "history", tab: "closed" });
+
+    selectHistory("all");
+    expect(railSelection.value).toBe("history:all");
+    expect(prefs.setLastSelected).toHaveBeenLastCalledWith({ kind: "history", tab: "all" });
+
+    selectHistory("bogus");
+    expect(railSelection.value).toBe("history:all");
+    expect(prefs.setLastSelected).toHaveBeenLastCalledWith({ kind: "history", tab: "all" });
+  });
+
+  it("encodes fromTab into archived:<tab>:<id> and ignores empty sessionId", () => {
+    selectArchivedSession("sess-1", "closed");
+    expect(railSelection.value).toBe("archived:closed:sess-1");
+    expect(prefs.setLastSelected).toHaveBeenLastCalledWith({
+      kind: "archived",
+      session_id: "sess-1",
+      fromTab: "closed",
+    });
+
+    selectArchivedSession("sess-2", "weird");
+    expect(railSelection.value).toBe("archived:all:sess-2");
+    expect(prefs.setLastSelected).toHaveBeenLastCalledWith({
+      kind: "archived",
+      session_id: "sess-2",
+      fromTab: "all",
+    });
+
+    prefs.setLastSelected.mockClear();
+    selectArchivedSession("");
+    expect(prefs.setLastSelected).not.toHaveBeenCalled();
   });
 });

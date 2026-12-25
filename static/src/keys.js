@@ -14,12 +14,13 @@ import {
   focusAttentionReply,
   openAttentionCursor,
   openNext,
+  selectHistory,
   selectedPid,
   stepAttentionCursor,
 } from "./split/alertFeed.js";
 import { approveAttentionEntry } from "./split/PaneInlineActions.jsx";
 import { togglePanel } from "./split/panels.js";
-import { docRefreshNonce, paneActiveTab, railSelection } from "./store.js";
+import { docRefreshNonce, historyFocusNonce, paneActiveTab, railSelection } from "./store.js";
 import { requestTerminalReconcile } from "./terminal/terminalCore.js";
 import { track } from "./track.js";
 
@@ -123,7 +124,8 @@ export function installKeys(target = window) {
     if ((e.metaKey || e.ctrlKey) && e.key === "/") {
       track("key.shortcut", { key: "cmd+/" });
       e.preventDefault();
-      window.location.href = "/history";
+      selectHistory("all");
+      historyFocusNonce.value += 1;
       return;
     }
     if (isNextKey(e)) {

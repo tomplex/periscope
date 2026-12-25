@@ -6,6 +6,7 @@ import { Header } from "./chrome/Header.jsx";
 import { installKeys } from "./keys.js";
 import { startMemtest } from "./memtest.js";
 import { DialogHost } from "./overlays/Dialog.jsx";
+import { MorningClosedToast } from "./overlays/MorningClosedToast.jsx";
 import { Overlays } from "./overlays/Overlays.jsx";
 import { Toaster } from "./overlays/Toast.jsx";
 import { getFont, getLastSelected, getLayout, getTabTint, loadPrefs } from "./prefs.js";
@@ -27,6 +28,7 @@ function App() {
       <PaneMenu />
       <Overlays />
       <Toaster />
+      <MorningClosedToast />
       <DialogHost />
     </>
   );
@@ -59,6 +61,10 @@ async function boot() {
   else if (sel?.kind === "review" && sel.repo && sel.branch)
     railSelection.value = `review:${sel.repo}/${sel.branch.replace(/\//g, "--")}`;
   else if (sel?.kind === "reviews") railSelection.value = "reviews";
+  else if (sel?.kind === "history")
+    railSelection.value = `history:${sel.tab === "closed" ? "closed" : "all"}`;
+  else if (sel?.kind === "archived" && sel.session_id)
+    railSelection.value = `archived:${sel.fromTab === "closed" ? "closed" : "all"}:${sel.session_id}`;
 
   if (LEAN) document.body.dataset.layout = "lean";
   render(<App />, document.getElementById("app"));

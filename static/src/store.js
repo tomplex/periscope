@@ -22,6 +22,16 @@ export const reviewsQuery = signal("");
 // The queue's header-click sort (THI-444), {key, dir} or null for the readiness
 // order; kept like reviewsQuery, through a walkthrough and back.
 export const reviewsSort = signal(null);
+// Closed Claude panes from GET /api/closed, refreshed on boot and periodically
+// by poll.js (and immediately after resuming a closed pane). `null` until the
+// first fetch lands.
+export const closedPanes = signal(null);
+// In-dashboard History view search text; survives opening an archived session's
+// Transcript tab and navigating back.
+export const historyQuery = signal("");
+// Bumped by ⌘/ so HistoryView focuses its search input immediately on open or
+// when already mounted.
+export const historyFocusNonce = signal(0);
 // Cross-pane alert feed, fed by /api/state. `null` means "not loaded yet" and
 // is distinct from `[]` ("loaded, no alerts"): alertFeed's native-notify
 // sentinel must not treat the pre-load value as a real empty feed, or every
@@ -29,7 +39,7 @@ export const reviewsSort = signal(null);
 export const alerts = signal(null);
 export const currentFilter = signal("all");
 export const activeTarget = signal(null);     // detail-pane focused pane "session:index" (split); shared paste/poll target
-export const railSelection = signal(null);    // string highlight-key: "pane:<pid>" | "review:<repo>/<slug>" | "reviews" | null
+export const railSelection = signal(null);    // string highlight-key: "pane:<pid>" | "review:<repo>/<slug>" | "reviews" | "history:all" | "history:closed" | "archived:<tab>:<session_id>" | null
 export const dragState = signal(null);
 export const usage = signal(null);
 export const updateInfo = signal(null);       // /api/state update summary: { behind, ahead, checked_at, running }

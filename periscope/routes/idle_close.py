@@ -1,4 +1,4 @@
-"""GET /api/idle-close/preview — the panes that idle close closes at the next 04:00."""
+"""Idle-close dashboard routes: preview tonight's sweep and list closed panes."""
 
 import asyncio
 
@@ -17,3 +17,9 @@ async def idle_close_preview():
         return []
     views = await state_hub.current_windows()
     return await asyncio.to_thread(idle_close.preview, views, weekdays)
+
+
+@router.get("/api/closed")
+async def closed_list():
+    """Closed Claude panes recorded by idle close, newest first."""
+    return await asyncio.to_thread(idle_close.list_closed)

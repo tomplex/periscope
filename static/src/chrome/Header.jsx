@@ -7,10 +7,10 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { openShortcutsModal } from "../overlays/ShortcutsModal.jsx";
 import { unresolvedTotal } from "../review/walkthrough.js";
-import { selectReviewsQueue } from "../split/alertFeed.js";
+import { selectHistory, selectReviewsQueue } from "../split/alertFeed.js";
 import { isStateUnknown } from "../split/attention.js";
 import { railHidden } from "../split/panels.js";
-import { alerts, lastStateAt, reviews, windows } from "../store.js";
+import { alerts, closedPanes, lastStateAt, railSelection, reviews, windows } from "../store.js";
 import { formatFreshness } from "../util.js";
 import { ConnectionCue } from "./ConnectionCue.jsx";
 import { FilterBar } from "./FilterBar.jsx";
@@ -144,6 +144,15 @@ export function Header() {
           <TopbarPills />
           <button
             type="button"
+            class={`filter-btn is-action${railSelection.value?.startsWith("history:") || railSelection.value?.startsWith("archived:") ? " is-active" : ""}`}
+            id="history-btn"
+            title="Past sessions and idle-closed panes (⌘/)"
+            onClick={() => selectHistory((closedPanes.value?.length || 0) > 0 ? "closed" : "all")}
+          >
+            ▣ history{(closedPanes.value?.length || 0) > 0 ? <span class="rail-closed-badge">{closedPanes.value.length}</span> : null}
+          </button>
+          <button
+            type="button"
             class="filter-btn is-action"
             id="reviews-btn"
             title="Open branches, walkthroughs, and review comments"
@@ -158,15 +167,16 @@ export function Header() {
             ariaLabel="More actions"
             title="History, cleanup, settings, and commands"
           >
-            <a
-              href="/history"
+            <button
+              type="button"
               class="tb-dd-item"
               role="menuitem"
               id="history-link"
               title="Search conversation history (⌘/)"
+              onClick={() => selectHistory("all")}
             >
-              🔍 history <span class="ps-kbd" style="margin-left:auto">⌘/</span>
-            </a>
+              ▣ history <span class="ps-kbd" style="margin-left:auto">⌘/</span>
+            </button>
             <button
               id="cleanup-btn"
               class="tb-dd-item"

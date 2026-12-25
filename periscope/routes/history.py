@@ -5,27 +5,28 @@ import inside handlers to keep server startup independent of its
 optional sqlite/embeddings dependencies.
 """
 
+import asyncio
 import time
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
-from periscope import activity, store
+from periscope import activity, idle_close, store
 from periscope.config import STATIC
-from periscope.git_pr import linear_ticket_fields
-from periscope.narrator import is_placeholder_name
-from periscope.turns import jsonl_by_session, resume_refusal
+from periscope.turns import jsonl_by_session, jsonl_for_session
 
 router = APIRouter()
 
 
-def _panes_by_session() -> dict[str, dict]:
+def _panes_by_session(all_windows: dict | None = None) -> dict[str, dict]:
     """Each session id's state.json `windows` entry: the pane that last ran it.
     An entry outlives its pane for 30 days, and longer when it holds a link.
     Two entries can carry one sid (31 in prod on 2026-11-19); the newest
     sighting wins."""
+    windows = store.all_windows() if all_windows is None else all_windows
     newest: dict[str, tuple[int, dict]] = {}
-    for ann in store.all_windows().values():
+    for ann in windows.values():
         seen = ann.get("last_seen") or {}
         sid, ts = seen.get("sid"), seen.get("ts") or 0
         if sid and ts >= newest.get(sid, (-1, {}))[0]:
@@ -34,25 +35,34 @@ def _panes_by_session() -> dict[str, dict]:
 
 
 def _annotate(rows: list[dict]) -> None:
-    """Add what periscope knows and the history index does not: why resume
-    would refuse the session (null when it would resume), when idle close
-    closed it (null when it did not), and the name, PR and ticket of the pane
-    that last ran it. A placeholder name is null, so the page titles the row
-    with the summary."""
-    panes = _panes_by_session()
-    closed_at = {r["session_id"]: r["closed_at"] for r in activity.closed_panes()}
+    """Add what periscope knows and the history index does not via the shared
+    `idle_close.session_metadata` helper so `/api/closed`, `/api/history/search`,
+    and `/api/history/session/{id}` never drift."""
+    all_windows = store.all_windows()
+    panes = _panes_by_session(all_windows)
+    closed_by_sid = {r["session_id"]: r for r in activity.closed_panes()}
     team_keys = store.linear_team_keys()
     transcripts = jsonl_by_session()
+    track_map = activity.pane_track_map()
+    tracks_by_id = {t["id"]: t for t in activity.all_tracks()}
     for r in rows:
         sid = r["session_id"]
-        refusal = resume_refusal(sid, transcripts.get(sid))
-        r["resume_refusal"] = {"status": refusal[0], "detail": refusal[1]} if refusal else None
-        pane = panes.get(sid) or {}
-        name = (pane.get("last_seen") or {}).get("name")
-        r["pane_name"] = None if is_placeholder_name(name) else name
-        r["linked_pr"] = pane.get("linked_pr")
-        r["closed_at"] = closed_at.get(sid)
-        r.update(linear_ticket_fields(pane, r.get("branch"), None, team_keys))
+        closed = closed_by_sid.get(sid)
+        pane = all_windows.get(closed["pid"]) if closed else panes.get(sid)
+        raw_track = track_map.get(closed["pid"]) if closed else None
+        track_row = tracks_by_id.get(raw_track) if raw_track else None
+        r.update(
+            idle_close.session_metadata(
+                sid,
+                win=pane,
+                closed=closed,
+                transcript=transcripts.get(sid),
+                team_keys=team_keys,
+                track_row=track_row,
+                branch=r.get("branch"),
+                cwd=r.get("project_path"),
+            )
+        )
 
 
 @router.get("/api/history/search")
@@ -112,19 +122,70 @@ def history_search(
     }
 
 
-@router.get("/api/history/session/{session_id}")
-def history_session(session_id: str):
-    """Full session record + parsed conversation messages.
-
-    Returns 404 if the session_id is not in the index. The `jsonl_missing`
-    field is true if the row exists but its archived JSONL is gone, so
-    there are no messages to show."""
-    from history.search import get_session
+def _load_history_session(session_id: str) -> dict:
+    """Full session record + parsed conversation messages, reading from the
+    history archive and falling back to Claude's live projects dir when the
+    session is unindexed or its archive copy is missing. Enriched via the
+    shared `idle_close.session_metadata` helper."""
+    from history.search import get_session, messages_from_jsonl
 
     data = get_session(session_id)
-    if data is None:
-        raise HTTPException(404, "unknown session_id")
-    return data
+    live_jsonl = jsonl_for_session(session_id)
+
+    base: dict[str, Any]
+    if data is not None and not data.get("jsonl_missing"):
+        base = dict(data)
+        base.setdefault("jsonl_missing", False)
+        source = "archive"
+    elif live_jsonl is not None:
+        base = {
+            **(data or {}),
+            "session_id": session_id,
+            "messages": messages_from_jsonl(str(live_jsonl)),
+            "jsonl_missing": False,
+        }
+        source = "transcript"
+    elif data is not None:
+        base = {**data, "messages": [], "jsonl_missing": True}
+        source = "missing"
+    else:
+        raise HTTPException(404, f"unknown session_id: {session_id}")
+
+    all_windows = store.all_windows()
+    closed = activity.get_closed_pane(session_id)
+    pane = all_windows.get(closed["pid"]) if closed else _panes_by_session(all_windows).get(session_id)
+    track_row = None
+    if closed and (tid := activity.get_pane_track(closed["pid"])):
+        track_row = activity.get_track(tid)
+
+    meta = idle_close.session_metadata(
+        session_id,
+        win=pane,
+        closed=closed,
+        transcript=live_jsonl,
+        team_keys=store.linear_team_keys(),
+        track_row=track_row,
+        branch=base.get("branch"),
+        cwd=base.get("project_path"),
+    )
+    return {
+        **base,
+        **meta,
+        "project_path": base.get("project_path") or meta["cwd"],
+        "source": source,
+    }
+
+
+@router.get("/api/history/session/{session_id}")
+async def history_session(session_id: str):
+    """Full session record + parsed conversation messages (reads the archive,
+    falls back to Claude's live transcript dir, and merges periscope metadata).
+
+    Returns 404 when neither the index nor Claude's projects dir knows the
+    session. `jsonl_missing` is true when indexed but no JSONL remains."""
+    if not session_id or any(c in session_id for c in ("/", "\\", "*", "?", "[")) or ".." in session_id:
+        raise HTTPException(400, "invalid session_id")
+    return await asyncio.to_thread(_load_history_session, session_id)
 
 
 @router.get("/api/history/stats")
