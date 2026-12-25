@@ -14,6 +14,7 @@ import { alerts, closedPanes, lastStateAt, railSelection, reviews, windows } fro
 import { formatFreshness } from "../util.js";
 import { ConnectionCue } from "./ConnectionCue.jsx";
 import { FilterBar } from "./FilterBar.jsx";
+import { Icon } from "./Icons.jsx";
 import { PanelToggles } from "./PanelToggles.jsx";
 import { Tamagotchi } from "./Tamagotchi.jsx";
 import { TopbarPills } from "./TopbarPills.jsx";
@@ -149,7 +150,7 @@ export function Header() {
             title="Past sessions and idle-closed panes (⌘/)"
             onClick={() => selectHistory((closedPanes.value?.length || 0) > 0 ? "closed" : "all")}
           >
-            ▣ history{(closedPanes.value?.length || 0) > 0 ? <span class="rail-closed-badge">{closedPanes.value.length}</span> : null}
+            <Icon name="history" /> history{(closedPanes.value?.length || 0) > 0 ? <span class="rail-closed-badge">{closedPanes.value.length}</span> : null}
           </button>
           <button
             type="button"
@@ -175,26 +176,28 @@ export function Header() {
               title="Search conversation history (⌘/)"
               onClick={() => selectHistory("all")}
             >
-              ▣ history <span class="ps-kbd" style="margin-left:auto">⌘/</span>
+              <Icon name="history" /> history <span class="ps-kbd" style="margin-left:auto">⌘/</span>
             </button>
             <button
+              type="button"
               id="cleanup-btn"
               class="tb-dd-item"
               role="menuitem"
               title="Archive worktrees with merged PRs, deleted branches, or idle activity"
             >
-              🧹 cleanup
+              <Icon name="cleanup" /> cleanup
             </button>
-            <button id="settings-btn" class="tb-dd-item" role="menuitem" title="Preferences and configuration">
-              🛠 settings
+            <button type="button" id="settings-btn" class="tb-dd-item" role="menuitem" title="Preferences and configuration">
+              <Icon name="settings" /> settings
             </button>
             <button
+              type="button"
               id="open-commands"
               class="tb-dd-item"
               role="menuitem"
               title="Edit custom shell and agent commands offered in New tab"
             >
-              ⚙ commands
+              <Icon name="commands" /> commands
             </button>
             <button
               type="button"
@@ -203,7 +206,7 @@ export function Header() {
               title="Show keyboard shortcuts (?)"
               onClick={openShortcutsModal}
             >
-              ⌨ shortcuts <span class="ps-kbd" style="margin-left:auto">?</span>
+              <Icon name="shortcuts" /> shortcuts <span class="ps-kbd" style="margin-left:auto">?</span>
             </button>
           </Dropdown>
           {/* Fallback compact critter only when the rail is hidden via ⌘B, so

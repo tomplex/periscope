@@ -9,6 +9,7 @@
 import { effect } from "@preact/signals";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { ConnectionCue } from "../chrome/ConnectionCue.jsx";
+import { Icon } from "../chrome/Icons.jsx";
 import { PanelIcon } from "../chrome/PanelToggles.jsx";
 import { Tamagotchi } from "../chrome/Tamagotchi.jsx";
 import { TopbarPills } from "../chrome/TopbarPills.jsx";
@@ -499,13 +500,19 @@ export function BlipColumn() {
               </button>
               <button type="button" class="tb-dd-item" title="past sessions and idle-closed panes (⌘/)"
                       onClick={() => selectHistory((closedPanes.value?.length || 0) > 0 ? "closed" : "all")}>
-                ▣ history{(closedPanes.value?.length || 0) > 0 ? <span class="rail-closed-badge">{closedPanes.value.length}</span> : null} <span class="ps-kbd">⌘/</span>
+                <Icon name="history" /> history{(closedPanes.value?.length || 0) > 0 ? <span class="rail-closed-badge">{closedPanes.value.length}</span> : null} <span class="ps-kbd">⌘/</span>
               </button>
-              <button type="button" id="cleanup-btn" class="tb-dd-item" title="archive worktrees with merged PRs, deleted branches, or idle activity">cleanup</button>
-              <button type="button" id="settings-btn" class="tb-dd-item">settings</button>
-              <button type="button" id="open-commands" class="tb-dd-item" title="edit + claude / + shell / + ... commands">commands</button>
+              <button type="button" id="cleanup-btn" class="tb-dd-item" title="archive worktrees with merged PRs, deleted branches, or idle activity">
+                <Icon name="cleanup" /> cleanup
+              </button>
+              <button type="button" id="settings-btn" class="tb-dd-item">
+                <Icon name="settings" /> settings
+              </button>
+              <button type="button" id="open-commands" class="tb-dd-item" title="edit + claude / + shell / + ... commands">
+                <Icon name="commands" /> commands
+              </button>
               <button type="button" class="tb-dd-item" title="Keyboard shortcuts (?)" onClick={openShortcutsModal}>
-                shortcuts <span class="ps-kbd">?</span>
+                <Icon name="shortcuts" /> shortcuts <span class="ps-kbd">?</span>
               </button>
             </div>
           </div>

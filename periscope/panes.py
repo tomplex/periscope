@@ -380,7 +380,7 @@ TOOL_CALL_RE = re.compile(r"^[^\x00-\x7f]\s+\w+\(")
 # (`  Called fdy 6 times (ctrl+o to expand)`) prints no `⎿` (THI-455); its
 # capital excludes a result's `… +3 lines` row and `› Message from @…`.
 TOOL_RESULT_RE = re.compile(r"^\s*⎿\s+")
-API_ERROR_RE = re.compile(r"^\s*[⎿⏺]\s+API Error:")
+API_ERROR_RE = re.compile(r"^\s*[⎿⏺]\s+API Error:(?:\s+(?:HTTP\s+)?(?P<code>[45]\d{2})\b)?")
 COLLAPSED_TOOL_GROUP_RE = re.compile(r"^\s+[A-Z]\w* .*\(ctrl\+o to expand\)\s*$")
 
 
@@ -1111,9 +1111,10 @@ def _extract_asked_question(rows: list[str]) -> str | None:
     return " ".join(" ".join(para).split())[:_QUESTION_CHARS] or None
 
 
-def _detect_api_error(lines: list[str]) -> bool:
-    """True when Claude has written nothing since the newest API Error
-    line: no `⎿` tool result, `⏺` line or collapsed tool group below it.
+def _detect_api_error(lines: list[str]) -> tuple[bool, int | None]:
+    """`(True, status_code | None)` when Claude has written nothing since the
+    newest API Error line: no `⎿` tool result, `⏺` line or collapsed tool
+    group below it.
 
     A rate-limit error ends the turn until the user nudges it (`keep
     going`); after a stream cut Claude Code may carry on by itself. Either
@@ -1124,11 +1125,13 @@ def _detect_api_error(lines: list[str]) -> bool:
     Error" in a shell pane (logs, grep output) must not trip it.
     """
     for line in reversed(lines):
-        if API_ERROR_RE.match(line):
-            return True
+        m = API_ERROR_RE.match(line)
+        if m:
+            code = m.group("code")
+            return True, int(code) if code else None
         if TOOL_RESULT_RE.match(line) or COLLAPSED_TOOL_GROUP_RE.match(line) or line.lstrip().startswith("⏺"):
-            return False
-    return False
+            return False, None
+    return False, None
 
 
 # The gaps in Antigravity's footer row: a hint, a gap, then a right-aligned
@@ -1333,7 +1336,7 @@ def parse_pane(content: str) -> dict:
 
     asked_q = _extract_asked_question(body_rows) if agent == "claude" and not needs_input else None
     asked_question = asked_q is not None
-    api_error = _detect_api_error(body) if agent == "claude" else False
+    api_error, api_error_code = _detect_api_error(body) if agent == "claude" else (False, None)
 
     question: str | None = None
     if choice_dialog:
@@ -1356,6 +1359,7 @@ def parse_pane(content: str) -> dict:
         "recap": recap,
         "last_line": last_line,
         "api_error": api_error,
+        "api_error_code": api_error_code,
         "context_pct": int(status["context"]) if status else None,
         "model": status["model"].strip() if status else None,
     }

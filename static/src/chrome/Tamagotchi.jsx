@@ -597,7 +597,7 @@ function deskScreen({ activity, view, kind, duty, working, walled, mirroring }) 
   if (kind === "done") return <DoneScreen />;
   if (kind === "merged") return <MergeScreen />;
   if (kind === "ci") return <CiScreen />;
-  if (kind === "api") return <ApiScreen />;
+  if (kind === "api") return <ApiScreen code={duty?.code} />;
   if (kind === "ctx") return <CtxScreen pct={duty?.pct} cost={duty?.cost} />;
   return mirroring ? <PanesScreen n={working} /> : null;
 }
@@ -624,9 +624,9 @@ export function TamaScene({
   // Only the Halloween evening's rounds (tamagotchi.activityAt's `trick`) go
   // out in sheets: a Halloween-weekend afternoon run is an ordinary run.
   const ghost = trick;
-  // A pastime's record, with what changes on a Halloween round.
+  // A pastime's record, with any per-critter and Halloween-round overrides.
   const base = PASTIME_SCENES[activity];
-  const p = base && trick ? { ...base, ...base.trick } : base;
+  const p = base && { ...base, ...base.critters?.[critter.id], ...(trick ? base.trick : null) };
   const { x0, sitting = false, lift = 0 } = p?.pose || POSES[activity] || STANDING;
   const jack = p ? p.jack : JACK_SPOTS[activity];
   // Any creature but Clawd is a sprite (critters.js) standing in Clawd's spot,
@@ -702,11 +702,11 @@ export function TamaScene({
   // Critter's child: over its body and under its limb, which frets the neck in
   // front of it at Clawd's fret spot.
   const fret = holding === "bass" ? sceneToSprite(place, [x0 + BASS_FRET.dx, BASS_FRET.y]) : null;
-  // At the desk a critter's limb reaches the keyboard when it's moody and the
-  // service bell when the bell's on duty there (TamaDuty KEYS_REACH /
-  // BELL_REACH), through the placement it's drawn with, like the fret.
-  const deskTip = sprite && (moody ? KEYS_REACH : deskBell ? BELL_REACH : null);
-  const tip = fret ?? (deskTip ? sceneToSprite(place, deskTip) : null);
+  // A critter's limb reaches a fixed scene point at the desk (TamaDuty
+  // KEYS_REACH / BELL_REACH) or on pastimes that declare `reach` (cat/yarn),
+  // through the placement it's drawn with, like the bass fret.
+  const sceneTip = sprite && (moody ? KEYS_REACH : deskBell ? BELL_REACH : p?.reach ?? null);
+  const tip = fret ?? (sceneTip ? sceneToSprite(place, sceneTip) : null);
   return (
     <svg viewBox="0 0 34 24" shape-rendering="crispEdges" aria-hidden="true"
          data-activity={activity} data-occasion={occasion || undefined} data-mood={moody ? mood : undefined}
@@ -751,7 +751,7 @@ export function TamaScene({
           </g>
         ) : <Sprite cells={p?.paws ? PAWS_BODY_CELLS : BODY_CELLS} cls="tama-body" x0={x0} />}
         {face}
-        {p?.Held && !(sprite && (WORN_ON_CLAWD.has(p.Held) || holding)) && <p.Held x0={x0} />}
+        {p?.Held && !(sprite && (WORN_ON_CLAWD.has(p.Held) || holding)) && <p.Held x0={x0} limb={sprite?.limb} />}
         {holding === "spoon" && <Spoon x0={x0} from={holdFrom} />}
         {holding === "controller" && (
           // Drawn at Clawd's fixed spot, not through the critter's own
@@ -929,7 +929,7 @@ export function Tamagotchi() {
   const headline = headlineAt(now);
   // The same view TamaScene draws from, so the hover can't describe another scene.
   const view = deskView(a.id, top?.kind);
-  const doing = activityLabel(a, view.moodShown ? mood : "calm");
+  const doing = activityLabel(a, view.moodShown ? mood : "calm", critter.id);
   const parts = [
     // Not past the reset (the server republishes the walls only with the
     // next usage refresh): the scene is the plain day's by then.
@@ -938,7 +938,7 @@ export function Tamagotchi() {
     ...(view.showsPanes && d.working ? [`${plural(d.working, "agent")} working`] : []),
     ...(view.moodShown && reason ? [reason] : []),
     ...(headline ? [headline] : []),
-    ...(next ? [`up next at ${clockLabel(next.at)}: ${activityLabel(next.activity)}`] : []),
+    ...(next ? [`up next at ${clockLabel(next.at)}: ${activityLabel(next.activity, "calm", critter.id)}`] : []),
     ...(view.moodShown && mood === "calm" ? [CALM_MOOD_RULE] : []),
   ];
   // Clawd keeps its banner name; any other critter goes by its own.
@@ -957,7 +957,7 @@ export function Tamagotchi() {
     slot: a,
     critter,
     mood,
-    duty: top && { kind: top.kind, label: top.label, urgent: !!top.urgent, more: d.more, pct: top.pct, cost: top.cost },
+    duty: top && { kind: top.kind, label: top.label, urgent: !!top.urgent, more: d.more, pct: top.pct, cost: top.cost, code: top.code },
     working: d.working,
     walled: d.wall,
     party: d.items.some((i) => i.kind === "merged"),

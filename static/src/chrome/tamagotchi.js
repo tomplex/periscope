@@ -68,6 +68,7 @@ export const PASTIMES = [
   { id: "garden", label: "gardening", seasons: ["spring", "summer"] },
   { id: "cook", label: "cooking" },
   { id: "dog", label: "walking the dog" },
+  { id: "cat", label: "petting the cat" },
   { id: "swim", label: "out for a swim", seasons: ["summer"] },
   { id: "sled", label: "out sledding", seasons: ["winter"] },
 ];
@@ -403,12 +404,18 @@ export const MOODS = {
   furious: { rank: 2, adverb: "furiously", why: "is burning 🔥" },
 };
 
+// Critter-specific copy where the scene swaps prop for a creature (Nox is a
+// cat, so it bats a yarn ball instead of petting another cat).
+const CRITTER_LABELS = { cat: { nox: "playing with a yarn ball" } };
+
 // Coding says how it's going, the adverb after the verb ("coding furiously
-// with a coffee"); everything else says what activityAt named it.
-export function activityLabel(activity, mood = "calm") {
+// with a coffee"); everything else says what activityAt named it (or the
+// critter's override, when one applies).
+export function activityLabel(activity, mood = "calm", critterId = null) {
+  const base = (critterId && CRITTER_LABELS[activity.id]?.[critterId]) || activity.label;
   const adverb = activity.id === "code" && MOODS[mood]?.adverb;
-  if (!adverb) return activity.label;
-  const [verb, ...rest] = activity.label.split(" ");
+  if (!adverb) return base;
+  const [verb, ...rest] = base.split(" ");
   return [verb, adverb, ...rest].join(" ");
 }
 

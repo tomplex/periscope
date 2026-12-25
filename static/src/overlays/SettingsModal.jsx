@@ -9,6 +9,7 @@
 // shared LIFO useEscape hook.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "../chrome/Icons.jsx";
 import { useEscape } from "../hooks/useEscape.js";
 import { idleCloseLine, verdictWords } from "../idleClose.js";
 import { getBlipTileFields, setBlipTileField, setLayout } from "../prefs.js";
@@ -23,13 +24,14 @@ import { VersionLine } from "./VersionLine.jsx";
 
 const open = signal(false);
 
-function openSettingsModal() {
+export function openSettingsModal() {
   open.value = true;
   track("overlay.open", { which: "settings" });
 }
-function close() {
+export function closeSettingsModal() {
   open.value = false;
 }
+const close = closeSettingsModal;
 
 // Saves on change, like Fonts. The layout is fixed at load, so the page
 // reloads, without a ?layout= that would outrank the new choice.
@@ -190,7 +192,7 @@ export function SettingsModal() {
         ref={cardRef}
       >
         <header class="settings-modal-head">
-          <h2 id="settings-modal-title">🛠 settings</h2>
+          <h2 id="settings-modal-title"><Icon name="settings" size={16} /> settings</h2>
           <VersionLine version={version} onRestart={close} />
           <button type="button" id="settings-modal-close" aria-label="Close settings" title="close" onClick={close}>×</button>
         </header>

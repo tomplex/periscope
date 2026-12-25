@@ -568,6 +568,18 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
 .tama .tama-dog-b { opacity: 0; animation: tama-stride 0.3s steps(1) infinite reverse; }
 .tama .tama-tail { transform-origin: right bottom; animation: tama-wag 0.3s ease-in-out infinite alternate; }
 @keyframes tama-wag { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
+.tama .tama-cat-tail { transform-origin: left bottom; animation: tama-cat-tail 1.8s ease-in-out infinite alternate; }
+@keyframes tama-cat-tail { from { transform: rotate(-7deg); } to { transform: rotate(8deg); } }
+.tama .tama-cat-head { transform-origin: center bottom; animation: tama-cat-head 1.2s ease-in-out infinite; }
+@keyframes tama-cat-head { 50% { transform: translateY(0.35px) rotate(-2deg); } }
+.tama .tama-pet { animation: tama-pet 1.2s ease-in-out infinite; }
+@keyframes tama-pet { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(0.5px, 0.3px); } }
+.tama .tama-purr { animation: tama-purr 2.2s ease-out infinite; }
+@keyframes tama-purr { 0% { transform: translateY(0.8px) scale(0.75); opacity: 0; } 30% { opacity: 0.9; } 100% { transform: translateY(-2.4px) scale(1); opacity: 0; } }
+.tama .tama-yarn-ball { transform-origin: center; animation: tama-yarn-roll 1.4s ease-in-out infinite; }
+@keyframes tama-yarn-roll { 0%, 28%, 100% { transform: translateX(0) rotate(0deg); } 58% { transform: translateX(1.8px) rotate(42deg); } }
+.tama .tama-yarn-paw { animation: tama-yarn-bat 1.4s ease-in-out infinite; }
+@keyframes tama-yarn-bat { 0%, 18%, 55%, 100% { transform: translate(0, 0); } 34% { transform: translate(1.2px, 0.3px); } }
 .tama .tama-water { animation: tama-sway 2s ease-in-out infinite alternate; }
 @keyframes tama-sway { from { transform: translateX(-0.4px); } to { transform: translateX(0.4px); } }
 .tama .tama-ball { animation: tama-bob 1.4s steps(2) infinite; }
@@ -836,6 +848,12 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
 .tb-dd-item.active {
   color: var(--fg-0);
   background: color-mix(in oklch, var(--accent) 18%, transparent);
+}
+
+.ps-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: -0.15em;
 }
 
 /* ─── Main scroll region ─────────────────────────────────────── */
@@ -1796,7 +1814,7 @@ body.modal-open { overflow: hidden; }
   margin-bottom: 0.25em;
 }
 .cleanup-modal-head h2,
-.settings-modal-head h2 { margin: 0; font-size: 1.1em; }
+.settings-modal-head h2 { margin: 0; font-size: 1.1em; display: inline-flex; align-items: center; gap: 7px; }
 .cleanup-modal-head button,
 .settings-modal-head button {
   background: none;
@@ -2811,7 +2829,7 @@ body.col-resizing iframe { pointer-events: none; }
 .open-omnibox-row { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 10px; text-align: left; background: transparent; border: 0; color: var(--fg-1); cursor: pointer; font-size: 13px; border-radius: var(--r-sm); }
 .open-omnibox-row.is-active { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
 .open-omnibox-row.is-active .open-omnibox-label { color: var(--fg-0); }
-.open-omnibox-icon { flex: 0 0 16px; text-align: center; color: var(--fg-3); font-size: 12px; }
+.open-omnibox-icon { flex: 0 0 16px; display: inline-flex; align-items: center; justify-content: center; text-align: center; color: var(--fg-3); font-size: 12px; }
 .open-omnibox-row.is-active .open-omnibox-icon { color: var(--accent); }
 .open-omnibox-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .open-omnibox-sub { flex: 0 1 auto; min-width: 0; margin-left: auto; padding-left: 12px; color: var(--fg-3); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono, monospace); }
@@ -3827,6 +3845,9 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 .files-row:hover { background: rgba(255,255,255,0.04); color: var(--fg-1); }
 .files-op {
   flex: 0 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   opacity: 0.8;
 }
@@ -5039,6 +5060,8 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
   gap: 6px;
 }
 .hist-glyph {
+  display: inline-flex;
+  align-items: center;
   color: var(--accent);
   font-size: 13px;
   line-height: 1;
@@ -5357,6 +5380,9 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 }
 .hist-detail-header { align-items: center; }
 .hist-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-family: var(--sans);
   font-size: 12px;
   color: var(--accent);

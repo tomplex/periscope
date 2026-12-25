@@ -538,6 +538,7 @@ def build_window_view(
                 recap=None,
                 last_line=None,
                 api_error=False,
+                api_error_code=None,
             )
 
         _view_cache[cache_key] = {
