@@ -69,10 +69,12 @@ export function dutyItems({
 
   const api = broken("api");
   if (api.length) {
+    const lead = api.find((e) => e.w.api_error_code != null) ?? api[0];
+    const code = lead.w.api_error_code ?? null;
     items.push({
-      kind: "api", count: api.length, label: "API",
-      phrase: `the Anthropic API is erroring in ${plural(api.length, "pane")}, not your code`,
-      target: pane("select", api[0].w),
+      kind: "api", count: api.length, label: "API", code,
+      phrase: `the Anthropic API is erroring${code ? ` (HTTP ${code})` : ""} in ${plural(api.length, "pane")}, not your code`,
+      target: pane("select", lead.w),
     });
   }
 

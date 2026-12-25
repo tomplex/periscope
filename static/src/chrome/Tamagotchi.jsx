@@ -597,7 +597,7 @@ function deskScreen({ activity, view, kind, duty, working, walled, mirroring }) 
   if (kind === "done") return <DoneScreen />;
   if (kind === "merged") return <MergeScreen />;
   if (kind === "ci") return <CiScreen />;
-  if (kind === "api") return <ApiScreen />;
+  if (kind === "api") return <ApiScreen code={duty?.code} />;
   if (kind === "ctx") return <CtxScreen pct={duty?.pct} cost={duty?.cost} />;
   return mirroring ? <PanesScreen n={working} /> : null;
 }
@@ -966,7 +966,7 @@ export function Tamagotchi() {
     >
       <TamaScene activity={a.id} dish={a.dish} trick={!!a.trick} season={seasonAt(now)} occasion={occasion?.id} coffee={!!a.coffee}
                  mood={mood} petted={petted} petKey={pets}
-                 duty={top && { kind: top.kind, label: top.label, urgent: !!top.urgent, more: d.more, pct: top.pct, cost: top.cost }}
+                 duty={top && { kind: top.kind, label: top.label, urgent: !!top.urgent, more: d.more, pct: top.pct, cost: top.cost, code: top.code }}
                  working={d.working} walled={d.wall} party={d.items.some((i) => i.kind === "merged")}
                  critter={critter} />
     </button>

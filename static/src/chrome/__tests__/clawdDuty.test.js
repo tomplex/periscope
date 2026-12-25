@@ -130,6 +130,49 @@ describe("dutyItems", () => {
       .toMatchObject({ kind: "ctx", count: 1, label: "84%", pct: 84, cost: false, phrase: "pane-b is running out of context (84%)" });
   });
 
+  it("carries the API status code when present and null otherwise", () => {
+    expect(dutyItems({ windows: [pane("a", { api_error: true, api_error_code: 500 })], nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 1, label: "API", code: 500,
+        phrase: "the Anthropic API is erroring (HTTP 500) in 1 pane, not your code",
+        target: { action: "select", pid: "a" },
+      });
+    expect(dutyItems({ windows: [pane("a", { api_error: true, api_error_code: null })], nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 1, label: "API", code: null,
+        phrase: "the Anthropic API is erroring in 1 pane, not your code",
+      });
+    expect(dutyItems({ windows: [pane("a", { api_error: true })], nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 1, label: "API", code: null,
+        phrase: "the Anthropic API is erroring in 1 pane, not your code",
+      });
+  });
+
+  it("picks one lead pane for both code and target across multiple API-error panes", () => {
+    const bothCoded = [pane("a", { api_error: true, api_error_code: 503 }), pane("b", { api_error: true, api_error_code: 529 })];
+    expect(dutyItems({ windows: bothCoded, nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 2, code: 503,
+        phrase: "the Anthropic API is erroring (HTTP 503) in 2 panes, not your code",
+        target: { pid: "a" },
+      });
+    const firstUncoded = [pane("a", { api_error: true, api_error_code: null }), pane("b", { api_error: true, api_error_code: 429 })];
+    expect(dutyItems({ windows: firstUncoded, nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 2, code: 429,
+        phrase: "the Anthropic API is erroring (HTTP 429) in 2 panes, not your code",
+        target: { pid: "b" },
+      });
+    // Excluding the selected pane drops its code too.
+    expect(dutyItems({ windows: bothCoded, selectedPid: "a", nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 1, code: 529,
+        phrase: "the Anthropic API is erroring (HTTP 529) in 1 pane, not your code",
+        target: { pid: "b" },
+      });
+  });
+
   it("names a cost-hot pane by its cost, not as running out of context", () => {
     const hint = "each call re-reads 480k of context; clearing pays for itself in ~12 min at this pace";
     expect(dutyItems({ windows: [pane("c", { ctx_class: "hot", context_pct: 40, ctx_hint: hint })], nowSec: NOW })[0])

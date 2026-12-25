@@ -743,14 +743,14 @@ LAST_LINE_CASES: list[tuple[str, str, str]] = [
 
 
 # ── API error cases ─────────────────────────────────────────────────────
-# Each row: (tag, content, expected_api_error).
+# Each row: (tag, content, expected_api_error, expected_code).
 # Claude Code renders rate-limit / transport failures as a normal `⎿` tool
 # result whose body starts with "API Error:". We flag panes whose MOST
 # RECENT tool result is an error so the dashboard can show a stuck-on-
 # retry pane at a glance. A subsequent successful tool result clears it,
 # and so does a `⏺` reply to a prompt sent after the error.
 
-API_ERROR_CASES: list[tuple[str, str, bool]] = [
+API_ERROR_CASES: list[tuple[str, str, bool, int | None]] = [
     # The screenshot Tom hit: three consecutive rate-limit hits, the user
     # repeatedly typed `keep going`, and the bottom shows Claude resuming.
     # The `⏺` under the last `keep going` is a reply → the errors belong to
@@ -785,6 +785,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # The same pane before anything answers the nudge: `keep going` alone
     # doesn't clear it.
@@ -802,6 +803,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         True,
+        None,
     ),
     # The nudged turn has so far printed only a collapsed tool group: the
     # API answered → off.
@@ -821,6 +823,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # A long error's `… +N lines` row is part of the error, not output after it.
     (
@@ -836,6 +839,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         True,
+        500,
     ),
     # API Error appeared, but Claude retried and a fresh tool result
     # succeeded after it. Bottom-up scan hits the success first → flag off.
@@ -854,6 +858,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # Vanilla idle pane, no error anywhere → flag off (regression guard).
     (
@@ -867,6 +872,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # Shell pane that happens to mention "API Error" in prose must NOT
     # trip the flag — only Claude panes get the treatment.
@@ -878,6 +884,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         $
     """),
         False,
+        None,
     ),
     # API error, then a `⏺` reply in the same turn: the API answered → off.
     (
@@ -893,6 +900,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # THI-436: a stream cut mid-response renders as an assistant `⏺` line,
     # not a `⎿` tool result — and a successful tool result sits above it,
@@ -911,6 +919,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         True,
+        None,
     ),
     # The same error under a status line STATUS_RE can't read (THI-434): the
     # pane must still count as Claude for the error to count at all.
@@ -928,6 +937,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
           ⏵⏵ auto mode on (shift+tab to cycle) · ← 2 agents
     """),
         True,
+        None,
     ),
     # Same error, nudged, and the resumed turn's tool call succeeded → off.
     (
@@ -948,6 +958,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # THI-455, from a live pane: collapsed tool calls leave no `⎿` to clear
     # the flag, and a later prompt got a full reply → off.
@@ -979,6 +990,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
           ⏵⏵ auto mode on (shift+tab to cycle) · ← 2 agents
     """),
         False,
+        None,
     ),
     # The same pane when that turn ended: Claude Code carried on after the
     # stream cut with no prompt in between → off.
@@ -1003,6 +1015,107 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {CUSTOM_STATUS_LINE}
     """),
         False,
+        None,
+    ),
+    # Status-coded errors expose their real HTTP code on api_error_code.
+    (
+        "overloaded-529",
+        textwrap.dedent(f"""\
+          ⎿  API Error: 529 {{"type":"error","error":{{"type":"overloaded_error","message":"Overloaded"}}}}
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        529,
+    ),
+    (
+        "rate-limit-429",
+        textwrap.dedent(f"""\
+          ⎿  API Error: 429 {{"type":"error","error":{{"type":"rate_limit_error","message":"Rate limit exceeded"}}}}
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        429,
+    ),
+    (
+        "assistant-glyph-503",
+        textwrap.dedent(f"""\
+        ⏺ API Error: 503 Service Unavailable
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        503,
+    ),
+    (
+        "http-prefixed-502",
+        textwrap.dedent(f"""\
+          ⎿  API Error: HTTP 502 Bad Gateway
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        502,
+    ),
+    (
+        "bad-request-400",
+        textwrap.dedent(f"""\
+          ⎿  API Error: 400 {{"type":"error","error":{{"type":"invalid_request_error","message":"Bad request"}}}}
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        400,
+    ),
+    # A non-HTTP number or unit-attached value must not be misread as a status code.
+    (
+        "non-status-number",
+        textwrap.dedent(f"""\
+          ⎿  API Error: 500ms timeout waiting for upstream
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        None,
+    ),
+    # Bottom-up scan reports the newest error's code (or None), never an older one.
+    (
+        "newest-error-overrides-earlier-code",
+        textwrap.dedent(f"""\
+          ⎿  API Error: 529 {{"type":"error","error":{{"type":"overloaded_error","message":"Overloaded"}}}}
+
+        ✻ Brewed for 1s
+
+        ❯ keep going
+
+        ⏺ API Error: The response stopped arriving. The response above may be incomplete.
+
+        ✻ Brewed for 2s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        None,
     ),
 ]
 
@@ -1058,11 +1171,14 @@ def test_last_line_cases():
 
 def test_api_error_cases():
     failures = []
-    for tag, content, want in API_ERROR_CASES:
+    for tag, content, want_err, want_code in API_ERROR_CASES:
         result = parse_pane(content)
-        got = result.get("api_error")
-        if got != want:
-            failures.append(f"[{tag}] api_error={got!r} (want {want!r})")
+        got_err = result.get("api_error")
+        got_code = result.get("api_error_code")
+        if got_err != want_err or got_code != want_code:
+            failures.append(
+                f"[{tag}] api_error={got_err!r} (want {want_err!r})  api_error_code={got_code!r} (want {want_code!r})"
+            )
     assert not failures, "\n".join(failures)
 
 

@@ -1805,3 +1805,24 @@ def test_view_publishes_verbatim_question_from_screen_or_transcript_only_while_w
     )
     view3, _ = build_window_view(_window(activity=3), now_ts=1003)
     assert view3["question"] is None
+
+
+def test_build_window_view_publishes_api_error_code(mocker, clean_state):
+    from periscope.window_view import build_window_view
+
+    status = "  17% | ↑30k ↓74 | $0.50 | Opus 4.7 (1M context)"
+    _stub_subsystems(
+        mocker,
+        pane_content=f"  ⎿  API Error: 503 Service Unavailable\n❯\n{status}\n",
+    )
+    view, _ = build_window_view(_window(activity=1), now_ts=1000)
+    assert view["api_error"] is True
+    assert view["api_error_code"] == 503
+
+    _stub_subsystems(
+        mocker,
+        pane_content=f"⏺ API Error: The response stopped arriving.\n❯\n{status}\n",
+    )
+    view2, _ = build_window_view(_window(activity=2), now_ts=1001)
+    assert view2["api_error"] is True
+    assert view2["api_error_code"] is None

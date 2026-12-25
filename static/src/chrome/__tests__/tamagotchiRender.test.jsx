@@ -481,6 +481,22 @@ describe("<Tamagotchi>", () => {
     vi.setSystemTime(at(12, 10));
     expect(render(<Tamagotchi />)).not.toContain(CALM_MOOD_RULE);
   });
+
+  it("wires api_error_code from windows into the API screen and falls back to ERR", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(at(14, 30));
+    windows.value = [{ pid: "p1", name: "worker", agent: "claude", state: "idle", api_error: true, api_error_code: 503 }];
+    const withCode = render(<Tamagotchi />);
+    expect(withCode).toContain(">503<");
+    expect(withCode).toContain("the Anthropic API is erroring (HTTP 503) in 1 pane");
+    expect(withCode).not.toContain(">529<");
+
+    windows.value = [{ pid: "p1", name: "worker", agent: "claude", state: "idle", api_error: true, api_error_code: null }];
+    const withoutCode = render(<Tamagotchi />);
+    expect(withoutCode).toContain(">ERR<");
+    expect(withoutCode).toContain("the Anthropic API is erroring in 1 pane");
+    expect(withoutCode).not.toContain(">529<");
+  });
 });
 
 describe("Clawd on duty", () => {
@@ -591,6 +607,19 @@ describe("Clawd on duty", () => {
   it("asks for a compact when the context is costly rather than full", () => {
     expect(scene("code", { kind: "ctx", label: "1", cost: true })).toContain(">compact?<");
     expect(scene("code", { kind: "ctx", label: "87%", pct: 87 })).toContain(">87%<");
+  });
+
+  it("shows the real HTTP status code on the API screen and ERR when none was reported", () => {
+    const s500 = scene("code", { kind: "api", label: "API", code: 500 });
+    expect(s500).toContain(">500<");
+    expect(s500).not.toContain(">529<");
+    expect(s500).not.toContain(">ERR<");
+    expect(scene("code", { kind: "api", label: "API", code: 529 })).toContain(">529<");
+    expect(scene("code", { kind: "api", label: "API", code: 429 })).toContain(">429<");
+    const noCode = scene("code", { kind: "api", label: "API", code: null });
+    expect(noCode).toContain(">ERR<");
+    expect(noCode).not.toContain(">529<");
+    expect(scene("code", { kind: "api", label: "API" })).toContain(">ERR<");
   });
 
   it("keeps the party hat on through a higher item, without the fireworks", () => {
@@ -1534,8 +1563,8 @@ describe("Clawd's drawing, pinned", () => {
       }
     }
     expect(n).toBe(3264);
-    // 2026-10-24: game scenes changed on purpose — Clawd holds the controller
-    // in both hands, side arms on it.
-    expect(hash.digest("hex")).toBe("c72dc4e395d40aa31c659155dd0be43d5552f196cf46d30bb1db76678857bb06");
+    // ApiScreen renders "ERR" when no HTTP status code is supplied (instead of
+    // hard-coding "529").
+    expect(hash.digest("hex")).toBe("d5f071441a7e4754ae5f5ef5ba4712248825995179696cdbef3e60365335a44d");
   });
 });
