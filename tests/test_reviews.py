@@ -75,6 +75,12 @@ def test_meta_pairs_rejects_markup():
 
 def test_parse_header():
     assert reviews.parse_header(WALKTHROUGH) == {"branch": "feat/x", "head": "3f2a1c9", "pr": 1234, "repo": "fdy"}
+    assert reviews.parse_header("# T\n\n  > branch: feat/x · head: abc\n") == {
+        "branch": "feat/x",
+        "head": "abc",
+        "pr": None,
+        "repo": None,
+    }
     assert reviews.parse_header("# T\n\n> head: abc\n") is None  # branch required
     assert reviews.parse_header("# T\n\n> **bold**: x\n") is None
 
@@ -87,6 +93,50 @@ def test_parse_header_non_ascii_digit_pr_is_none():
 
 def test_count_stops_ignores_fenced_headings():
     assert reviews.count_stops(WALKTHROUGH) == 2
+
+
+def test_cited_paths_extracts_refs_and_skips_fences_and_prose():
+    text = """# Title
+
+> branch: feat/x · head: abc · refs: ignored/header.py
+
+Prose mentioning periscope/not_a_ref.py:10.
+
+## Stop 1
+> kind: new-subsystem · refs: periscope/a.py, `static/src/b.js:1-40`, c/d.rb:9
+
+Prose with > refs: ignored/prose_quote.py
+
+```markdown
+## Fenced fake stop
+> kind: reuse · refs: ignored/fenced.py
+```
+
+## Stop 2
+
+> kind: reuse
+> refs: periscope/a.py:10-20, app/[id]/page.tsx, e/f.py:5
+
+## Stop 3 (not a metadata quote)
+> **bold**: not metadata
+
+## Stop 4 (no refs)
+> kind: behavior
+
+Body.
+"""
+    assert reviews.cited_paths(text) == [
+        "periscope/a.py",
+        "static/src/b.js",
+        "c/d.rb",
+        "app/[id]/page.tsx",
+        "e/f.py",
+    ]
+
+
+def test_cited_paths_empty_without_stops_or_refs():
+    assert reviews.cited_paths("") == []
+    assert reviews.cited_paths("# T\n\n> branch: x · head: abc\n\nProblem.\n") == []
 
 
 def test_parse_comments():

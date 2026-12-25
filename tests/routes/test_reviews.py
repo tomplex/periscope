@@ -336,11 +336,12 @@ def test_walkthrough_finds_pr_alias_worktree_for_diff(client, mocker, monkeypatc
     _write_wt()
     mocker.patch("periscope.worktrees._cached_worktrees", return_value=[("/dev/fdy/pr", "pr-123")])
     mocker.patch("periscope.routes.reviews.gitdiff.branch_base", return_value="origin/main")
-    mocker.patch("periscope.routes.reviews.gitdiff.diff_for", return_value={"files": []})
+    diff_for_paths = mocker.patch("periscope.routes.reviews.gitdiff.diff_for_paths", return_value={"files": []})
     mocker.patch("periscope.reviews.head_sha", return_value="abc")
     mocker.patch("periscope.reviews.stale_by", return_value=0)
     r = client.get("/api/reviews/walkthrough", params={"repo": "fdy", "branch": "feat/x"})
     assert r.status_code == 200 and r.json()["diff"] == {"files": []}
+    diff_for_paths.assert_called_once_with("/dev/fdy/pr", "origin/main", ["a.py"], skip_generated=True)
 
 
 def test_prepare_refuses_until_spawned_pane_attaches(client, mocker, monkeypatch, place):
@@ -387,30 +388,81 @@ def test_prepare_spawns_once_the_guard_expires(client, mocker, monkeypatch, plac
     assert client.post("/api/reviews/prepare", json=body).status_code == 200 and spawn.call_count == 1
 
 
-def test_walkthrough_strips_generated_hunks(client, mocker, monkeypatch):
+def test_walkthrough_passes_cited_paths_and_skip_generated(client, mocker, monkeypatch):
     _pr123(monkeypatch, [])
-    _write_wt()
+    wt = (
+        "# T\n\n> branch: feat/x · head: abc\n\nProblem.\n\n"
+        "## Stop A\n> kind: reuse · refs: static/dist/app.js, package-lock.json, periscope/x.py:1-5\n\nbody\n"
+    )
+    p = reviews.walkthrough_path("fdy", "feat/x")
+    p.parent.mkdir(parents=True)
+    p.write_text(wt)
     mocker.patch("periscope.worktrees._cached_worktrees", return_value=[("/dev/fdy/pr", "pr-123")])
     mocker.patch("periscope.routes.reviews.gitdiff.branch_base", return_value="origin/main")
-    hunk = {"header": "", "new_start": 1, "lines": [{"kind": "add", "text": "x"}]}
-    mocker.patch(
-        "periscope.routes.reviews.gitdiff.diff_for",
-        return_value={
-            "files": [
-                {"path": "static/dist/app.js", "hunks": [hunk]},
-                {"path": "package-lock.json", "hunks": [hunk]},
-                {"path": "periscope/x.py", "hunks": [hunk]},
-            ]
-        },
-    )
+    stub = {"base": "origin/main", "files": [{"path": "periscope/x.py", "hunks": []}], "truncated": 0}
+    diff_for_paths = mocker.patch("periscope.routes.reviews.gitdiff.diff_for_paths", return_value=stub)
     mocker.patch("periscope.reviews.head_sha", return_value="abc")
     mocker.patch("periscope.reviews.stale_by", return_value=0)
-    files = client.get("/api/reviews/walkthrough", params={"repo": "fdy", "branch": "feat/x"}).json()["diff"]["files"]
-    assert [(f["path"], f["hunks"], f.get("generated")) for f in files] == [
-        ("static/dist/app.js", [], True),
-        ("package-lock.json", [], True),
-        ("periscope/x.py", [hunk], None),
-    ]
+    r = client.get("/api/reviews/walkthrough", params={"repo": "fdy", "branch": "feat/x"})
+    assert r.status_code == 200 and r.json()["diff"] == stub
+    diff_for_paths.assert_called_once_with(
+        "/dev/fdy/pr",
+        "origin/main",
+        reviews.cited_paths(wt),
+        skip_generated=True,
+    )
+
+
+def test_walkthrough_returns_cited_files_past_max_files(client, tmp_path, mocker, monkeypatch):
+    """Regression for THI-446: a large branch (> MAX_FILES changed files) must
+    still return hunks for every cited file, not drop files past the cutoff."""
+    import subprocess
+
+    from periscope import gitdiff
+
+    repo = tmp_path / "fdy"
+    repo.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@t")
+    git("config", "user.name", "t")
+    (repo / "base.py").write_text("base\n")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    git("checkout", "-qb", "feat/x")
+    for i in range(1, 6):
+        (repo / f"f{i}.py").write_text(f"val = {i}\n")
+    (repo / "package-lock.json").write_text('{"lockfileVersion": 3}\n')
+    git("add", "-A")
+    git("commit", "-qm", "branch changes")
+
+    wt = (
+        "# Big branch\n\n"
+        "> branch: feat/x · head: abc\n\n"
+        "Problem.\n\n"
+        "## Stop 1\n"
+        "> kind: system-touch · refs: f4.py:1-2, f5.py, package-lock.json, untouched.py\n\n"
+        "body\n"
+    )
+    p = reviews.walkthrough_path("fdy", "feat/x")
+    p.parent.mkdir(parents=True)
+    p.write_text(wt)
+
+    monkeypatch.setattr(gitdiff, "MAX_FILES", 2)
+    mocker.patch("periscope.open_ops.discover_repos", return_value=[str(repo)])
+    mocker.patch("periscope.worktrees._cached_worktrees", return_value=[(str(repo), "feat/x")])
+
+    r = client.get("/api/reviews/walkthrough", params={"repo": "fdy", "branch": "feat/x"})
+    assert r.status_code == 200
+    diff = r.json()["diff"]
+    assert diff["truncated"] == 0
+    by_path = {f["path"]: f for f in diff["files"]}
+    assert set(by_path) == {"f4.py", "f5.py", "package-lock.json"}
+    assert by_path["f4.py"]["hunks"] and by_path["f5.py"]["hunks"]
+    assert by_path["package-lock.json"]["hunks"] == [] and by_path["package-lock.json"]["generated"] is True
 
 
 def test_prepare_without_worktree_checks_out_the_open_pr_then_spawns(client, mocker, monkeypatch, place):
