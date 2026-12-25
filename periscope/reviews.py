@@ -91,20 +91,28 @@ def meta_pairs(lines: list[str]) -> dict[str, str] | None:
     return out or None
 
 
+_QUOTE_LINE_RE = re.compile(r"^ {0,3}>")
+
+
+def _quote_after(lines: list[str], idx: int) -> list[str]:
+    """Stripped lines of the blockquote directly after `lines[idx]`."""
+    i = idx + 1
+    while i < len(lines) and not lines[i].strip():
+        i += 1
+    quote: list[str] = []
+    while i < len(lines) and _QUOTE_LINE_RE.match(lines[i]):
+        quote.append(lines[i].lstrip()[1:].strip())
+        i += 1
+    return quote
+
+
 def _quote_after_title(text: str) -> list[str]:
     """Stripped lines of the blockquote directly after the first `# ` line."""
     lines = text.splitlines()
     i = 0
     while i < len(lines) and not lines[i].startswith("# "):
         i += 1
-    i += 1
-    while i < len(lines) and not lines[i].strip():
-        i += 1
-    quote: list[str] = []
-    while i < len(lines) and lines[i].startswith(">"):
-        quote.append(lines[i][1:].strip())
-        i += 1
-    return quote
+    return _quote_after(lines, i) if i < len(lines) else []
 
 
 def parse_header(text: str) -> Header | None:
@@ -122,17 +130,15 @@ def parse_header(text: str) -> Header | None:
 
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _STOP_RE = re.compile(r"^ {0,3}##(?:\s|$)")
+_LINE_SUFFIX_RE = re.compile(r":\d+(?:-\d+)?$")
 
 
-def count_stops(text: str) -> int:
-    """ATX `##` headings outside fenced code, by CommonMark's rules for those two
-    constructs — the view counts mdast depth-2 headings, and the queue's "N stops"
-    must agree with it. Known gaps (the skill never emits them): a setext `---`
-    heading, a `##` nested under a list item, and a `##` inside an HTML block or
-    comment all count differently here."""
-    n = 0
+def _stop_line_indices(lines: list[str]) -> list[int]:
+    """Line indices of ATX `##` headings outside fenced code, by CommonMark's
+    rules for those two constructs."""
+    out: list[int] = []
     fence: tuple[str, int] | None = None  # (fence char, opener length)
-    for line in text.splitlines():
+    for idx, line in enumerate(lines):
         m = _FENCE_RE.match(line)
         if fence:
             # A closer is the same char, at least as long, with nothing after it.
@@ -144,8 +150,40 @@ def count_stops(text: str) -> int:
             fence = (m.group(1)[0], len(m.group(1)))
             continue
         if _STOP_RE.match(line):
-            n += 1
-    return n
+            out.append(idx)
+    return out
+
+
+def count_stops(text: str) -> int:
+    """ATX `##` headings outside fenced code, by CommonMark's rules for those two
+    constructs — the view counts mdast depth-2 headings, and the queue's "N stops"
+    must agree with it. Known gaps (the skill never emits them): a setext `---`
+    heading, a `##` nested under a list item, and a `##` inside an HTML block or
+    comment all count differently here."""
+    return len(_stop_line_indices(text.splitlines()))
+
+
+def cited_paths(text: str) -> list[str]:
+    """Unique repo-relative file paths cited in stop `refs:` metadata, in order.
+
+    Mirrors parseWalkthrough() + refTokens() in static/src/review/walkthrough.js:
+    only the metadata blockquote directly under an ATX `##` stop heading
+    contributes refs, so header metadata, prose and fenced `##` lines are ignored.
+    """
+    lines = text.splitlines()
+    out: list[str] = []
+    seen: set[str] = set()
+    for idx in _stop_line_indices(lines):
+        pairs = meta_pairs(_quote_after(lines, idx))
+        if not pairs or "refs" not in pairs:
+            continue
+        for raw in pairs["refs"].split(","):
+            tok = raw.strip().strip("`")
+            path = _LINE_SUFFIX_RE.sub("", tok)
+            if path and path not in seen:
+                seen.add(path)
+                out.append(path)
+    return out
 
 
 def parse_comments(text: str) -> list[Comment]:
