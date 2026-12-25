@@ -13,6 +13,7 @@
 //    keyed on `pid` at the call site so switching panes resets it.
 //  - The activity-stream scrollTop is restored across data-driven re-renders.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "../chrome/Icons.jsx";
 import * as prefs from "../prefs.js";
 import { fileFilterMatch, filesTouched, partitionFilesByPriority } from "../split/filesTouched.js";
 import { linearTicket } from "../split/linearTicket.js";
@@ -341,7 +342,7 @@ function FileRow({ it, label, priority, pinned, onTogglePin }) {
       onClick={() => openFileTab({ path: it.path, line: null })}
       title={`Open ${it.path} as a preview tab`}
     >
-      <span class="files-op">{opGlyph(it.op)}</span>
+      <span class="files-op" role="img" aria-label={it.op || "Pinned"} title={it.op || "Pinned"}>{opGlyph(it.op)}</span>
       <span class="files-path">{label}</span>
       <button
         type="button"
@@ -448,7 +449,7 @@ function FilesSection({ pid }) {
 
 function opGlyph(op) {
   switch (op) {
-    case "Read": return "👁";
+    case "Read": return <Icon name="eye" size={12} />;
     case "Write": return "+";
     case "Edit":
     case "MultiEdit":

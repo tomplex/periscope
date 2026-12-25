@@ -3,6 +3,7 @@
 // the history archive, falling back to Claude's live projects directory) and
 // offers Resume via the dashboard's resume route.
 import { useEffect, useState } from "preact/hooks";
+import { Icon } from "../chrome/Icons.jsx";
 import { baseName, closedLabel } from "../../historyList.js";
 import { fmtMem } from "../chrome/resources.js";
 import { selectHistory } from "../split/alertFeed.js";
@@ -81,10 +82,10 @@ export function ArchivedSessionDetail({ sessionId, fromTab = "all", initialData 
         <button
           type="button"
           class="hist-back-btn"
-          title={`Back to ▣ › ${backTab}`}
+          title={`Back to History › ${backTab}`}
           onClick={() => selectHistory(backTab)}
         >
-          ← ▣ › {backTab}
+          ← <Icon name="history" size={13} /> › {backTab}
         </button>
         <span class="hsep">·</span>
         <strong class="hist-detail-title">{title}</strong>
