@@ -65,7 +65,7 @@ export function classify(query, catalog, dirs = []) {
       kind: "history",
       tab,
       label: tab === "closed" ? "History · closed panes" : "History · past sessions and closed panes",
-      sub: `▣ › ${tab}`,
+      sub: `History › ${tab}`,
       descriptor: null,
     });
   }
@@ -126,7 +126,7 @@ export function classify(query, catalog, dirs = []) {
   }
   // Free-text fallthrough: any non-empty query can be handed to the commander.
   // Pinned last so structured cards (open/worktree/pr) always rank above it.
-  cards.push({ kind: "command", label: `⚡ run: ${q}`, text: q });
+  cards.push({ kind: "command", label: `run: ${q}`, text: q });
   return cards;
 }
 

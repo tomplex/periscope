@@ -92,7 +92,7 @@ describe("the evening pastime", () => {
   it("never does the same thing twice in one evening, and gives every pastime of the season a turn", () => {
     // Spelled out, not derived from PASTIMES: a season misspelt there would
     // drop the pastime from the derived pool too, and pass.
-    const yearRound = ["run", "music", "beer", "kids", "game", "cook", "dog"];
+    const yearRound = ["run", "music", "beer", "kids", "game", "cook", "dog", "cat"];
     const inSeason = {
       winter: [...yearRound, "sled"], spring: [...yearRound, "cycle", "garden"],
       summer: [...yearRound, "cycle", "garden", "swim"], autumn: [...yearRound, "cycle"],
@@ -800,6 +800,16 @@ describe("mood labels", () => {
 
   it("leaves every other activity alone", () => {
     expect(activityLabel(run, "furious")).toBe(run.label);
+  });
+
+  it("uses Nox's yarn-ball copy for the cat pastime, keeping petting the cat for everyone else", () => {
+    const cat = PASTIMES.find((p) => p.id === "cat");
+    const dog = PASTIMES.find((p) => p.id === "dog");
+    expect(activityLabel(cat)).toBe("petting the cat");
+    expect(activityLabel(cat, "calm", "clawd")).toBe("petting the cat");
+    expect(activityLabel(cat, "calm", "scope")).toBe("petting the cat");
+    expect(activityLabel(cat, "calm", "nox")).toBe("playing with a yarn ball");
+    expect(activityLabel(dog, "calm", "nox")).toBe("walking the dog");
   });
 
   it("names the meter behind the mood, and the account when there are several", () => {

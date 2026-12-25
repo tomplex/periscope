@@ -78,7 +78,8 @@ describe("<HistoryView> (▣ › closed / ▣ › all)", () => {
   it("renders closed panes with track, branch, PR, ticket, RAM, Transcript, and Resume buttons", () => {
     closedPanes.value = [CLOSED_ROW];
     const html = render(<HistoryView tab="closed" />);
-    expect(html).toContain("▣");
+    expect(html).toContain('data-icon="history"');
+    expect(html).not.toContain("▣");
     expect(html).toContain("notify-buttons");
     expect(html).toContain("Dashboard");
     expect(html).toContain("feat/notify");
@@ -184,7 +185,9 @@ describe("<ArchivedSessionDetail>", () => {
   it("renders loading state when initialData is null and honors fromTab for Back", () => {
     const html = render(<ArchivedSessionDetail sessionId="abcdef123456" fromTab="closed" />);
     expect(html).toContain("Loading transcript…");
-    expect(html).toContain("← ▣ › closed");
+    expect(html).toContain('title="Back to History › closed"');
+    expect(html).toContain('data-icon="history"');
+    expect(html).toContain("› closed</button>");
     expect(html).toContain('tabindex="0"');
   });
 
@@ -222,7 +225,9 @@ describe("<ArchivedSessionDetail>", () => {
         }}
       />,
     );
-    expect(html).toContain("← ▣ › all");
+    expect(html).toContain('title="Back to History › all"');
+    expect(html).toContain('data-icon="history"');
+    expect(html).toContain("› all</button>");
     expect(html).toContain('role="tab"');
     expect(html).toContain(">Transcript<");
     expect(html).toContain(">archive<");
@@ -341,7 +346,8 @@ describe("<Detail>, <Header>, and <BlipColumn> integration", () => {
     railSelection.value = "archived:closed:s-closed-1";
     const archHtml = render(<Detail />);
     expect(archHtml).toContain("detail-archived");
-    expect(archHtml).toContain("← ▣ › closed");
+    expect(archHtml).toContain('title="Back to History › closed"');
+    expect(archHtml).toContain('data-icon="history"');
   });
 
   it("Header and BlipColumn render .rail-closed-badge with closed count when closedPanes is non-empty", () => {
