@@ -3,6 +3,7 @@
 // over indexed sessions. Clicking any row opens the past session in the detail
 // area's Transcript tab (reading the archive).
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "../chrome/Icons.jsx";
 import { baseName, closedLabel } from "../../historyList.js";
 import { fmtMem } from "../chrome/resources.js";
 import { closedTitle, filterClosedRows, idleCloseLine, verdictWords } from "../idleClose.js";
@@ -257,7 +258,7 @@ export function HistoryView({ tab = "all", initialResults = null }) {
     <div class="history-view">
       <header class="wt-head hist-head">
         <div class="hist-crumb">
-          <span class="hist-glyph" aria-hidden="true">▣</span>
+          <span class="hist-glyph" aria-hidden="true"><Icon name="history" size={16} /></span>
           <h2>History</h2>
           <span class="hist-sep" aria-hidden="true">›</span>
           <div class="hist-tabs" role="tablist" aria-label="History views">

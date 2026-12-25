@@ -161,7 +161,7 @@ describe("classify directories", () => {
   const catalog = { repos: [], worktrees: [] };
   it("lists the completions under the typed path card", () => {
     const cards = classify("~/dev/peri", catalog, ["~/dev/peri", "~/dev/periscope"]);
-    expect(cards.map((c) => c.label)).toEqual(["open path: ~/dev/peri", "~/dev/periscope", "⚡ run: ~/dev/peri"]);
+    expect(cards.map((c) => c.label)).toEqual(["open path: ~/dev/peri", "~/dev/periscope", "run: ~/dev/peri"]);
     expect(cards[1]).toMatchObject({ kind: "open", group: "Directories", descriptor: { path: "~/dev/periscope" } });
   });
   it("skips a directory the catalog already shows", () => {

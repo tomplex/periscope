@@ -201,8 +201,9 @@ colour used as decoration.
 - One interactive accent (Periscope Glass) for selection, focus and "active".
 - Sans for labels and prose, mono for anything you could paste: refs, paths and commands.
 - Compact, tactile controls: pills, keycaps, segmented pins.
-- Unicode glyphs instead of an icon set (◆ ◇ $ ✻ ⬡ ⎇ ★), each coloured by the kind of thing
-  it marks.
+- Two-tier icon system: coloured Unicode glyphs for entity kinds (◆ ◇ $ ✻ ⬡ ⎇ ★), and a
+  16×16 1.5px-stroke `currentColor` `<Icon>` set (`static/src/chrome/Icons.jsx`) for
+  interactive UI controls.
 - Clawd lives in a bezel: personality is welcome but framed.
 
 ## Colors
@@ -429,7 +430,8 @@ with three small shapes:
 Clawd's device is the one large rounded form: a 3px Rim bezel with 16px corners, or 20px at
 the larger size. It reads as a separate gadget sitting on the header, not as a panel of it.
 
-Icons are Unicode glyphs coloured by kind, not an icon set:
+Icons follow a two-tier convention. Entity kinds use monochrome Unicode glyphs coloured by
+kind:
 - ◆ repo (Periscope Glass)
 - ◇ other
 - `$` shell (Shore Green, mono)
@@ -438,6 +440,10 @@ Icons are Unicode glyphs coloured by kind, not an icon set:
 - ⎇ branch (Worktree Violet)
 - ⧉ goal track, 🗀 project track (both Track Magenta)
 - ★ pinned (Pin Gold)
+
+Interactive UI controls (header and popover actions, modal headings, omnibox command/history
+icons, and inspector file-op marks) use the 16×16, 1.5px-stroke `currentColor` inline SVG
+`<Icon>` set in `static/src/chrome/Icons.jsx` rather than platform emoji glyphs.
 
 ## Components
 

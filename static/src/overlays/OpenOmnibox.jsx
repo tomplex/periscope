@@ -7,6 +7,7 @@
 // path lists its subdirectories (GET /api/fs/dirs), and Tab completes it.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "../chrome/Icons.jsx";
 import { resumeSession } from "../history/resumeSession.js";
 import { useEscape } from "../hooks/useEscape.js";
 import { classifyPalette, completePath, parsePathRef } from "../open/classify.js";
@@ -18,11 +19,12 @@ import { track } from "../track.js";
 import { apiCall, offeredAgents, relTime } from "../util.js";
 
 const open = signal(false);
-function openOmnibox() { open.value = true; track("overlay.open", { which: "open" }); }
-function close() { open.value = false; }
+export function openOmnibox() { open.value = true; track("overlay.open", { which: "open" }); }
+export function closeOmnibox() { open.value = false; }
+const close = closeOmnibox;
 
 // kind → (section header, row glyph). Drives the grouped palette rendering.
-const KIND_META = {
+export const KIND_META = {
   pane:     { group: "Open panes",   icon: "↗" },
   closed:   { group: "Closed",       icon: "↺" },
   open:     { group: "Open",         icon: "▸" },
@@ -32,10 +34,23 @@ const KIND_META = {
   newbranch:{ group: "Branches",     icon: "+" },
   repo:     { group: "Repositories", icon: "◳" },
   track:    { group: "New track",    icon: "▧" },
-  command:  { group: "Command",       icon: "⚡" },
-  reviews:  { group: "Reviews",       icon: "◉" },
-  history:  { group: "History",       icon: "▣" },
+  command:  { group: "Command",      icon: <Icon name="bolt" size={13} /> },
+  reviews:  { group: "Reviews",      icon: "◉" },
+  history:  { group: "History",      icon: <Icon name="history" size={13} /> },
 };
+
+export function emptyCatalogHint(query, catalog) {
+  if (query) return "no matches";
+  if (catalog?.roots && !catalog.repos?.length) {
+    return (
+      <>
+        no repos found under {catalog.roots.join(", ")} — add roots in{" "}
+        <Icon name="settings" size={12} /> settings, or type a path
+      </>
+    );
+  }
+  return "type a pane name, repo, path, or #PR…";
+}
 
 const JOBS_POLL_MS = 3000;
 
@@ -284,10 +299,7 @@ export function OpenOmnibox() {
           <Palette
             value={query} onInput={setQuery} placeholder="Jump to open pane, search repo, path, or #PR…"
             items={items} onPick={pick} onClose={close} onTab={completeTab}
-            empty={query ? "no matches"
-                   : catalog.roots && !catalog.repos.length
-                     ? `no repos found under ${catalog.roots.join(", ")} — add roots in ⚙ settings, or type a path`
-                     : "type a pane name, repo, path, or #PR…"} />
+            empty={emptyCatalogHint(query, catalog)} />
         )}
         {jobsView && (
           <JobList
@@ -385,7 +397,7 @@ function JobTranscript({ jobId, onBack }) {
 // footer hints. `items` is a flat ordered list; rows with the same `group`
 // render under one header. `onBack` (drill-ins) makes Esc go back instead of
 // closing; `onClose` (top level) lets the footer label Esc as "close".
-function Palette({ value, onInput, placeholder, items, onPick, onBack, onTab, empty }) {
+export function Palette({ value, onInput, placeholder, items, onPick, onBack, onTab, empty }) {
   const [sel, setSel] = useState(0);
   const listRef = useRef(null);
   const inputRef = useRef(null);
