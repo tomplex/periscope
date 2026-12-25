@@ -12,6 +12,7 @@ happens at import time — the connection opens lazily on first use.
 
 import asyncio
 import contextlib
+import itertools
 import json
 import os
 import sqlite3
@@ -996,36 +997,40 @@ def _encode_cwd(cwd: str) -> str:
     return cwd.replace("/", "-").replace(".", "-")
 
 
-def _transcript_cwd(jsonl_path: Path) -> str | None:
-    """The `cwd` recorded in a transcript. Scans the first 15 lines — a
-    transcript opens with cwd-less entries (file-history-snapshot,
-    queue-operation, last-prompt) before the first real turn."""
+def transcript_cwd(jsonl_path: Path) -> str:
+    """The first `cwd` recorded in a Claude transcript, or "" when it has none.
+
+    Scans up to 50 lines (a transcript opens with cwd-less entries like
+    file-history-snapshot, queue-operation, last-prompt before the first real
+    turn, while an unbounded scan on a cwd-less transcript would read a
+    multi-MB file). Must be the START cwd, not wherever the pane later cd'd
+    to: `claude --resume` resolves the id against the cwd-encoded project dir,
+    which is fixed at session start."""
     try:
-        with jsonl_path.open() as fh:
-            for _ in range(15):
-                line = fh.readline()
-                if not line:
-                    break
+        with open(jsonl_path, encoding="utf-8", errors="replace") as fh:
+            for line in itertools.islice(fh, 50):
                 try:
-                    cwd = json.loads(line).get("cwd")
-                except Exception:
+                    rec = json.loads(line)
+                except ValueError:
                     continue
-                if cwd:
-                    return cwd
-    except Exception:
-        return None
-    return None
+                if isinstance(rec, dict) and rec.get("cwd"):
+                    return str(rec["cwd"])
+    except OSError:
+        pass
+    return ""
 
 
 def live_transcript_for(cwd: str) -> Path | None:
     """The live transcript JSONL for a pane at `cwd`: newest-mtime file in
     the encoded projects dir whose recorded `cwd` matches. None if absent."""
+    if not cwd:
+        return None
     d = _PROJECTS_DIR / _encode_cwd(cwd)
     if not d.is_dir():
         return None
     files = sorted(d.glob("*.jsonl"), key=lambda f: f.stat().st_mtime, reverse=True)
     for f in files:
-        if _transcript_cwd(f) == cwd:
+        if transcript_cwd(f) == cwd:
             return f
     return None
 

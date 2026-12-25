@@ -34,7 +34,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any, TypedDict
 
-from periscope import prompt_spawn, store, tracks, usage
+from periscope import prompt_spawn, resume, store, tracks, usage
 from periscope.config import MCP_SOCKET_PATH
 from periscope.log import log
 from periscope.panes import list_windows
@@ -748,30 +748,22 @@ def _do_get_history_session_tool(pane: str, arguments: dict):
 def _do_resume_session_tool(pane: str, arguments: dict):
     """Resume a past session via the same guarded path as the dashboard's
     resume button — liveness check, double-resume check, sentinel-session
-    auto-create all live in `_window_new_resume`; this just adapts its
+    auto-create all live in `resume.resume_claude`; this just adapts its
     HTTPException contract to the tool-result shape."""
     session_id = str(arguments.get("session_id", "")).strip()
     if not session_id:
         return _tool_result({"ok": False, "error": "session_id is required"})
     if err := _unknown_account_error(arguments):
         return err
-    tmux_session = str(arguments.get("tmux_session") or "resumes").strip()
+    tmux_session = str(arguments.get("tmux_session") or resume.RESUME_SESSION).strip()
     ws_id = str(arguments.get("workspace_id") or "").strip()
 
-    # Lazy import: routes/sessions.py imports from this module at load time
-    # (_resolve_window_by_pid) — a top-level import back at it would be
-    # circular.
     from fastapi import HTTPException
 
-    from periscope.config import CLAUDE_EXEC
-    from periscope.routes.sessions import _window_new_resume
-
     try:
-        result = _window_new_resume(
+        result = resume.resume_claude(
             tmux_session,
-            f"{CLAUDE_EXEC} --resume {session_id}",
             session_id,
-            "resume",
             # Account only, never a model: --resume restores the session's own
             # model unless ANTHROPIC_MODEL is set at launch.
             account=usage.choose_launch(arguments.get("account")).account,

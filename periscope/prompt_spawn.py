@@ -1,9 +1,7 @@
 """Spawn an agent (Claude or agy) in a tmux window with an initial prompt.
 
 Shared by the `spawn_claude` MCP tool (`channels.py`) and `branch_spawn.py`
-(`/api/reviews/prepare`, `/api/linear/start`). Also holds the dev-channels
-consent dialog helpers used by the interactive window-spawn paths
-(`routes/sessions.py`, `worktree_spawn.py`).
+(`/api/reviews/prepare`, `/api/linear/start`).
 
 Every tmux call after window creation addresses the window by its stable
 `#{window_id}` (`@N`, docs/invariants.md invariant 11) so `renumber-windows`
@@ -20,7 +18,7 @@ from typing import TypedDict
 
 from periscope import agent_processes, config, store, tracks, usage
 from periscope import tmux as tmux_mod
-from periscope.log import _bg, log
+from periscope.log import log
 from periscope.panes import antigravity_composer_shown, note_action, note_focus
 from periscope.pids import stamp_new_window
 from periscope.store import set_window_fields
@@ -34,9 +32,9 @@ def _plain_pane_snapshot(target: str) -> str:
     color-sensitive logic. We need a plain string for substring searches
     against rendered TUI text — the channel-consent dialog title gets
     interleaved with `\\x1b[...m` codes under `-e`, breaking
-    `"Loading development channels" in snap` checks.
+    `DEV_CHANNELS_CONSENT_MARKER in snap` checks.
     """
-    return tmux("capture-pane", "-t", target, "-p", "-S", "-30")
+    return tmux_mod.capture_plain(target)
 
 
 def _dev_channels_consent_visible(target: str) -> bool:
@@ -52,32 +50,7 @@ def _dev_channels_consent_visible(target: str) -> bool:
     Default selection is option 1; bare Enter confirms. Until dismissed
     the input chooser accepts only digit keys, so any send-keys text or
     paste-buffer aimed at the window is silently discarded."""
-    return "Loading development channels" in _plain_pane_snapshot(target)
-
-
-def dismiss_dev_channels_consent_bg(target: str, max_wait_s: float = 5.0) -> None:
-    """Fire a background thread that polls `target` for the consent dialog
-    and sends Enter to confirm option 1. No-op if the dialog never appears
-    within `max_wait_s` (e.g. future Claude versions that persist the ack).
-
-    Used by the window-spawn routes (`/api/window/new`, `+claude` tab,
-    worktree spawn) so the user doesn't have to manually dismiss the
-    dialog before typing. `spawn_claude_with_prompt` inlines the same poll
-    (with a follow-up wait for the input handler) because it has a
-    queued prompt to paste."""
-
-    def _worker() -> None:
-        # 100ms-grain polling matches the spawn_claude tool's pace.
-        # Total wall-clock work is dominated by `tmux capture-pane`, not
-        # the sleep, so a tighter interval mostly burns CPU for no win.
-        steps = max(1, int(max_wait_s / 0.1))
-        for _ in range(steps):
-            time.sleep(0.1)
-            if _dev_channels_consent_visible(target):
-                tmux("send-keys", "-t", target, "Enter")
-                return
-
-    _bg(f"dismiss-dev-channels-consent[{target}]", _worker)
+    return tmux_mod.DEV_CHANNELS_CONSENT_MARKER in _plain_pane_snapshot(target)
 
 
 class SpawnFailed(Exception):
@@ -149,7 +122,7 @@ async def spawn_claude_with_prompt(
     for _ in range(50):  # up to 5s
         await asyncio.sleep(0.1)
         snap = _plain_pane_snapshot(window_id)
-        if "auto mode on" in snap and "Loading development channels" not in snap:
+        if "auto mode on" in snap and tmux_mod.DEV_CHANNELS_CONSENT_MARKER not in snap:
             await asyncio.sleep(0.5)
             break
 

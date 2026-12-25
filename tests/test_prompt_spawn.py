@@ -105,6 +105,7 @@ def test_a_claude_window_renumbered_during_the_wait_keeps_its_keys(mocker, brack
         return ""
 
     mocker.patch("periscope.prompt_spawn.tmux", side_effect=fake_tmux)
+    mocker.patch("periscope.tmux.tmux", side_effect=fake_tmux)
     mocker.patch("periscope.prompt_spawn._run", return_value=(0, ""))
     mocker.patch("periscope.prompt_spawn._tmux_mutate", return_value=(True, "@7"))
     mocker.patch("periscope.prompt_spawn.asyncio.sleep", new=AsyncMock())
@@ -418,6 +419,7 @@ def _mock_agy_spawn(mocker, *screens: str, index: int = 4):
         return answers.get(args[-1], "")
 
     tmux_mock = mocker.patch("periscope.prompt_spawn.tmux", side_effect=fake_tmux)
+    mocker.patch("periscope.tmux.tmux", new=tmux_mock)
     mocker.patch("periscope.prompt_spawn._run", return_value=(0, ""))  # has-session ok
     mocker.patch("periscope.prompt_spawn._tmux_mutate", return_value=(True, "@7"))
     mocker.patch("periscope.prompt_spawn.asyncio.sleep", new=AsyncMock())

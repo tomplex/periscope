@@ -5,6 +5,9 @@
 `_tmux_checked()` — side-effecting; raises RuntimeError when tmux fails or times out.
 `_run()` — generic subprocess wrapper used by git_pr and sessions routes.
 `capture()` — wraps `tmux capture-pane` with -e (SGR preserved).
+`capture_plain()` — wraps `tmux capture-pane` without -e (plain text for TUI matching).
+`send_launch_cmd()` — sends a launch command after the shell-rc settle and dismisses dev-channels consent when needed.
+`dismiss_dev_channels_consent_bg()` — background auto-confirm of Claude's dev-channels consent dialog.
 `load_buffer()` — loads text into a named paste buffer over stdin; raises on failure.
 `bracketed_paste()` — loads text and pastes it into a pane as a bracketed paste; raises on failure.
 `deliver_input()` — writes bytes into a pane. Small inputs (keystrokes
@@ -357,10 +360,65 @@ def scrub_session_env(session: str) -> bool:
     return ok
 
 
+# Substring of Claude's --dangerously-load-development-channels consent dialog
+# (option 1 is selected by default; bare Enter confirms).
+DEV_CHANNELS_CONSENT_MARKER = "Loading development channels"
+
+
+def dismiss_dev_channels_consent_bg(target: str, max_wait_s: float = 5.0) -> None:
+    """Fire a background thread that polls `target` for Claude's
+    --dangerously-load-development-channels consent dialog and sends Enter to
+    confirm option 1. No-op if the dialog never appears within `max_wait_s`
+    (e.g. future Claude versions that persist the ack).
+
+    Called by `send_launch_cmd` (used by `resume`, `routes/sessions`, and
+    `worktree_spawn`) so the user doesn't have to manually dismiss the dialog
+    before typing. `prompt_spawn.spawn_claude_with_prompt` inlines the same poll
+    (with a follow-up wait for the input handler) because it has a queued
+    prompt to paste."""
+    from periscope.log import _bg
+
+    def _worker() -> None:
+        # 100ms-grain polling matches the spawn_claude tool's pace.
+        # Total wall-clock work is dominated by `tmux capture-pane`, not
+        # the sleep, so a tighter interval mostly burns CPU for no win.
+        steps = max(1, int(max_wait_s / 0.1))
+        for _ in range(steps):
+            time.sleep(0.1)
+            if DEV_CHANNELS_CONSENT_MARKER in capture_plain(target):
+                tmux("send-keys", "-t", target, "Enter")
+                return
+
+    _bg(f"dismiss-dev-channels-consent[{target}]", _worker)
+
+
+def send_launch_cmd(target: str, cmd: str) -> None:
+    """Send a launch command into a freshly-created tmux window/pane after a
+    100ms shell-rc settle so it lands as a real prompt entry, not mid-rc
+    echoed text (CLAUDE.md "Key invariants" note 5).
+
+    When `cmd` carries `config.CHANNEL_FLAG`, fires a background thread to
+    auto-confirm Claude's dev-channels consent dialog so the user doesn't have
+    to hit Enter before typing. No-op when `cmd` is empty."""
+    if not cmd:
+        return
+    time.sleep(0.1)
+    _tmux_mutate("send-keys", "-t", target, cmd, "Enter")
+    if config.CHANNEL_FLAG in cmd:
+        dismiss_dev_channels_consent_bg(target)
+
+
 def capture(target: str, lines: int = 100) -> str:
     # -e preserves SGR escapes; parse_pane strips them for content parsing
     # but uses raw prompt-line color info to filter ghost-text input.
     return tmux("capture-pane", "-t", target, "-p", "-e", "-S", f"-{lines}")
+
+
+def capture_plain(target: str, lines: int = 30) -> str:
+    """Capture the last `lines` of `target` without SGR escapes — for
+    substring checks against rendered TUI text (consent dialogs, prompts)
+    where `-e` interleaves ANSI codes into words."""
+    return tmux("capture-pane", "-t", target, "-p", "-S", f"-{lines}")
 
 
 def pane_meta(target: str) -> tuple[str, str]:
