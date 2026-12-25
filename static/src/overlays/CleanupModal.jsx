@@ -12,6 +12,7 @@
 // shared LIFO useEscape hook.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "../chrome/Icons.jsx";
 import { useEscape } from "../hooks/useEscape.js";
 import { track } from "../track.js";
 import { modalRequest } from "./modalRequest.js";
@@ -51,10 +52,11 @@ export function candidatesUrl(paths) {
   return `/api/cleanup/candidates?${paths.map((p) => `paths=${encodeURIComponent(p)}`).join("&")}`;
 }
 
-function close() {
+export function closeCleanupModal() {
   open.value = false;
   scope.value = null;
 }
+const close = closeCleanupModal;
 
 export function CleanupModal() {
   useEscape(close, open.value);
@@ -149,7 +151,7 @@ export function CleanupModal() {
     >
       <div class="cleanup-modal-card" role="dialog" aria-modal="true" aria-labelledby="cleanup-modal-title">
         <header class="cleanup-modal-head">
-          <h2 id="cleanup-modal-title">🧹 cleanup</h2>
+          <h2 id="cleanup-modal-title"><Icon name="cleanup" size={16} /> cleanup</h2>
           <button type="button" id="cleanup-modal-close" aria-label="Close cleanup" title="close" onClick={close}>×</button>
         </header>
         <p class="cleanup-modal-sub">
