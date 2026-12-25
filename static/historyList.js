@@ -6,6 +6,25 @@
 
 export const SINCE_LABELS = { today: "today", week: "this week", month: "this month", all: "any time" };
 
+const DEFAULT_FILTER = { project: "", since: "all", includeUnsummarized: false, rerank: false };
+
+// Parse a stored `periscope:history:filter` object. Falls back to the old
+// `includeTrivial` key when `includeUnsummarized` is absent until a filter
+// change saves `includeUnsummarized`.
+export function parseFilter(raw) {
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_FILTER };
+  const includeUnsummarized = Object.hasOwn(raw, "includeUnsummarized")
+    ? !!raw.includeUnsummarized
+    : !!raw.includeTrivial;
+  return {
+    // "all" is the old stored value for "every project".
+    project: typeof raw.project === "string" && raw.project !== "all" ? raw.project : "",
+    since: Object.hasOwn(SINCE_LABELS, raw.since) ? raw.since : "all",
+    includeUnsummarized,
+    rerank: !!raw.rerank,
+  };
+}
+
 export const baseName = (p) => (p || "").replace(/\/+$/, "").split("/").pop() || "";
 
 // When idle close closed the session, in local time: "closed Thu 04:00".
@@ -21,7 +40,7 @@ export function activeFilterLabels(filter) {
   const out = [];
   if (filter.project) out.push(baseName(filter.project));
   if (filter.since !== "all") out.push(`last turn ${SINCE_LABELS[filter.since]}`);
-  if (filter.includeTrivial) out.push("unsummarized included");
+  if (filter.includeUnsummarized) out.push("unsummarized included");
   return out;
 }
 
@@ -60,6 +79,6 @@ export function emptyList(page) {
   // With no query and no filter, recent() hides every unsummarized session;
   // for a query, the route counts the unsummarized sessions that match it.
   const q = page.answered.query.trim();
-  const hidden = page.filter.includeTrivial ? 0 : (q ? page.answered.unsummarizedHidden : page.stats?.heuristic) || 0;
+  const hidden = page.filter.includeUnsummarized ? 0 : (q ? page.answered.unsummarizedHidden : page.stats?.unsummarized) || 0;
   return hidden ? { kind: "hidden", hidden } : { kind: "no-match" };
 }

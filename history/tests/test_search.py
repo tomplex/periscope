@@ -20,9 +20,9 @@ def _seed_session(
     ended_at=None,
     indexed_at=0,
 ):
-    """Insert a row representing a Haiku-summarized (non-trivial) session.
+    """Insert a row representing a Haiku-summarized session.
     Pass summary_model=None for a row that should be filtered by the default
-    `include_trivial=False`. `ended_at` defaults to a minute after the start."""
+    `include_unsummarized=False`. `ended_at` defaults to a minute after the start."""
     conn.execute(
         """
         INSERT INTO sessions(
@@ -121,24 +121,36 @@ def test_search_filters_by_since(seeded_db):
     assert sids == {"s3"}
 
 
-def test_search_excludes_trivial_by_default(tmp_path):
+def test_search_excludes_unsummarized_by_default(tmp_path):
     db_path = tmp_path / "h.db"
     conn = connect(db_path)
-    # Trivial sessions have summary_model IS NULL (heuristic-only summary).
+    # Unsummarized sessions have summary_model IS NULL: both short placeholders
+    # and longer sessions whose Haiku summary failed or wasn't generated.
     _seed_session(
         conn,
-        "trivial-1",
+        "short-1",
         "Short session (1 messages, 5s) — first user message: hi",
         None,
         "/Users/tom/dev/foo",
         summary_model=None,
     )
-    conn.execute("UPDATE sessions SET user_msg_count = 1, duration_s = 5 WHERE session_id = 'trivial-1'")
+    _seed_session(
+        conn,
+        "nosum-1",
+        None,
+        None,
+        "/Users/tom/dev/foo",
+        first_user="long session with no haiku key",
+        summary_model=None,
+    )
+    conn.execute("UPDATE sessions SET user_msg_count = 1, duration_s = 5 WHERE session_id = 'short-1'")
     conn.commit()
-    results = search("session", db_path=db_path, rerank=False)
-    assert results == []
-    results = search("session", db_path=db_path, rerank=False, include_trivial=True)
-    assert len(results) == 1
+    assert search("session", db_path=db_path, rerank=False) == []
+    results = search("session", db_path=db_path, rerank=False, include_unsummarized=True)
+    assert {r["session_id"] for r in results} == {"short-1", "nosum-1"}
+    assert all(r["unsummarized"] is True for r in results)
+    assert recent(db_path=db_path) == []
+    assert {r["session_id"] for r in recent(db_path=db_path, include_unsummarized=True)} == {"short-1", "nosum-1"}
     conn.close()
 
 
@@ -174,7 +186,12 @@ def test_stats_lists_project_paths_newest_last_turn_first(seeded_db):
     _seed_session(conn, "s-a", "Renamed a flag", "", "/Users/tom/dev/aaa", started_at=100, ended_at=9000)
     st = stats(db_path=db_path)
     assert st["project_paths"] == ["/Users/tom/dev/aaa", "/Users/tom/dev/fdy", "/Users/tom/dev/web"]
-    assert (st["total"], st["summarized"], st["heuristic"]) == (4, 4, 0)
+    assert (st["total"], st["summarized"], st["unsummarized"]) == (4, 4, 0)
+    # Unsummarized counts both short-placeholder rows and rows with NULL summary.
+    _seed_session(conn, "u-short", "Short session (1 messages, 5s)", None, "/Users/tom/dev/fdy", summary_model=None)
+    _seed_session(conn, "u-null", None, None, "/Users/tom/dev/fdy", summary_model=None)
+    st2 = stats(db_path=db_path)
+    assert (st2["total"], st2["summarized"], st2["unsummarized"]) == (6, 4, 2)
 
 
 def test_stats_says_when_the_index_last_wrote_a_session(seeded_db, tmp_path):
