@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { parseCite } from "../../split/mdMeta.js";
 import {
   appliesRefetch, COLLAPSE_LINES, commentsLabel, evidenceFor, evidenceIndex, filterRows, hiddenSummary, isReviewed,
-  lineCount, markQueue, matchRefs, nextSort, parseWalkthrough, sortRows, staleLabel, stopSig, unresolvedTotal, withMark,
+  lineCount, markQueue, matchRefs, nextSort, parseWalkthrough, reuseDiff, sameHunk, sortRows, staleLabel, stopSig,
+  unresolvedTotal, withMark,
 } from "../walkthrough.js";
 
 const DOC = `# Cost gauge
@@ -582,5 +583,143 @@ describe("appliesRefetch", () => {
   });
   it("skips when a mark settled after the request started", () => {
     expect(appliesRefetch({ pending: 0, settled: 3 }, 2)).toBe(false);
+  });
+});
+
+describe("sameHunk and reuseDiff (THI-447)", () => {
+  const hunk = (over = {}) => ({
+    old_start: 10,
+    new_start: 12,
+    header: "def f():",
+    lines: [
+      { kind: "ctx", text: "a = 1" },
+      { kind: "del", text: "b = 2" },
+      { kind: "add", text: "b = 3" },
+    ],
+    ...over,
+  });
+  const file = (path, hunks, over = {}) => ({
+    path,
+    status: "modified",
+    additions: 1,
+    deletions: 1,
+    sig: "abc123def456",
+    truncated: false,
+    hunks,
+    ...over,
+  });
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+
+  it("sameHunk matches identical content across fresh JSON objects", () => {
+    const a = hunk();
+    expect(sameHunk(a, a)).toBe(true);
+    expect(sameHunk(a, clone(a))).toBe(true);
+    expect(sameHunk(hunk({ header: "" }), hunk({ header: undefined }))).toBe(true);
+    expect(sameHunk(null, null)).toBe(true);
+    expect(sameHunk(a, null)).toBe(false);
+    expect(sameHunk(null, a)).toBe(false);
+  });
+
+  it("sameHunk detects changes to offsets, header, line kind, line text and length", () => {
+    const base = hunk();
+    expect(sameHunk(base, hunk({ new_start: 13 }))).toBe(false);
+    expect(sameHunk(base, hunk({ old_start: 11 }))).toBe(false);
+    expect(sameHunk(base, hunk({ header: "def g():" }))).toBe(false);
+    expect(sameHunk(base, hunk({ lines: [{ kind: "ctx", text: "a = 1" }, { kind: "del", text: "b = 2" }, { kind: "add", text: "b = 4" }] }))).toBe(false);
+    expect(sameHunk(base, hunk({ lines: [{ kind: "add", text: "a = 1" }, { kind: "del", text: "b = 2" }, { kind: "add", text: "b = 3" }] }))).toBe(false);
+    expect(sameHunk(base, hunk({ lines: base.lines.slice(0, 2) }))).toBe(false);
+  });
+
+  it("reuseDiff returns the previous diff reference when a refetch is identical", () => {
+    const prev = { base: "deadbeef", truncated: 0, files: [file("a.py", [hunk()]), file("b.py", [hunk({ new_start: 30 })])] };
+    const next = clone(prev);
+    const out = reuseDiff(prev, next);
+    expect(out).toBe(prev);
+    expect(out.files).toBe(prev.files);
+    expect(out.files[0]).toBe(prev.files[0]);
+    expect(out.files[0].hunks[0]).toBe(prev.files[0].hunks[0]);
+  });
+
+  it("reuseDiff reuses unchanged files and unchanged hunks when one file changes", () => {
+    const prev = {
+      base: "deadbeef",
+      truncated: 0,
+      files: [
+        file("a.py", [hunk()]),
+        file("b.py", [hunk({ new_start: 1 }), hunk({ new_start: 40 })]),
+      ],
+    };
+    const next = clone(prev);
+    next.files[1].sig = "999999999999";
+    next.files[1].hunks[1].lines[2].text = "b = 99";
+
+    const out = reuseDiff(prev, next);
+    expect(out).not.toBe(prev);
+    expect(out.files[0]).toBe(prev.files[0]);
+    expect(out.files[1]).not.toBe(prev.files[1]);
+    // Hunk 0 of the changed file is still identical -> reused; hunk 1 changed -> new.
+    expect(out.files[1].hunks[0]).toBe(prev.files[1].hunks[0]);
+    expect(out.files[1].hunks[1]).toBe(next.files[1].hunks[1]);
+
+    // Trailing hunk removed: surviving hunk 0 is still reused.
+    const trimmed = clone(prev);
+    trimmed.files[1].hunks.pop();
+    const outTrimmed = reuseDiff(prev, trimmed);
+    expect(outTrimmed.files[1]).not.toBe(prev.files[1]);
+    expect(outTrimmed.files[1].hunks).toHaveLength(1);
+    expect(outTrimmed.files[1].hunks[0]).toBe(prev.files[1].hunks[0]);
+  });
+
+  it("reuseDiff does not reuse a hunk whose offset or header shifted even when file.sig matches", () => {
+    // gitdiff.file_sig omits old_start, new_start, and header.
+    const prev = { base: "abc", truncated: 0, files: [file("a.py", [hunk()])] };
+    for (const patch of [{ new_start: 99 }, { old_start: 99 }, { header: "def other():" }]) {
+      const next = clone(prev);
+      Object.assign(next.files[0].hunks[0], patch);
+      const out = reuseDiff(prev, next);
+      expect(out).not.toBe(prev);
+      expect(out.files[0]).not.toBe(prev.files[0]);
+      expect(out.files[0].hunks[0]).toBe(next.files[0].hunks[0]);
+    }
+  });
+
+  it("reuseDiff tracks file metadata, order, additions, removals and null transitions", () => {
+    const prev = { base: "abc", truncated: 0, files: [file("a.py", [hunk()]), file("b.py", [hunk()])] };
+    expect(reuseDiff(null, prev)).toBe(prev);
+    expect(reuseDiff(prev, null)).toBeNull();
+
+    // Reordered files: new diff array, but each unchanged file object is reused.
+    const reordered = { ...clone(prev), files: [clone(prev.files[1]), clone(prev.files[0])] };
+    const outOrder = reuseDiff(prev, reordered);
+    expect(outOrder).not.toBe(prev);
+    expect(outOrder.files[0]).toBe(prev.files[1]);
+    expect(outOrder.files[1]).toBe(prev.files[0]);
+
+    // Added file at end and removed file at end both reuse surviving files.
+    const added = { ...clone(prev), files: [...clone(prev.files), file("c.py", [hunk()])] };
+    const outAdded = reuseDiff(prev, added);
+    expect(outAdded).not.toBe(prev);
+    expect(outAdded.files[0]).toBe(prev.files[0]);
+    expect(outAdded.files[1]).toBe(prev.files[1]);
+    expect(outAdded.files[2]).toBe(added.files[2]);
+
+    const removed = { ...clone(prev), files: [clone(prev.files[0])] };
+    const outRemoved = reuseDiff(prev, removed);
+    expect(outRemoved).not.toBe(prev);
+    expect(outRemoved.files).toHaveLength(1);
+    expect(outRemoved.files[0]).toBe(prev.files[0]);
+
+    // Leading file removed: surviving second file still reused by path.
+    const removedFirst = { ...clone(prev), files: [clone(prev.files[1])] };
+    const outRemovedFirst = reuseDiff(prev, removedFirst);
+    expect(outRemovedFirst).not.toBe(prev);
+    expect(outRemovedFirst.files).toHaveLength(1);
+    expect(outRemovedFirst.files[0]).toBe(prev.files[1]);
+
+    // Metadata change (base / generated / truncated): does not return stale prev.
+    const gen = clone(prev);
+    gen.files[0].generated = true;
+    expect(reuseDiff(prev, gen)).not.toBe(prev);
+    expect(reuseDiff(prev, { ...clone(prev), base: "other" })).not.toBe(prev);
   });
 });
