@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 
-from periscope import branch_spawn, channels, state_hub, store
+from periscope import branch_spawn, prompt_spawn, state_hub, store
 from periscope.config import CLAUDE_EXEC
 
 BODY = {
@@ -92,7 +92,7 @@ def worktree(mocker):
 
 @pytest.fixture
 def spawn(mocker):
-    return mocker.patch("periscope.channels.spawn_claude_with_prompt", new=AsyncMock(return_value=dict(SPAWNED)))
+    return mocker.patch("periscope.prompt_spawn.spawn_claude_with_prompt", new=AsyncMock(return_value=dict(SPAWNED)))
 
 
 @pytest.fixture
@@ -196,7 +196,7 @@ AGY_SID = "9c1c308f-2e51-4796-86de-d7e118ff8749"
 @pytest.fixture
 def agy_spawn(mocker):
     return mocker.patch(
-        "periscope.channels.spawn_antigravity_with_prompt",
+        "periscope.prompt_spawn.spawn_antigravity_with_prompt",
         new=AsyncMock(return_value={**SPAWNED, "session_id": AGY_SID, "account": None}),
     )
 
@@ -337,7 +337,7 @@ def test_concurrent_starts_spawn_once(mocker, worktree, place):
             await gate.wait()
             return dict(SPAWNED)
 
-        spawn = mocker.patch("periscope.channels.spawn_claude_with_prompt", new=AsyncMock(side_effect=slow_spawn))
+        spawn = mocker.patch("periscope.prompt_spawn.spawn_claude_with_prompt", new=AsyncMock(side_effect=slow_spawn))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_mod.app), base_url="http://t") as c:
             first = asyncio.create_task(c.post("/api/linear/start", json=BODY))
             while not spawn.call_count and not first.done():
@@ -365,7 +365,7 @@ def test_a_worktree_git_cannot_read_is_502(client, mocker, worktree, spawn):
 
 
 def test_a_failed_spawn_is_502(client, worktree, spawn, place):
-    spawn.side_effect = channels.SpawnFailed("no server")
+    spawn.side_effect = prompt_spawn.SpawnFailed("no server")
     r = client.post("/api/linear/start", json=BODY)
     assert r.status_code == 502 and r.json()["detail"] == "spawn failed: no server"
     place.assert_not_called()
@@ -373,7 +373,7 @@ def test_a_failed_spawn_is_502(client, worktree, spawn, place):
 
 def test_a_retry_right_after_a_failed_spawn_spawns(client, worktree, spawn, place):
     # The failed spawn left no Claude: a record of it would answer every retry 409 for 60 s.
-    spawn.side_effect = channels.SpawnFailed("no server")
+    spawn.side_effect = prompt_spawn.SpawnFailed("no server")
     assert client.post("/api/linear/start", json=BODY).status_code == 502
     assert branch_spawn._recent_spawn == {} and branch_spawn._in_flight == set()
     spawn.side_effect = None

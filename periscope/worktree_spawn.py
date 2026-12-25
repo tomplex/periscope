@@ -446,8 +446,8 @@ def _layout_two_window(
 
     # Send `claude` into the captured claude window, with the periscope
     # channels flag so the spawned Claude connects to periscope's MCP socket.
-    from periscope.channels import dismiss_dev_channels_consent_bg
     from periscope.config import build_agent_command
+    from periscope.prompt_spawn import dismiss_dev_channels_consent_bg
 
     exec_cmd = shlex.join(build_agent_command(agent, cwd=pinned_dir, effort=effort, model=model))
     time.sleep(0.1)
