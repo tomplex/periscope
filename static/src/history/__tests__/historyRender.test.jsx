@@ -130,29 +130,27 @@ describe("<HistoryView> (▣ › closed / ▣ › all)", () => {
     expect(html).toContain("stays · pinned");
   });
 
-  it("renders past sessions in ▣ › all with closed mark and Transcript/Resume actions", () => {
-    const html = render(
-      <HistoryView
-        tab="all"
-        initialResults={[
-          {
-            session_id: "s-hist-1",
-            pane_name: "idle-close-spec",
-            summary: "Wrote idle close view",
-            project_path: "/Users/dev/periscope",
-            branch: "main",
-            ended_at: 1794900000,
-            closed_at: CLOSED_ROW.closed_at,
-            resume_refusal: null,
-          },
-        ]}
-      />,
-    );
+  it("renders past sessions in ▣ › all with closed/unsummarized marks and Transcript/Resume actions", () => {
+    const baseRow = {
+      session_id: "s-hist-1",
+      pane_name: "idle-close-spec",
+      summary: "Wrote idle close view",
+      project_path: "/Users/dev/periscope",
+      branch: "main",
+      ended_at: 1794900000,
+      closed_at: CLOSED_ROW.closed_at,
+      resume_refusal: null,
+    };
+    const html = render(<HistoryView tab="all" initialResults={[{ ...baseRow, unsummarized: true }]} />);
     expect(html).toContain("idle-close-spec");
     expect(html).toContain("Wrote idle close view");
     expect(html).toContain("closed ");
+    expect(html).toContain('<span class="hist-mark">unsummarized</span>');
     expect(html).toContain(">Transcript<");
     expect(html).toContain(">Resume<");
+
+    const summarizedHtml = render(<HistoryView tab="all" initialResults={[{ ...baseRow, unsummarized: false }]} />);
+    expect(summarizedHtml).not.toContain('<span class="hist-mark">unsummarized</span>');
   });
 });
 
