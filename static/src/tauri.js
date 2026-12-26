@@ -33,12 +33,16 @@ function invoke(cmd, payload) {
 }
 
 // Subscribe to a Tauri event from the shell. transformCallback is the raw-JS
-// way to receive one without the @tauri-apps/api event module.
+// way to receive one without the @tauri-apps/api event module. Returns an
+// unlisten callback so callers can tear down cleanly.
 async function listen(event, cb) {
   const handler = window.__TAURI_INTERNALS__.transformCallback((e) => {
     if (e?.payload) cb(e.payload);
   });
-  await invoke("plugin:event|listen", { event, target: { kind: "Any" }, handler });
+  const eventId = await invoke("plugin:event|listen", { event, target: { kind: "Any" }, handler });
+  return () => {
+    invoke("plugin:event|unlisten", { event, eventId }).catch(() => {});
+  };
 }
 
 export async function setBadgeCount(n) {
@@ -118,6 +122,38 @@ export async function setNotifyCategories(set) {
   } catch (e) {
     console.warn("[tauri] setNotifyCategories failed:", e);
   }
+}
+
+// Push the menu bar extra snapshot to Rust (src-tauri/src/tray.rs). No-op in a
+// regular browser; an older shell without a tray listener ignores the event.
+export async function updateTray(state) {
+  if (!inTauri()) return;
+  try {
+    await invoke("plugin:event|emit", { event: "periscope:tray-state", payload: state });
+  } catch (e) {
+    console.warn("[tauri] updateTray failed:", e);
+  }
+}
+
+// Subscribe to menu bar extra clicks ({ action, pid, target }). Returns a
+// synchronous unsubscribe callback (no-op outside Tauri).
+export function onTrayAction(cb) {
+  if (!inTauri()) return () => {};
+  let unlisten = null;
+  let disposed = false;
+  listen("periscope:tray-action", cb)
+    .then((fn) => {
+      if (disposed) fn?.();
+      else unlisten = fn;
+    })
+    .catch((e) => {
+      console.warn("[tauri] tray-action listener failed:", e);
+    });
+  return () => {
+    disposed = true;
+    unlisten?.();
+    unlisten = null;
+  };
 }
 
 // Open a URL in the user's OS browser, regardless of host.

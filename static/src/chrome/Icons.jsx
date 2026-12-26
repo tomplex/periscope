@@ -42,6 +42,14 @@ const GLYPHS = {
       <circle cx="8" cy="8" r="1.75" />
     </>
   ),
+  bellOff: (
+    <>
+      <path d="M6.4 13a1.8 1.8 0 0 0 3.2 0" />
+      <path d="M11.6 11H3.2a1 1 0 0 1-.8-1.6l.9-1.2V6.5a4.7 4.7 0 0 1 .4-2" />
+      <path d="M5.7 2.8A4.7 4.7 0 0 1 12.7 6.5v1.7l.7.9" />
+      <path d="M2 2l12 12" />
+    </>
+  ),
 };
 
 export function Icon({ name, size = 14 }) {

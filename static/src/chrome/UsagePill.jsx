@@ -27,16 +27,8 @@ import { multiAccount } from "../accounts.js";
 import { usage } from "../store.js";
 import { relTime } from "../util.js";
 import { BrandMark } from "./BrandMark.jsx";
-import { HOT_PACE_MULT, projectsPastLimit } from "./usageRules.js";
+import { fmtTokens, HOT_PACE_MULT, projectsPastLimit } from "./usageRules.js";
 import { hiddenAlerts, isFableKey, summarizeAccounts, summarizeGoogle, wasteMark } from "./usageSummary.js";
-
-function fmtTokens(n) {
-  if (!n) return "0";
-  if (n < 1000) return `${n}`;
-  if (n < 1_000_000) return `${(n / 1000).toFixed(1)}K`;
-  if (n < 1_000_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  return `${(n / 1_000_000_000).toFixed(2)}B`;
-}
 
 function fmtResetCountdown(epochSec) {
   if (!epochSec) return "5h window open";

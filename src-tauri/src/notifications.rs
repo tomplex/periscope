@@ -71,17 +71,7 @@ const INFO_KEY: &str = "periscope";
 
 static SEQ: AtomicUsize = AtomicUsize::new(0);
 
-/// `#[serde(default)]` alone only covers a *missing* field — `"subtitle":
-/// null` still deserializes to `None`/unit and fails the `String` field,
-/// dropping the whole banner. This shell outlives the JS it talks to, so a
-/// null from an older or newer webview must still parse. Missing keeps using
-/// `default` (the empty string); present-but-null is mapped here.
-fn null_to_default<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(<Option<String> as serde::Deserialize>::deserialize(deserializer)?.unwrap_or_default())
-}
+use crate::null_to_default;
 
 #[derive(serde::Deserialize, Debug)]
 struct NotifyRequest {
