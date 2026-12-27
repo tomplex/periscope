@@ -3,6 +3,47 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.14.0 — 2026-12-26
+
+A macOS menu bar extra, the new isometric periscope mark and stroke icon set,
+Tamagotchi thumbnails in native notifications, inline rail actions, archived
+idle-closed sessions, and a broad reliability pass.
+
+- **Menu bar extra and notification pause.** The desktop app adds a macOS menu
+  bar icon with a live waiting count that stays in sync with the dock badge.
+  Its menu lists NEEDS YOU, WORKING, and DONE panes (clicking any pane unhides
+  and focuses the app directly on it), shows the current usage summary, and
+  adds **Pause notifications for 1 hour** with an in-app resume indicator in
+  both classic and lean layouts.
+- **Isometric app mark and stroke icon set.** Replaces the porthole icon with
+  an isometric 3D surfacing periscope mark across the Dock, menu bar, favicon,
+  PWA icons, header, and wide lean rail. All remaining emoji UI controls are
+  replaced with a single 16×16 stroke SVG icon set across the header, overflow
+  menu, modals, ⌘K omnibox, History, and Inspector.
+- **Tamagotchi banners, pastimes, and real error codes.** Native macOS
+  notification banners now include a thumbnail of your chosen critter in the
+  matching event pose. Critters gain a year-round pet-cat pastime — with Nox
+  playing with a yarn ball instead — and the API-error monitor shows the actual
+  HTTP status code (or `ERR` when a stream cut or rate limit carries no code).
+- **Inline rail actions and keyboard attention flow.** Act on waiting panes
+  directly from the rail's Next cards and lean flyout with inline **Allow**,
+  **Deny**, and **Reply** controls and verbatim questions. Navigate the rail
+  and attention queue from the keyboard with `⌘J`, roving `↑`/`↓` focus, and
+  `←`/`→` section collapse/expand. Each pane now appears once across Next,
+  PINNED, TRACKS, and the lean column, paired with geometric non-color state
+  blips and spelled-out context denominators and tooltips.
+- **Closed-pane history and review walkthroughs.** Panes closed for idleness
+  now appear in History (**Closed**), ⌘K, and a morning toast with an archived
+  transcript view. Review walkthroughs load cited file diffs even on branches
+  with over 300 changed files and keep unchanged hunks stable across refetches.
+- **Reliability and recovery.** Adds one-click tmux session restore when tmux
+  stops, explicit reconnecting and freshness states, restart prompts scoped to
+  new releases, back-to-back permission banners that keep their **Allow**
+  action, cached transcript fallbacks for Claude context % and model, custom
+  Antigravity status-line support, preserved wrapper profiles on account moves,
+  automatic launchd log capping, and atomic pane-ID stamping and session
+  reservation across every spawn and resume path.
+
 ## v0.13.0 — 2026-12-21
 
 Antigravity becomes a full choice for new panes: pin it in the header, or
