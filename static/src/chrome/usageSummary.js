@@ -21,16 +21,16 @@ function orderMeters(meters) {
 // Registered accounts first, in registry order; anything else (a meter set for
 // an id no longer registered) sorted after, so an unknown id is visible rather
 // than silently dropped.
-function orderAccounts(ids) {
-  const known = accounts.value.map((a) => a.id).filter((id) => ids.includes(id));
+function orderAccounts(ids, registry = accounts.value) {
+  const known = (registry || []).map((a) => a.id).filter((id) => ids.includes(id));
   const rest = ids.filter((id) => !known.includes(id)).sort();
   return [...known, ...rest];
 }
 
 /** usage_plan mapping → [{ id, label, available, stale, fetchedAt, meters, headline }]. */
-export function summarizeAccounts(plan, nowSec) {
+export function summarizeAccounts(plan, nowSec, registry = accounts.value) {
   if (!plan) return [];
-  return orderAccounts(Object.keys(plan)).map((id) => {
+  return orderAccounts(Object.keys(plan), registry).map((id) => {
     const entry = plan[id] || {};
     const meters = entry.available && entry.meters ? orderMeters(entry.meters) : [];
     // `available: true` with an empty meter set says nothing renderable — treat
@@ -43,7 +43,7 @@ export function summarizeAccounts(plan, nowSec) {
       : null;
     return {
       id,
-      label: accountLabel(id),
+      label: accountLabel(id, registry),
       available,
       stale: available && isStale(entry, nowSec),
       fetchedAt: entry.fetched_at || null,

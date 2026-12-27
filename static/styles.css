@@ -368,6 +368,32 @@ button, input, textarea, select { font-family: inherit; }
   background: color-mix(in oklch, var(--s-danger) 14%, transparent);
   border-color: color-mix(in oklch, var(--s-danger) 45%, transparent);
 }
+/* Shown only while native notifications are paused; click resumes. */
+.notify-paused-pill {
+  flex: 0 0 auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  color: var(--s-working);
+  background: color-mix(in oklch, var(--s-working) 14%, transparent);
+  border: 1px solid color-mix(in oklch, var(--s-working) 45%, transparent);
+}
+.notify-paused-pill:hover { background: color-mix(in oklch, var(--s-working) 24%, transparent); }
+.blip-col-btn.notify-paused-compact {
+  color: var(--s-working);
+  background: color-mix(in oklch, var(--s-working) 14%, transparent);
+  border: 1px solid color-mix(in oklch, var(--s-working) 45%, transparent);
+}
+.blip-col-btn.notify-paused-compact:hover {
+  color: var(--s-working);
+  background: color-mix(in oklch, var(--s-working) 24%, transparent);
+}
 /* Popover under a header pill (update, resources), right-anchored so a long
    list grows away from the header's edge. Shared by UpdatePill and
    ResourcePill. */

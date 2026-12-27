@@ -3,6 +3,7 @@
 // both views must say the same words.
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PAUSE_DURATION_MS, pauseNotificationsFor, resumeNotifications } from "../../notify/pause.js";
 import { prefsSignal } from "../../prefs.js";
 import { alerts, connectionState, dismissedAlertIds, dismissedReadyPids, lastStateAt, projects, railSelection, tracks, windows } from "../../store.js";
 import { attnCursorKey, clearAttentionCursor, markReadySeen, nextEntries, openNextEntry } from "../alertFeed.js";
@@ -34,6 +35,7 @@ afterEach(() => {
   dismissedReadyPids.value = new Set();
   railSelection.value = null;
   clearAttentionCursor();
+  resumeNotifications(null);
   prefsSignal.value = { ...prefsSignal.value, windows: {}, ui: {} };
 });
 
@@ -510,5 +512,19 @@ describe("createFlyoutController", () => {
     s2.ctrl.acted("b", { fromKeyboard: true });
     expect(s2.getFlyAt()).toBeNull();
     expect(s2.triggerB.focus).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("<BlipColumn> paused notifications indicator", () => {
+  it("renders a compact resume button outside the closed #blip-col-pop while paused", () => {
+    const idleHtml = render(<BlipColumn />);
+    expect(idleHtml).not.toContain("notify-paused-compact");
+
+    pauseNotificationsFor(PAUSE_DURATION_MS, Date.now(), null);
+    const pausedHtml = render(<BlipColumn />);
+    const popStart = pausedHtml.indexOf('id="blip-col-pop"');
+    const compactAt = pausedHtml.indexOf("notify-paused-compact");
+    expect(compactAt).toBeGreaterThan(-1);
+    expect(compactAt).toBeLessThan(popStart);
   });
 });
