@@ -16,6 +16,7 @@ import { ConnectionCue } from "./ConnectionCue.jsx";
 import { FilterBar } from "./FilterBar.jsx";
 import { Icon } from "./Icons.jsx";
 import { PanelToggles } from "./PanelToggles.jsx";
+import { PeriscopeMark } from "./PeriscopeMark.jsx";
 import { Tamagotchi } from "./Tamagotchi.jsx";
 import { TopbarPills } from "./TopbarPills.jsx";
 
@@ -121,7 +122,7 @@ export function Header() {
       <nav class="topbar unified-topbar" id="filters" aria-label="Dashboard controls">
         <div class="unified-group unified-left">
           <span class="brand">
-            periscope<i class="brand-cursor"></i>
+            <PeriscopeMark />periscope<i class="brand-cursor"></i>
           </span>
           <PanelToggles />
           <button
