@@ -140,4 +140,13 @@ All of that is data the webview sends, so PR 1's `.app` covers it. The presses t
 
 So **install a rebuilt `.app` before deploying JS** that relies on new shell fields.
 
+## Menu bar extra across version skew
+
+The menu bar extra lives in `src-tauri/src/tray.rs` and is fed by `static/src/notify/tray.js` over two Tauri events:
+
+- **`periscope:tray-state`** (webview → Rust): `{ badge, needs_you, working, done, usage, paused_until }`. Every field has a default and tolerates `null`, and unknown fields are ignored, so an older or newer webview never breaks the shell. Pause state is derived from non-empty `paused_until`. Background updates while the menu is open are deferred until AppKit leaves `NSEventTrackingRunLoopMode` so an open menu is never dismissed mid-click.
+- **`periscope:tray-action`** (Rust → webview): `{ action: "reveal", pid, target }`, `{ action: "toggle_pause" }`, or `{ action: "open_usage" }`. Clicking a pane, usage, or `Open dashboard` unhides and foregrounds the app from Rust before emitting. `Open dashboard` intentionally omits a menu accelerator because `NSStatusItem` key equivalents only fire while the dropdown is open.
+
+An old shell with new JS ignores `periscope:tray-state` (no menu bar icon until the `.app` is rebuilt). A new shell with old JS shows the minimal initial tray menu (`Open dashboard`, `Pause notifications for 1 hour`) until updated JS pushes snapshots.
+
 The design and the dedupe rules are in `docs/superpowers/specs/2026-10-21-native-notifications-design.md`; the categories and buttons are in `docs/superpowers/specs/2026-10-26-native-notifications-2b-design.md`.

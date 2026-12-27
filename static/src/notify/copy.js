@@ -10,7 +10,7 @@ import { paneLabel, plural, prUrl, waitKind, waitLabel } from "../util.js";
 // Cut by code point, not UTF-16 code unit — a pane name ending in an emoji
 // or other surrogate-pair character would otherwise leave a lone surrogate
 // (an unpaired high surrogate renders as a replacement glyph in the banner).
-const clip = (s, n) => {
+export const clip = (s, n) => {
   const t = String(s || "").trim();
   const chars = Array.from(t);
   return chars.length > n ? `${chars.slice(0, n - 1).join("")}…` : t;

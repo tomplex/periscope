@@ -10,10 +10,12 @@ import { effect } from "@preact/signals";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { ConnectionCue } from "../chrome/ConnectionCue.jsx";
 import { Icon } from "../chrome/Icons.jsx";
+import { NotifyPausedPill } from "../chrome/NotifyPausedPill.jsx";
 import { PanelIcon } from "../chrome/PanelToggles.jsx";
 import { Tamagotchi } from "../chrome/Tamagotchi.jsx";
 import { TopbarPills } from "../chrome/TopbarPills.jsx";
 import { updatePopoverOpen } from "../chrome/UpdatePill.jsx";
+import { usageExpanded } from "../chrome/UsagePill.jsx";
 import { useEscape } from "../hooks/useEscape.js";
 import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { nextWords } from "../notify/copy.js";
@@ -435,11 +437,15 @@ export function BlipColumn() {
   // their buttons by id when they mount (Overlays.jsx).
   const [more, setMore] = useState(false);
   const moreRef = useRef(null);
-  // The update menu lives in this popover, so it closes with it.
-  const closeMore = useCallback(() => { setMore(false); updatePopoverOpen.value = false; }, []);
+  // The update menu and expanded usage pill live in this popover, so they close with it.
+  const closeMore = useCallback(() => {
+    setMore(false);
+    updatePopoverOpen.value = false;
+    usageExpanded.value = false;
+  }, []);
   usePopoverDismiss(moreRef, more, closeMore);
-  // Clawd's parcel opens the update menu.
-  useEffect(() => effect(() => { if (updatePopoverOpen.value) setMore(true); }), []);
+  // Clawd's parcel opens the update menu; tray/banner usage clicks expand usage.
+  useEffect(() => effect(() => { if (updatePopoverOpen.value || usageExpanded.value) setMore(true); }), []);
   const unresolved = unresolvedTotal(reviews.value);
   const moreHint = "Usage, new sessions, settings";
   const buildHomeTitle = () =>
@@ -479,6 +485,7 @@ export function BlipColumn() {
           any pane tile under the user's pointer. */}
       <ConnectionCue />
       <div class="blip-col-foot">
+        <NotifyPausedPill compact />
         <button type="button" class="blip-col-btn" aria-pressed={wide} aria-label="Wide column"
                 title={wide ? "Narrow the column to blips" : "Widen the column: names, paths, branches and a bigger Clawd"}
                 onClick={() => { fly.close(); prefs.setBlipColumnWide(!wide); }}>
@@ -486,7 +493,14 @@ export function BlipColumn() {
         </button>
         <div class="blip-col-more" ref={moreRef}>
           <button type="button" class="blip-col-btn" aria-expanded={more} aria-controls="blip-col-pop"
-                  aria-label={moreHint} title={moreHint} onClick={() => setMore((v) => !v)}>⋯</button>
+                  aria-label={moreHint} title={moreHint}
+                  onClick={() => setMore((v) => {
+                    if (v) {
+                      updatePopoverOpen.value = false;
+                      usageExpanded.value = false;
+                    }
+                    return !v;
+                  })}>⋯</button>
           <div id="blip-col-pop" class="blip-col-pop" hidden={!more}>
             <div class="topbar">
               <TopbarPills />

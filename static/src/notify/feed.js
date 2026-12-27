@@ -20,7 +20,7 @@
 // poll.js as a bad frame and could raise the "disconnected" banner.
 import { effect, untracked } from "@preact/signals";
 import { openUsageDetails } from "../chrome/UsagePill.jsx";
-import { getNotifyPrefs } from "../prefs.js";
+import { getNotifyPrefs, prefsSignal } from "../prefs.js";
 import { revealPane, selectPane } from "../split/alertFeed.js";
 import { waitingPanes } from "../split/attention.js";
 import {
@@ -49,12 +49,17 @@ import { categories, runAction } from "./actions.js";
 import { BURST_MS, flushPayload, planBurst } from "./burst.js";
 import { payloadFor } from "./copy.js";
 import { detect } from "./detect.js";
+import { clearExpiredPause, isNotificationsPaused, notificationsPausedUntil } from "./pause.js";
 import { resumeState, saveState } from "./persist.js";
 import { snapshotForKind } from "./tamaSnapshot.js";
 
 // A kind's toggle in Settings → Notifications; a question rides on needs-input's.
 const TOGGLE = { question: "needs_input" };
 export const enabled = (prefs, kind) => prefs[TOGGLE[kind] || kind] !== false;
+
+// Shared dock-badge / menu-bar count rule: panes waiting on you when the badge
+// setting is on, else 0.
+export const waitingBadgeCount = (waiting, prefs) => (prefs?.badge === false ? 0 : waiting.size);
 
 // A click on a banner that carries a kind (notifications.rs emits
 // periscope:notification-opened). An older shell sends only the pane target,
@@ -86,13 +91,18 @@ const NO_NEWS = { sends: [], flush: [], badge: null };
 // in flight. `build` is injectable so a test can make one banner throw.
 export function runPass(ctx, snap, prefs, nowMs, build = payloadFor) {
   let { state, recent, held, heldSince, lastBadge, lastCategories } = ctx;
+  const paused = !!ctx.paused;
   const quiet = { quiet_when_focused: prefs.quiet_when_focused };
   // WKWebView throttles setTimeout in a hidden window, so the burst timer can
   // fire long late; the next pass flushes an overdue summary instead. Clearing
-  // `held` here is what keeps the timer from sending it again.
+  // `held` here is what keeps the timer from sending it again. While paused,
+  // drop any pending burst so it neither fires mid-pause nor replays on resume.
   const flush = [];
   const bctx = { accounts: snap.accounts, windows: snap.windows, moveTargets: snap.moveTargets };
-  if (held.length && nowMs - heldSince >= BURST_MS) {
+  if (paused) {
+    held = [];
+    heldSince = null;
+  } else if (held.length && nowMs - heldSince >= BURST_MS) {
     flush.push({ ...flushPayload(held, build, bctx), ...quiet });
     held = [];
     heldSince = null;
@@ -131,7 +141,7 @@ export function runPass(ctx, snap, prefs, nowMs, build = payloadFor) {
   // before the seeding/editing skip below, so a fresh context that can't seed
   // yet still sets the dock badge.
   const waiting = waitingPanes(snap.windows, snap.alerts, snap.dismissedAlertIds, snap.dismissedNeedsPids, nowMs / 1000);
-  const count = prefs.badge ? waiting.size : 0;
+  const count = waitingBadgeCount(waiting, prefs);
   // Only on change: it's a native call every pass otherwise (one a second on
   // the WS push). lastBadge starts undefined, so a new JS context always sends.
   const badge = count === lastBadge ? null : count;
@@ -149,23 +159,27 @@ export function runPass(ctx, snap, prefs, nowMs, build = payloadFor) {
   if (!ctx.editing) {
     const r = detect(state, snap, nowMs / 1000);
     state = r.state;
-    // Toggles apply at send time: an event skipped while its kind was off is
-    // still recorded, so turning the kind back on doesn't replay it.
-    const plan = planBurst(r.events.filter((e) => enabled(prefs, e.kind)), recent, nowMs, prefs.group);
-    recent = plan.recent;
-    for (const ev of plan.now) {
-      // One bad event mustn't cost the others their banner, or the badge.
-      let p = null;
-      try {
-        p = build(ev, bctx);
-      } catch (e) {
-        console.error("[notify] banner failed", ev.key, e);
+    // While paused, watermarks still advance so suppressed events never replay
+    // as a burst once the hour expires or the user resumes.
+    if (!paused) {
+      // Toggles apply at send time: an event skipped while its kind was off is
+      // still recorded, so turning the kind back on doesn't replay it.
+      const plan = planBurst(r.events.filter((e) => enabled(prefs, e.kind)), recent, nowMs, prefs.group);
+      recent = plan.recent;
+      for (const ev of plan.now) {
+        // One bad event mustn't cost the others their banner, or the badge.
+        let p = null;
+        try {
+          p = build(ev, bctx);
+        } catch (e) {
+          console.error("[notify] banner failed", ev.key, e);
+        }
+        if (p) sends.push({ ...p, ...quiet });
       }
-      if (p) sends.push({ ...p, ...quiet });
-    }
-    if (plan.held.length) {
-      held = [...held, ...plan.held];
-      heldSince ??= nowMs;
+      if (plan.held.length) {
+        held = [...held, ...plan.held];
+        heldSince ??= nowMs;
+      }
     }
   }
   return out({ sends, badge });
@@ -225,24 +239,40 @@ export function makeDelivery(io = { setNotifyCategories, notify, snapshot: snaps
   };
 }
 
-let started = false;
+// Testable reactive feed factory (matching notify/tray.js's createTraySync).
+export function createNotifyFeed(deps = {}) {
+  const {
+    inTauri: checkTauri = inTauri,
+    notify: postNotify = notify,
+    setBadgeCount: pushBadge = setBadgeCount,
+    setNotifyCategories: pushCategories = setNotifyCategories,
+    onNotificationOpened: subOpened = onNotificationOpened,
+    onNotificationAction: subAction = onNotificationAction,
+    snapshot = snapshotForKind,
+    storage = typeof localStorage === "undefined" ? null : localStorage,
+    now: getNow = () => Date.now(),
+  } = deps;
 
-export function startNotifyFeed() {
-  if (started || !inTauri()) return;
-  started = true;
-  const storage = typeof localStorage === "undefined" ? null : localStorage;
-  const resumed = resumeState(storage, Date.now());
+  if (!checkTauri()) return { dispose: () => {} };
+
+  const resumed = resumeState(storage, getNow());
   let ctx = { state: null, held: [], heldSince: null, ...resumed, recent: [], lastBadge: undefined, lastCategories: undefined };
   const save = (nowMs) => saveState(storage, ctx.state, nowMs, ctx.held, ctx.heldSince);
   // Shared by the effect and flushHeld, so a registration queued by either
   // one stays ahead of every banner from both.
-  const deliver = makeDelivery();
+  const deliver = makeDelivery({ setNotifyCategories: pushCategories, notify: postNotify, snapshot });
   let timer = null;
   // The heldSince + BURST_MS the live `timer` targets, so a pass that flushes
   // the old batch and holds a new one in the same tick reschedules instead of
   // firing on the stale deadline (which would fire ~3s early and split the
   // new burst into two summaries).
   let timerFor = null;
+
+  const syncBadge = (count) => {
+    if (count === ctx.lastBadge) return;
+    ctx = { ...ctx, lastBadge: count };
+    pushBadge(count);
+  };
 
   // The backstop for a burst that ends with no further pass; runPass flushes
   // it first when a pass comes due, and either path empties `held`.
@@ -251,15 +281,17 @@ export function startNotifyFeed() {
     timerFor = null;
     const batch = ctx.held;
     ctx = { ...ctx, held: [], heldSince: null };
-    if (!batch.length) return;
-    if (ctx.state) save(Date.now());
+    const nowMs = getNow();
+    if (!batch.length || isNotificationsPaused(notificationsPausedUntil.peek(), nowMs)) return;
+    if (ctx.state) save(nowMs);
     const bctx = { accounts: accounts.peek(), windows: windows.peek() || [], moveTargets: moveTargets.peek() };
     deliver(null, [{ ...flushPayload(batch, payloadFor, bctx), quiet_when_focused: getNotifyPrefs().quiet_when_focused }]);
   };
 
-  onNotificationOpened(openFromBanner);
-  onNotificationAction((p) => runAction(p));
-  effect(() => {
+  subOpened(openFromBanner);
+  subAction((p) => runAction(p));
+
+  const disposePass = effect(() => {
     // The only tracked read: one pass per applied /api/state (see the header
     // comment). Everything else is peeked below so it can't trigger its own pass.
     stateSeq.value;
@@ -271,9 +303,16 @@ export function startNotifyFeed() {
           plan: usage.peek()?.plan || {}, accounts: accounts.peek(), moveTargets: moveTargets.peek(),
         };
         const editing = !!(editingTarget.peek() || dragState.peek());
-        const nowMs = Date.now();
+        const nowMs = getNow();
+        clearExpiredPause(nowMs, storage);
+        const paused = isNotificationsPaused(notificationsPausedUntil.peek(), nowMs);
         const prev = ctx;
-        const { sends, flush, badge, categories: cats, timerAt, ...next } = runPass({ ...ctx, editing }, snap, getNotifyPrefs(), nowMs);
+        const { sends, flush, badge, categories: cats, timerAt, ...next } = runPass(
+          { ...ctx, editing, paused },
+          snap,
+          getNotifyPrefs(),
+          nowMs,
+        );
         ctx = next;
         if (ctx.state && (ctx.state !== prev.state || ctx.held !== prev.held)) save(nowMs);
         // deliver() queues this pass's registration (if any) ahead of its
@@ -292,10 +331,43 @@ export function startNotifyFeed() {
           timerFor = timerAt;
           timer = setTimeout(flushHeld, Math.max(0, timerAt - nowMs));
         }
-        if (badge !== null) setBadgeCount(badge);
+        if (badge !== null) pushBadge(badge);
       } catch (e) {
         console.error("[notify] pass failed", e);
       }
     });
   });
+
+  // Keep the dock badge in immediate lockstep with tray.js on dismissals and
+  // Settings → Notifications badge toggles without running an extra detect pass.
+  const disposeBadge = effect(() => {
+    stateSeq.value;
+    const dAlerts = dismissedAlertIds.value;
+    const dNeeds = dismissedNeedsPids.value;
+    prefsSignal.value;
+    untracked(() => {
+      const alertList = alerts.peek();
+      if (alertList === null) return;
+      const waiting = waitingPanes(windows.peek() || [], alertList, dAlerts, dNeeds, getNow() / 1000);
+      syncBadge(waitingBadgeCount(waiting, getNotifyPrefs()));
+    });
+  });
+
+  return {
+    dispose: () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      timerFor = null;
+      disposePass();
+      disposeBadge();
+    },
+  };
+}
+
+let started = false;
+
+export function startNotifyFeed() {
+  if (started || !inTauri()) return;
+  started = true;
+  createNotifyFeed();
 }

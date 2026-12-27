@@ -54,3 +54,11 @@ const METER_LABELS = {
 export function meterLabel(k) {
   return METER_LABELS[k] || k.replace(/^week_/, "");
 }
+
+export function fmtTokens(n) {
+  if (!n) return "0";
+  if (n < 1000) return `${n}`;
+  if (n < 1_000_000) return `${(n / 1000).toFixed(1)}K`;
+  if (n < 1_000_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  return `${(n / 1_000_000_000).toFixed(2)}B`;
+}

@@ -3,6 +3,7 @@
 import { computed, effect } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { startNotifyFeed } from "../notify/feed.js";
+import { startTraySync } from "../notify/tray.js";
 import { startPolling } from "../poll.js";
 import { getPaneWidth } from "../prefs.js";
 import { startAlertFeed } from "./alertFeed.js";
@@ -16,7 +17,7 @@ export function Split() {
   // Own the single /api/state poll loop that feeds the `windows` signal — the
   // Rail + Detail render off it. startNotifyFeed turns it into native banners
   // and the dock badge; startAlertFeed takes an older shell's banner clicks.
-  useEffect(() => { startPolling(); startAlertFeed(); startNotifyFeed(); }, []);
+  useEffect(() => { startPolling(); startAlertFeed(); startNotifyFeed(); startTraySync(); }, []);
 
   useEffect(() => {
     // Mirror the view onto the body attribute (legacy CSS still keys some
