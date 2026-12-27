@@ -11,6 +11,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { ConnectionCue } from "../chrome/ConnectionCue.jsx";
 import { Icon } from "../chrome/Icons.jsx";
 import { PanelIcon } from "../chrome/PanelToggles.jsx";
+import { PeriscopeMark } from "../chrome/PeriscopeMark.jsx";
 import { Tamagotchi } from "../chrome/Tamagotchi.jsx";
 import { TopbarPills } from "../chrome/TopbarPills.jsx";
 import { updatePopoverOpen } from "../chrome/UpdatePill.jsx";
@@ -454,7 +455,7 @@ export function BlipColumn() {
       <button type="button" class={`blip-col-home${nextStale ? " is-paused" : ""}`} aria-pressed={railOpen}
               aria-label="periscope: every pane (⌘B)" onClick={() => togglePanel("rail")}
               title={buildHomeTitle()} onPointerEnter={refreshHomeTitle} onFocus={refreshHomeTitle}>
-        {wide && <span class="brand">periscope</span>}
+        {wide && <span class="brand"><PeriscopeMark />periscope</span>}
         <i class="brand-cursor"></i>
       </button>
       <div class="blip-col-groups">

@@ -187,10 +187,17 @@ button, input, textarea, select { font-family: inherit; }
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
   font-size: 14px;
   font-weight: 600;
   color: var(--fg-0);
   letter-spacing: -0.01em;
+}
+.brand-mark {
+  display: block;
+  flex: none;
+  margin-right: 6px;
 }
 .brand-cursor {
   display: inline-block;
