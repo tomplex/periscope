@@ -47,7 +47,7 @@ describe("dutyItems", () => {
     const [bell] = dutyItems({ windows, alerts, nowSec: NOW });
     // An event row reveals its pane, as the rail's event row does.
     expect(bell).toMatchObject({ kind: "bell", count: 1, target: { action: "reveal", target: "s:a" } });
-    expect(bell.phrase).toBe("pane-a needs you (11 min)");
+    expect(bell.phrase).toBe("pane-a needs you (11m)");
   });
 
   it("ages a live question from the server's needs-input stamp, oldest first", () => {
@@ -70,7 +70,7 @@ describe("dutyItems", () => {
     // an hour; the rail marks it wait-urgent from the event, and so does Clawd.
     const windows = [pane("a", { state: "needs-input", waiting_for: "permission", needs_since: NOW - 30 })];
     const alerts = [{ id: 1, kind: "need_human", target: "s:a", ts: NOW - 700 }];
-    expect(dutyItems({ windows, alerts, nowSec: NOW })[0]).toMatchObject({ phrase: "pane-a needs you (11 min)" });
+    expect(dutyItems({ windows, alerts, nowSec: NOW })[0]).toMatchObject({ phrase: "pane-a needs you (11m)" });
   });
 
   it("opens live rows the rail's way and event rows by revealing them", () => {

@@ -1,13 +1,8 @@
 // The words under the critter: what the open session does and since when, and what other panes want.
+import { lasted, plural } from "../util.js";
+
 const WORK = { read: "Reading", code: "Editing", command: "Running", web: "Browsing", mouse: "Clicking", reply: "Writing", think: "Thinking", ponder: "Thinking" };
 const REST = { merged: "Merged", ci: "CI failed" };
-
-function lasted(sec) {
-  const s = Math.max(0, Math.floor(sec));
-  if (s < 60) return `${s}s`;
-  const min = Math.floor(s / 60);
-  return min < 60 ? `${min}m` : `${Math.floor(min / 60)}h ${min % 60}m`;
-}
 
 function actAndStart(act, { pane, work, rest }, { isResting, wasCutShort }) {
   // A prompt that came while Claude worked has the time at which it was sent, which can be long before.
@@ -23,7 +18,7 @@ function actAndStart(act, { pane, work, rest }, { isResting, wasCutShort }) {
   if (act === "done") return ["Finished", over];
   if (act === "pause" || act === "idle") return [wasCutShort ? "Stopped" : "Finished", over];
   if (work === null) return ["Working"];
-  if (act === "team") return [`${work.subagents.length} subagent${work.subagents.length === 1 ? "" : "s"}`, last];
+  if (act === "team") return [plural(work.subagents.length, "subagent"), last];
   const isOver = (id) => work.events.some((one) => one.is === "tool_over" && one.id === id);
   const tool = work.events.findLast(({ is, id }) => is === "tool" && !isOver(id));
   return [WORK[act], tool?.at ?? last];

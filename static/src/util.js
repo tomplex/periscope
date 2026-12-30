@@ -66,6 +66,12 @@ function formatElapsed(diffSec) {
   return `${Math.floor(diff / 86400)}d`;
 }
 
+// "42s", "5m", "1h 2m".
+export function lasted(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  return s < 3600 ? formatElapsed(s) : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`;
+}
+
 export function relTime(epochSec) {
   if (!epochSec) return "";
   return formatElapsed(Math.floor(Date.now() / 1000) - epochSec);

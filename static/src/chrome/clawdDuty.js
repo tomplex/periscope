@@ -8,7 +8,7 @@
 
 import { brokenCause, buildNext, prKey } from "../split/attention.js";
 import { ctxClass } from "../split/ctxBand.js";
-import { paneLabel, plural } from "../util.js";
+import { lasted, paneLabel, plural } from "../util.js";
 
 // One slot, highest first: what each one is costing you right now. A blocked
 // agent beats a stalled API beats waiting results; the merge party is ten
@@ -17,11 +17,7 @@ import { paneLabel, plural } from "../util.js";
 export const DUTY_ORDER = ["bell", "api", "done", "merged", "ctx", "ci", "update"];
 export const PARTY_S = 600;
 
-function waited(sinceSec, nowSec) {
-  const min = Math.floor((nowSec - sinceSec) / 60);
-  if (min < 1) return "";
-  return min < 60 ? ` (${min} min)` : ` (${Math.floor(min / 60)}h ${min % 60}m)`;
-}
+const waited = (sinceSec, nowSec) => (nowSec - sinceSec < 60 ? "" : ` (${lasted(nowSec - sinceSec)})`);
 
 // Click targets carry ids, not window objects: dutyItems' output is
 // JSON-keyed to spare re-renders, and the widget looks the live window up by
