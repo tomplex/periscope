@@ -543,8 +543,8 @@ expressive animation outside the critters, and reduced motion stops it.
 ### Signature: the critter's device
 A 170 × 120px screen (136 × 96px in a narrow window) in a 3px Rim bezel with 16px corners,
 filled with `bg-1`. On hover the bezel turns `fg-3`. Inside, the picked critter acts out the open
-session on one canvas. The screen widens to the left while the session has subagents, for the
-minis that play them, and the critter keeps its place. Its floor is a line of 11px sans: what the
+session on one canvas. In the centre of the rail, the screen widens on both sides while the
+session has subagents, for the minis that play them at the critter's left. Its floor is a line of 11px sans: what the
 session does and for how long on the left, what other panes want on the right in the colour of
 that state. With the rail hidden and in the narrow lean column the screen is too small for the
 line, and a 7px mark takes its place, with the colour and the shape of that state's blip; a full

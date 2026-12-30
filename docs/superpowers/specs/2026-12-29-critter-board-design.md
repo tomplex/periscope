@@ -133,8 +133,8 @@ pane, in the colour of its state.
 
 ## Box size
 
-- The rail box stays 170×120 px.
-- It widens to the left, to 290 px, only while minis are in the scene. That
+- The rail box stays 170×120 px, in the centre of the rail.
+- It widens on both sides, to 290 px, only while minis are in the scene. That
   fits the default rail of 320 px.
 - A narrower rail takes the width that it has: two minis fit from a rail of 300 px on.
 - The boxes of the header and the lean column keep their size and crop the
