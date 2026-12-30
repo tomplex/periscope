@@ -464,6 +464,20 @@ def test_state_has_no_move_targets_with_one_account(client, mocker, clean_state)
     assert body["move_targets"] == {}
 
 
+def test_state_has_the_walls_of_all_accounts(client, mocker, clean_state):
+    from periscope import usage
+
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "cached_claude_usage", return_value={})
+    _patch(mocker, "cached_plan_usage", return_value={})
+    walls = mocker.patch.object(usage, "walls", return_value={"until": 1_792_603_799})
+    assert client.get("/api/state").json()["walls"] == {"until": 1_792_603_799}
+    walls.return_value = None
+    assert client.get("/api/state").json()["walls"] is None
+
+
 def _patch_one_window(mocker):
     fake_windows = [
         {
