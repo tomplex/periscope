@@ -2,7 +2,7 @@
 // frames of a hidden page, and a frame that shows nothing new is not drawn.
 import { effect, signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import { drawParts, viewOf } from "./draw.js";
+import { drawParts, pointAt, viewOf } from "./draw.js";
 import { nextArrival } from "./engine/arrivals";
 import { playedBy } from "./engine/critter";
 import { FRAME_MS } from "./engine/motion";
@@ -17,7 +17,7 @@ let session = null;
 let arrival;
 let view = null;
 
-function hearsLook(look) {
+export function hearsLook(look) {
   if (!look) return;
   if (session?.key === look.key) session.hears(look);
   else {
@@ -28,11 +28,11 @@ function hearsLook(look) {
   critterWords.value = session.words();
 }
 
-// A click on the critter or on one of its minis; without an event, or from the keyboard, on the critter.
+// A click on the critter or on one of its minis; from the keyboard, on the critter.
 export function petCritter(e) {
   if (!session || !view) return;
-  const box = e?.detail > 0 && e.currentTarget.querySelector("canvas").getBoundingClientRect();
-  session.pet(view, box && [(e.clientX - box.left - view.left) / view.unit, (e.clientY - box.top - view.top) / view.unit]);
+  const box = e.detail > 0 && e.currentTarget.querySelector("canvas").getBoundingClientRect();
+  session.pet(view, box && pointAt(view, e.clientX - box.left, e.clientY - box.top));
 }
 
 export function CritterScene({ critter }) {

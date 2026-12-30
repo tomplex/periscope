@@ -24,6 +24,9 @@ export function viewOf(w, h) {
   return { unit, room, left: spare - Math.min(spare / 2, 2.4 * unit), top: h - LINE_PX - HEIGHT * unit };
 }
 
+// Which point of the picture is `x` and `y` CSS px into the box.
+export const pointAt = ({ unit, left, top }, x, y) => [(x - left) / unit, (y - top) / unit];
+
 // Edges go to whole pixels of the canvas, so they stay sharp at any size.
 export function drawParts(ctx, parts, { unit, left, top }) {
   for (const [x, y, w, h, colour] of parts) {

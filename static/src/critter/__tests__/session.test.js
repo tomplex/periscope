@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { playedBy } from "../engine/critter";
 import { FRAME_MS } from "../engine/motion";
+import { HELPER_WIDTH } from "../engine/scenes";
 import { SILLIES } from "../engine/thoughts";
 import { openSession } from "../session";
 import { dutyWords } from "../words";
@@ -9,6 +11,7 @@ const FRAMES = Math.round(1000 / FRAME_MS);
 const T = 1_800_000_000;
 
 beforeEach(() => {
+  playedBy("clawd"); // as the page does before each picture
   vi.useFakeTimers();
   vi.spyOn(Math, "random").mockImplementation(seeded(3));
 });
@@ -24,6 +27,7 @@ class Pane {
   rest = null;
   walls = null;
   stateSeq = 0;
+  room = 0;
   now = T * 1000;
   n = 0;
   scenes = [];
@@ -43,7 +47,7 @@ class Pane {
       this.critter.hears(this.look());
       for (let i = 0; i < FRAMES; i++) {
         this.n += 1;
-        this.critter.plays(this.n, { room: 0, isStill: false, now: this.now });
+        this.critter.plays(this.n, { room: this.room, isStill: false, now: this.now });
         this.now += FRAME_MS;
         vi.advanceTimersByTime(FRAME_MS);
         const { scene } = this.critter.live();
@@ -255,14 +259,31 @@ test("the critter rests in a shell, without the subagents of the Claude that was
   expect(p.scenes.at(-1)).toBe("idle");
 });
 
-test("a pet makes the critter look up, also at its desk", () => {
-  const p = new Pane().open();
-  p.says(works, asked, { is: "tool", id: "a", name: "Read" }).lasts(4);
-  const view = { room: 0, isStill: false };
-  const before = JSON.stringify(p.critter.parts(view));
-  p.critter.pet(view);
-  p.lasts(1);
-  expect(JSON.stringify(p.critter.parts(view))).not.toBe(before);
+test("a pet on a mini is for the mini, and everywhere else for the critter", () => {
+  const his = 2 * HELPER_WIDTH; // with room for two minis, of which one is there
+  const after = (point) => {
+    Math.random.mockImplementation(seeded(3));
+    const p = new Pane();
+    p.room = 2;
+    p.says(works, asked, { is: "tool", id: "a", name: "Read" });
+    p.work = { ...p.work, subagents: [{ id: "s1", parent: null }] };
+    p.open().lasts(6);
+    const view = { room: 2, isStill: false };
+    const mini = p.critter.parts(view).findLast(([x, y, w, h]) => x < his && w >= 6 && h >= 6 && y > 20);
+    if (point !== undefined) p.critter.pet(view, point === "mini" ? [mini[0] + mini[2] / 2, mini[1] + 1] : point);
+    const seen = ["", ""];
+    for (let i = 0; i < FRAMES; i++) {
+      p.critter.plays(++p.n, { ...view, now: p.now });
+      for (const [x, ...rest] of p.critter.parts(view)) seen[x < his ? 0 : 1] += [x, rest];
+    }
+    return seen;
+  };
+  const [mini, critter] = after();
+  const isFor = (point) => after(point).map((one, i) => one !== [mini, critter][i]);
+  expect(isFor("mini")).toEqual([true, false]);
+  expect(isFor([2, 2])).toEqual([false, true]); // the empty place
+  expect(isFor([his + 60, 2])).toEqual([false, true]);
+  expect(isFor(null)).toEqual([false, true]); // from the keyboard
 });
 
 test("what other panes want, in few words", () => {

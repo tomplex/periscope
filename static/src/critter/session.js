@@ -89,7 +89,8 @@ export function openSession(look, arrives) {
       const parts = this.parts(view);
       const his = view.room * HELPER_WIDTH;
       const body = parts.findLast(([x, , w, h, colour]) => x >= his && w >= 24 && h > 8 && colour === SKIN);
-      const at = point && point[0] < his ? point : body && [body[0] + body[2] / 2, body[1] + 4];
+      const isOnMini = point && point[0] < his && parts.some(([x, y, w, h]) => point[0] >= x && point[0] < x + w && point[1] >= y && point[1] < y + h);
+      const at = isOnMini ? point : body && [body[0] + body[2] / 2, body[1] + 4];
       if (at) press(live, view.room, at, () => parts);
     },
     close: () => keepTo(after, [], () => {}),

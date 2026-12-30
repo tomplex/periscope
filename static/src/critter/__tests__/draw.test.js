@@ -1,6 +1,6 @@
 import { describe, expect, it, test } from "vitest";
 import { CRITTERS } from "../../chrome/critters.js";
-import { drawParts, LINE_PX, stillParts, viewOf } from "../draw.js";
+import { drawParts, LINE_PX, pointAt, stillParts, viewOf } from "../draw.js";
 
 describe("viewOf", () => {
   // The boxes of styles.css. A rail of 300 px leaves 277 px for the wide one.
@@ -30,6 +30,16 @@ describe("viewOf", () => {
     expect(left + 54 * unit).toBeLessThanOrEqual(w);
     expect(top + 48 * unit).toBeCloseTo(h);
   });
+});
+
+test("a click on a drawn rectangle is a point in it", () => {
+  const view = viewOf(277, 120);
+  const filled = [];
+  drawParts({ fillRect: (...at) => filled.push(at) }, [[20, 10, 30, 8, "#000"]], view);
+  const [[x, y, w, h]] = filled;
+  const [across, down] = pointAt(view, x + w / 2, y + h / 2);
+  expect(across).toBeCloseTo(35, 0);
+  expect(down).toBeCloseTo(14, 0);
 });
 
 test("neighbours share an edge at any size", () => {
