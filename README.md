@@ -55,7 +55,7 @@ track also has a **+ New tab** launcher: pick a branch, then what to run
 Another app on this Mac can start work too. `POST /api/linear/start` takes a
 repo, a branch, a Linear issue and a prompt: periscope makes the worktree,
 starts the `agent`, sends it the prompt and links the issue to the card. The
-`agent` is `claude` (the default) or `antigravity`. With a
+`agent` is `claude` (the default), `antigravity` or `codex`. With a
 pull request number (`pr`) in place of the branch, periscope checks the pull
 request out as `pr-<N>`, as ⌘K does, and links the PR too. A worktree already
 on `pr-<N>` moves to the PR's latest commit by a fast-forward. When the fetch
@@ -272,6 +272,11 @@ Choose **Codex** in the launcher to open it in the selected worktree. A Codex
 resume UUID works too: periscope checks it against the local rollout catalog,
 refuses one already bound to a live pane, and runs
 `codex resume <uuid> -C <cwd>`.
+
+A start from another app (`/api/linear/start`) trusts the worktree for that run,
+except a fork's. When Codex still asks something first (a sign-in, a hook
+review, the trust of a fork's folder), the start fails and presses no key: open
+Codex once in a terminal, answer, and start again.
 
 Codex panes show `working`, `idle` and the derived `done`. Anything ambiguous
 is `unknown` and never fires a completion alert. They get the live terminal

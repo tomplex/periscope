@@ -275,8 +275,20 @@ def test_a_claude_start_right_after_an_agy_start_on_the_branch_spawns(
     assert client.post("/api/linear/start", json=BODY).json()["mode"] == "spawned"
 
 
+def test_a_codex_start_spawns_codex_and_answers_its_session(client, mocker, worktree, spawn, place):
+    codex = mocker.patch(
+        "periscope.prompt_spawn.spawn_codex_with_prompt",
+        new=AsyncMock(return_value={**SPAWNED, "account": None}),
+    )
+    r = client.post("/api/linear/start", json={**BODY, "agent": "codex"})
+    assert (r.json()["agent"], r.json()["session_id"], r.json()["email"]) == ("codex", SID, None)
+    spawn.assert_not_called()
+    assert codex.call_args.args == ("/repos/api-wt", "/repos/api", "Read Linear ticket ENG-1.")
+    assert codex.call_args.kwargs["trusted"] is True
+
+
 def test_an_agent_periscope_cannot_start_with_a_prompt_is_422(client, worktree, spawn):
-    assert client.post("/api/linear/start", json={**BODY, "agent": "codex"}).status_code == 422
+    assert client.post("/api/linear/start", json={**BODY, "agent": "cursor"}).status_code == 422
     spawn.assert_not_called()
 
 

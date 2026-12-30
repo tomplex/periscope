@@ -1,4 +1,4 @@
-"""Spawn an agent (Claude or agy) in a tmux window with an initial prompt.
+"""Spawn an agent (Claude, agy or Codex) in a tmux window with an initial prompt.
 
 Shared by the `spawn_claude` MCP tool (`channels.py`) and `branch_spawn.py`
 (`/api/reviews/prepare`, `/api/linear/start`).
@@ -14,15 +14,18 @@ import json
 import shlex
 import time
 import uuid
-from typing import TypedDict
+from collections.abc import Callable
+from typing import TypedDict, TypeVar
 
-from periscope import agent_processes, config, store, tracks, usage
+from periscope import activity, agent_processes, config, session_binding_db, store, tracks, usage
 from periscope import tmux as tmux_mod
 from periscope.log import log
-from periscope.panes import antigravity_composer_shown, note_action, note_focus
+from periscope.panes import antigravity_composer_shown, codex_composer_ready, note_action, note_focus
 from periscope.pids import mint_pid, stamp_options
 from periscope.store import set_window_fields
 from periscope.tmux import _tmux_checked, bracketed_paste, tmux
+
+_Session = TypeVar("_Session")
 
 
 def _plain_pane_snapshot(target: str) -> str:
@@ -64,8 +67,8 @@ class Spawned(TypedDict):
     index: int
     pid: str
     pane_id: str
-    session_id: str | None  # Claude's --session-id, or the conversation agy holds open (None: none seen)
-    account: str | None  # the account id the Claude runs on; None for agy
+    session_id: str | None  # Claude's --session-id, or the session agy or Codex holds open (None: none seen)
+    account: str | None  # the account id the Claude runs on; None for agy and Codex
 
 
 async def spawn_claude_with_prompt(
@@ -140,56 +143,126 @@ async def spawn_claude_with_prompt(
     }
 
 
-# agy signs in before it draws its composer: ~1 s, more on a slow network.
-AGY_COMPOSER_WAIT_S = 15.0
-# agy makes its conversation ~2 s after it takes its first prompt.
-AGY_CONVERSATION_WAIT_S = 20.0
+# How long an agent may take to show the composer that takes the prompt. agy signs in first: ~1 s, more on a slow
+# network. Codex takes ~1 s.
+COMPOSER_WAIT_S = 15.0
+# agy and Codex make their session after they take their first prompt, in ~2 s and ~0.5 s.
+SESSION_WAIT_S = 20.0
 
 
 async def spawn_antigravity_with_prompt(
     cwd: str, track_id: str | None, prompt: str, *, session: str, trusted: bool, name: str | None = None
 ) -> Spawned:
-    """Create a tmux window in `session` (stamped with a fresh `@periscope_id` in the same tmux command), run `agy`
-    in `cwd`, wait for its composer, paste `prompt`, and (when given) tag the pane into `track_id`. agy asks to trust
-    each new folder: a `trusted` start trusts `cwd` for this run only. agy has no flag that names a new conversation,
-    so the answer's session_id is the conversation agy holds open once it takes the prompt, or None when none shows
-    within AGY_CONVERSATION_WAIT_S."""
-    window_id, pid = _new_window(session, cwd, name, [])
-    await asyncio.sleep(0.1)  # Let the shell rc finish, as for Claude.
+    """_spawn_with_composer for `agy`. agy asks to trust each new folder: a `trusted` start trusts `cwd` for this run
+    only. The answer's session_id is the conversation agy holds open."""
     argv = config.build_agent_command("antigravity", cwd=cwd)
     if trusted:
         argv += ["--settings", json.dumps({"trustedWorkspaces": [cwd]})]  # agy never saves these settings
+    hint = "" if trusted else " (periscope did not trust this folder, so agy may ask whether to trust it)"
+    spawned, conversation = await _spawn_with_composer(
+        argv,
+        cwd,
+        track_id,
+        prompt,
+        session=session,
+        name=name,
+        composer_ready=antigravity_composer_shown,
+        no_composer=f"agy showed no composer in {COMPOSER_WAIT_S:.0f} s{hint}",
+        find_session=agent_processes.antigravity_conversation,
+    )
+    spawned["session_id"] = conversation
+    return spawned
+
+
+async def spawn_codex_with_prompt(
+    cwd: str, track_id: str | None, prompt: str, *, session: str, trusted: bool, name: str | None = None
+) -> Spawned:
+    """_spawn_with_composer for Codex. A `trusted` start trusts `cwd` for this run only. The answer's session_id is
+    the session whose rollout file Codex holds open; the pane is bound to it, which gives its card a state."""
+    argv = config.build_agent_command("codex", cwd=cwd)
+    # No update screen. A `-c` also keeps the session out of Codex's shared background server, whose process is not
+    # under the pane.
+    argv += ["-c", "check_for_update_on_startup=false"]
+    if trusted:
+        argv += ["-c", f'projects={{{json.dumps(cwd)}={{trust_level="trusted"}}}}']
+    spawned, found = await _spawn_with_composer(
+        argv,
+        cwd,
+        track_id,
+        prompt,
+        session=session,
+        name=name,
+        composer_ready=codex_composer_ready,
+        no_composer=f"Codex took no prompt in {COMPOSER_WAIT_S:.0f} s. Open Codex once in a terminal, in {cwd}, "
+        "and answer its questions. Then start again",
+        find_session=agent_processes.codex_session,
+    )
+    if found:
+        session_id, session_path = found
+        spawned["session_id"] = session_id
+        activity.save_agent_session(
+            session_binding_db.AgentSessionBinding(
+                pane_id=spawned["pane_id"],
+                provider="codex",
+                session_id=session_id,
+                session_path=session_path,
+                updated_at=int(time.time()),
+                evidence="launch-explicit",
+            )
+        )
+    return spawned
+
+
+async def _spawn_with_composer(
+    argv: list[str],
+    cwd: str,
+    track_id: str | None,
+    prompt: str,
+    *,
+    session: str,
+    name: str | None,
+    composer_ready: Callable[[str], bool],
+    no_composer: str,
+    find_session: Callable[[int], _Session | None],
+) -> tuple[Spawned, _Session | None]:
+    """Create a tmux window in `session` (stamped with a fresh `@periscope_id` in the same tmux command), run `argv`
+    in `cwd`, wait until `composer_ready` accepts the screen, paste `prompt`, and (when given) tag the pane into
+    `track_id`. With no such screen in COMPOSER_WAIT_S, close the window and raise SpawnFailed(no_composer). The agent
+    has no flag that names a new session, so the second answer is what `find_session` finds under the pane once the
+    agent has the prompt, or None when it finds nothing within SESSION_WAIT_S."""
+    window_id, pid = _new_window(session, cwd, name, [])
+    await asyncio.sleep(0.1)  # Let the shell rc finish, as for Claude.
     # The prompt is pasted, never put in argv: resurrect's `~claude` match reads the command line, and its save file
     # holds one line for each pane.
     tmux("send-keys", "-t", window_id, shlex.join(argv), "Enter")
-    deadline = time.monotonic() + AGY_COMPOSER_WAIT_S
-    while not antigravity_composer_shown(_plain_pane_snapshot(window_id)):
+    deadline = time.monotonic() + COMPOSER_WAIT_S
+    while not composer_ready(_plain_pane_snapshot(window_id)):
         if time.monotonic() > deadline:
-            # No key goes to another screen: an Enter in agy's folder-trust dialog trusts the folder.
+            # No key goes to another screen: an Enter in a folder-trust dialog trusts the folder.
             _kill_unprompted(window_id)
-            hint = "" if trusted else " (periscope did not trust this folder, so agy may ask whether to trust it)"
-            raise SpawnFailed(f"agy showed no composer in {AGY_COMPOSER_WAIT_S:.0f} s{hint}")
+            raise SpawnFailed(no_composer)
         await asyncio.sleep(0.1)
     await _submit_prompt(window_id, prompt)
     index, target, pane_id = _finalize_spawned(session, window_id, pid, name, track_id)
     pane_pid_s = tmux("display-message", "-t", window_id, "-p", "#{pane_pid}").strip()
     pane_pid = int(pane_pid_s) if pane_pid_s.isdigit() else 0
-    session_id = None
-    deadline = time.monotonic() + AGY_CONVERSATION_WAIT_S
-    while session_id is None and time.monotonic() < deadline:
+    found = None
+    deadline = time.monotonic() + SESSION_WAIT_S
+    while found is None and time.monotonic() < deadline:
         await asyncio.sleep(0.5)
-        session_id = await asyncio.to_thread(agent_processes.antigravity_conversation, pane_pid)
-    if session_id is None:
-        log.warning("spawn: no agy conversation under %s after %ss", target, AGY_CONVERSATION_WAIT_S)
-    return {
+        found = await asyncio.to_thread(find_session, pane_pid)
+    if found is None:
+        log.warning("spawn: no %s session under %s after %ss", argv[0], target, SESSION_WAIT_S)
+    spawned: Spawned = {
         "target": target,
         "session": session,
         "index": index,
         "pid": pid,
         "pane_id": pane_id,
-        "session_id": session_id,
+        "session_id": None,
         "account": None,
     }
+    return spawned, found
 
 
 async def _submit_prompt(window_id: str, prompt: str) -> None:

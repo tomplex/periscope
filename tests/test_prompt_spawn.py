@@ -1,4 +1,4 @@
-"""Tests for periscope.prompt_spawn — spawning Claude or agy with an initial prompt."""
+"""Tests for periscope.prompt_spawn — spawning Claude, agy or Codex with an initial prompt."""
 
 import asyncio
 import logging
@@ -9,12 +9,12 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from periscope import agent_processes, prompt_spawn, store, tmux, usage
+from periscope import agent_processes, prompt_spawn, store, tmux, usage, window_view
 from periscope.launch_policy import Launch
 from tests.conftest import needs_tmux
 
 _PROMPT_STEPS = ["load-buffer", "paste-buffer", "send-keys"]
-_AGY_SCREENS = Path(__file__).parent / "fixtures" / "antigravity"
+_SCREENS = Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture(autouse=True)
@@ -454,9 +454,13 @@ def test_spawn_claude_sets_the_model_the_chooser_picked(mocker):
 
 
 def _mock_agy_spawn(mocker, *screens: str, index: int = 4):
-    """tmux for an agy spawn in window @7, sess:`index` (pane %9, shell pid 4242), whose pane shows `screens`
-    (fixture names under fixtures/antigravity) in turn, then the last one. Answers the tmux mock."""
-    shown = [(_AGY_SCREENS / f"{s}.txt").read_text() for s in screens]
+    return _mock_screens(mocker, *(f"antigravity/{s}" for s in screens), index=index)
+
+
+def _mock_screens(mocker, *screens: str, index: int = 4):
+    """tmux for a spawn in window @7, sess:`index` (pane %9, shell pid 4242), whose pane shows `screens`
+    (names under fixtures) in turn, then the last one. Answers the tmux mock."""
+    shown = [(_SCREENS / f"{s}.txt").read_text() for s in screens]
     answers = {"#{pane_pid}": "4242", "#{window_index} #{pane_id}": f"{index} %9"}
 
     def fake_tmux(*args: str) -> str:
@@ -507,7 +511,7 @@ def test_spawn_antigravity_with_prompt_pastes_once_the_composer_shows(mocker, br
 def test_a_trusted_agy_trusts_its_folder_for_this_run(mocker, monkeypatch):
     tmux_mock = _mock_agy_spawn(mocker, "1.6.1/idle")
     mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
-    monkeypatch.setattr(prompt_spawn, "AGY_CONVERSATION_WAIT_S", 0.0)
+    monkeypatch.setattr(prompt_spawn, "SESSION_WAIT_S", 0.0)
 
     asyncio.run(prompt_spawn.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=True))
 
@@ -522,7 +526,7 @@ def test_an_agy_window_renumbered_during_the_wait_keeps_its_keys(mocker, monkeyp
     must target `@7`, while focus/action and the answer name `sess:3`."""
     tmux_mock = _mock_agy_spawn(mocker, "1.5.24/login", "1.6.1/idle", index=3)
     mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
-    monkeypatch.setattr(prompt_spawn, "AGY_CONVERSATION_WAIT_S", 0.0)
+    monkeypatch.setattr(prompt_spawn, "SESSION_WAIT_S", 0.0)
 
     out = asyncio.run(prompt_spawn.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=False))
 
@@ -555,7 +559,7 @@ def test_an_agy_window_renumbered_during_the_wait_keeps_its_keys(mocker, monkeyp
 def test_an_agy_that_opens_no_conversation_in_time_answers_no_session(mocker, monkeypatch):
     _mock_agy_spawn(mocker, "1.6.1/idle")
     mocker.patch.object(agent_processes, "antigravity_conversation", return_value=None)
-    monkeypatch.setattr(prompt_spawn, "AGY_CONVERSATION_WAIT_S", 0.0)
+    monkeypatch.setattr(prompt_spawn, "SESSION_WAIT_S", 0.0)
 
     out = asyncio.run(prompt_spawn.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=False))
 
@@ -565,9 +569,77 @@ def test_an_agy_that_opens_no_conversation_in_time_answers_no_session(mocker, mo
 def test_an_agy_with_no_composer_gets_no_key_and_is_closed(mocker, monkeypatch, bracketed_paste, tmux_checked):
     # agy's folder-trust dialog would take the Enter as "Yes, I trust this folder".
     _mock_agy_spawn(mocker, "1.6.1/trust")
-    monkeypatch.setattr(prompt_spawn, "AGY_COMPOSER_WAIT_S", 0.0)
+    monkeypatch.setattr(prompt_spawn, "COMPOSER_WAIT_S", 0.0)
 
     with pytest.raises(prompt_spawn.SpawnFailed, match="no composer"):
         asyncio.run(prompt_spawn.spawn_antigravity_with_prompt("/tmp/wt", None, "go", session="sess", trusted=False))
     bracketed_paste.assert_not_called()
     assert [c.args for c in tmux_checked.call_args_list] == [("kill-window", "-t", "@7")]
+
+
+# --- codex spawn ---
+
+SID = "01a2c7db-5282-71f2-9a18-758ac08cf919"
+NO_UPDATE = "-c check_for_update_on_startup=false"
+
+
+def _spawn_codex(trusted: bool = True):
+    return asyncio.run(
+        prompt_spawn.spawn_codex_with_prompt("/tmp/wt", "/dev/repo", "one\ntwo", session="sess", trusted=trusted)
+    )
+
+
+def test_spawn_codex_pastes_after_the_startup_dialogs_and_saves_its_session(
+    mocker, monkeypatch, bracketed_paste, tmux_checked, fresh_activity_db
+):
+    monkeypatch.setenv("PERISCOPE_CODEX_EXEC", "codex")
+    tmux_mock = _mock_screens(mocker, "codex/0.180.0/early", "codex/0.180.0/hooks", "codex/0.180.0/ready")
+    find = mocker.patch.object(agent_processes, "codex_session", side_effect=[None, (SID, "/tmp/rollout.jsonl")])
+
+    out = _spawn_codex()
+
+    assert (out["pid"], out["pane_id"], out["session_id"], out["account"]) == ("kid42", "%9", SID, None)
+    # The command line trusts the folder for this run, and holds no prompt.
+    assert [c.args for c in tmux_mock.call_args_list if c.args[0] == "send-keys"] == [
+        (
+            "send-keys",
+            "-t",
+            "@7",
+            f"""codex -C /tmp/wt {NO_UPDATE} -c 'projects={{"/tmp/wt"={{trust_level="trusted"}}}}'""",
+            "Enter",
+        )
+    ]
+    assert len([c for c in tmux_mock.call_args_list if c.args[0] == "capture-pane"]) == 3
+    bracketed_paste.assert_called_once_with("@7", "one\ntwo")
+    assert [c.args for c in tmux_checked.call_args_list] == [("send-keys", "-t", "@7", "Enter")]
+    find.assert_called_with(4242)
+    # The card's state needs a session that window_view trusts.
+    saved = fresh_activity_db.get_agent_session("%9")
+    assert (saved.provider, saved.session_id, saved.session_path) == ("codex", SID, "/tmp/rollout.jsonl")
+    assert saved.evidence in window_view._TRUSTED_CODEX_BINDING_EVIDENCE
+
+
+@pytest.mark.parametrize("screen", ["early", "trust", "hooks"])
+def test_a_codex_that_asks_something_gets_no_key_and_is_closed(
+    mocker, monkeypatch, bracketed_paste, tmux_checked, screen
+):
+    monkeypatch.setenv("PERISCOPE_CODEX_EXEC", "codex")
+    tmux_mock = _mock_screens(mocker, f"codex/0.180.0/{screen}")
+    monkeypatch.setattr(prompt_spawn, "COMPOSER_WAIT_S", 0.0)
+
+    with pytest.raises(prompt_spawn.SpawnFailed, match="Open Codex once in a terminal"):
+        _spawn_codex(trusted=False)
+    # An untrusted folder is never trusted for Codex.
+    assert [c.args[3] for c in tmux_mock.call_args_list if c.args[0] == "send-keys"] == [
+        f"codex -C /tmp/wt {NO_UPDATE}"
+    ]
+    bracketed_paste.assert_not_called()
+    assert [c.args for c in tmux_checked.call_args_list] == [("kill-window", "-t", "@7")]
+
+
+def test_a_codex_with_no_session_in_time_answers_none(mocker, monkeypatch, fresh_activity_db):
+    _mock_screens(mocker, "codex/0.180.0/ready")
+    mocker.patch.object(agent_processes, "codex_session", return_value=None)
+    monkeypatch.setattr(prompt_spawn, "SESSION_WAIT_S", 0.0)
+    assert _spawn_codex()["session_id"] is None
+    assert fresh_activity_db.get_agent_session("%9") is None

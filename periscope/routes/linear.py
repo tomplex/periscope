@@ -1,13 +1,13 @@
-"""POST /api/linear/start and POST /api/linear/resume — another app on this Mac starts Claude or Antigravity (`agy`)
-on a Linear issue's branch or on a pull request, or opens an issue's Claude session again.
+"""POST /api/linear/start and POST /api/linear/resume — another app on this Mac starts Claude, Antigravity (`agy`)
+or Codex on a Linear issue's branch or on a pull request, or opens an issue's Claude session again.
 
 The route makes the worktree, spawns the `agent` with a prompt through branch_spawn (the spawn path of
 /api/reviews/prepare), and links the Linear issue to the new pane. With no `ticket`, the pane gets no Linear link.
 With `pr` in place of `branch`, it checks the pull request out as `pr-<N>` with ⌘K's PR helper, or fast-forwards the
 worktree already on `pr-<N>` to the PR's head, and links the PR too. Each answer names its `agent`. A spawn answers
-with the new session id (agy's conversation id, or None when agy showed none in time), the email of its Claude account
-(None for agy), and a `warning` when a worktree problem did not stop the start. A `name` labels the new pane and pins
-the label.
+with the new session id (for agy its conversation id; None when agy or Codex showed none in time), the email of its
+Claude account (None for agy and Codex), and a `warning` when a worktree problem did not stop the start. A `name`
+labels the new pane and pins the label.
 A pane of the same agent already on the branch is only reported (mode "existing"): its prompt is never pasted into a
 session that may be busy, and it keeps its name.
 A resume takes a Claude session id and a ticket. It finds the folder where the session started, refuses with the
@@ -20,7 +20,6 @@ Selecting the pane is a separate request (POST /api/select), sent when the user 
 import asyncio
 import os
 import uuid
-from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -29,6 +28,7 @@ from periscope import (
     activity,
     branch_spawn,
     cleanup,
+    config,
     git_pr,
     projects,
     resume,
@@ -55,7 +55,7 @@ class StartBody(BaseModel):
     title: str = ""
     prompt: str = Field(min_length=1)
     name: str = ""  # the new pane's rail label, pinned; empty lets the narrator name it
-    agent: Literal["claude", "antigravity"] = "claude"
+    agent: config.Agent = "claude"
 
 
 @router.post("/api/linear/start")
@@ -85,7 +85,8 @@ async def _start(body: StartBody, repo: str, branch: str, key: tuple[str, str]) 
         path, reused, pr_fields, warning = wt["path"], wt["reused"], {}, wt.get("warning")
     else:
         path, reused, pr_fields, warning = await asyncio.to_thread(_pr_worktree, repo, body.pr, branch)
-    # A fork's code is not the user's, so agy does not trust its worktree, nor one whose fork state GitHub did not give.
+    # A fork's code is not the user's, so no agent gets trust for its worktree, nor for one whose fork state GitHub did
+    # not give.
     trusted = body.pr is None or pr_fields.get("is_fork") is False
     spawned = await branch_spawn.spawn(
         key, path, body.prompt, body.name.strip() or None, agent=body.agent, trusted=trusted
@@ -140,7 +141,7 @@ def _pr_worktree(repo: str, pr: int, branch: str) -> tuple[str, bool, dict, str 
     try:
         meta = projects._resolve_pr_metadata(repo, pr)
     except HTTPException:
-        return path, True, {"linked_pr": pr}, warning  # Fork state unknown: agy gets no trust.
+        return path, True, {"linked_pr": pr}, warning  # Fork state unknown: no trust.
     return path, True, {"linked_pr": pr, "is_fork": bool(meta.get("isCrossRepository"))}, warning
 
 

@@ -344,6 +344,13 @@ def get_agent_session(
         return session_binding_db.get_binding(_conn(), pane_id)
 
 
+def save_agent_session(binding: session_binding_db.AgentSessionBinding) -> None:
+    with _LOCK:
+        c = _conn()
+        session_binding_db.upsert_binding(c, binding)
+        c.commit()
+
+
 def get_session_base(session_id: str) -> tuple[str, str] | None:
     """(repo, base_sha) baseline for a session's diff scope, or None if the
     session started before this feature (or outside a git repo)."""

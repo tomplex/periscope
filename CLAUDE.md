@@ -138,8 +138,8 @@ would double-load every global.
 | `narrator.py` / `rename_ai.py` | Per-pane AI status lines + divergence renames / Anthropic SDK plumbing |
 | `open_ops.py` | Unified-open core (path/branch/PR descriptors → create-or-focus → rail placement); no HTTP |
 | `resume.py` | Guarded Claude `--resume` path (`resume_claude`, `RESUME_SESSION`) shared by `routes/sessions.py`, `routes/linear.py`, and `channels.py` |
-| `prompt_spawn.py` | Spawn Claude or agy in a tmux window with an initial prompt (addressed by `#{window_id}` across waits) |
-| `branch_spawn.py` | Claude or agy with a prompt in a branch's worktree, once per (repo, branch): the spawn path and the one guard that `/api/reviews/prepare` and `/api/linear/start` share |
+| `prompt_spawn.py` | Spawn Claude, agy or Codex in a tmux window with an initial prompt (addressed by `#{window_id}` across waits) |
+| `branch_spawn.py` | Claude, agy or Codex with a prompt in a branch's worktree, once per (repo, branch): the spawn path and the one guard that `/api/reviews/prepare` and `/api/linear/start` share |
 | `updater.py` | Self-update: newest-release check (counts + changelog notes) + detached spawn of `bin/periscope update` |
 | `reviews.py` | Review walkthroughs: on-disk convention under `~/.claude/reviews/<repo>/<slug>`, GitHub-sourced queue (my PRs + review-requested, panes joined on), staleness, comments |
 | `routes/*.py` | One APIRouter per file |
@@ -178,6 +178,10 @@ screens under `tests/fixtures/antigravity/<agy version>/`.
 Capture the new screen there (`tmux capture-pane -p -e`) and add its case to
 `tests/test_panes.py`. The screen stays the source: agy's own conversation
 index trails it by ~30 s.
+
+**A Codex start that fails with "took no prompt" on a signed-in Codex means
+Codex changed its last row**: `panes.codex_composer_ready` reads the screens
+under `tests/fixtures/codex/<version>/`.
 
 ## Conventions
 

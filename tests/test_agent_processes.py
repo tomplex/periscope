@@ -312,3 +312,17 @@ def test_a_pane_with_no_pid_has_no_conversation(mocker):
     run = _lsof(mocker, LSOF)
     assert ap.antigravity_conversation(0) is None
     run.assert_not_called()
+
+
+ROLLOUT = "/Users/me/.codex/sessions/2026/12/30/rollout-2026-12-30T12-00-00-01a2c7db-5282-71f2-9a18-758ac08cf919.jsonl"
+
+
+def test_the_codex_session_is_the_rollout_file_the_panes_codex_holds(mocker):
+    run = _lsof(mocker, f"p201\nn/Users/me/.codex/state_5.sqlite\nn{ROLLOUT}\n")
+    assert ap.codex_session(200) == ("01a2c7db-5282-71f2-9a18-758ac08cf919", ROLLOUT)
+    assert run.call_args.args[0] == ["/usr/sbin/lsof", "-p", "200,201,202", "-Fn"]
+
+
+def test_a_codex_with_no_rollout_file_has_no_session_yet(mocker):
+    _lsof(mocker, "p201\nn/Users/me/.codex/state_5.sqlite\n")
+    assert ap.codex_session(200) is None

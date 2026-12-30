@@ -222,19 +222,16 @@ def _codex_binding(session_id: str):
 
 
 def _write_resume_binding(pane_id: str, session_id: str, path: str) -> None:
-    with sqlite3.connect(str(config.ACTIVITY_DB), timeout=2.0) as conn:
-        session_binding_db.ensure_schema(conn)
-        session_binding_db.upsert_binding(
-            conn,
-            session_binding_db.AgentSessionBinding(
-                pane_id=pane_id,
-                provider="codex",
-                session_id=session_id,
-                session_path=path,
-                updated_at=int(time.time()),
-                evidence="resume-explicit",
-            ),
+    activity.save_agent_session(
+        session_binding_db.AgentSessionBinding(
+            pane_id=pane_id,
+            provider="codex",
+            session_id=session_id,
+            session_path=path,
+            updated_at=int(time.time()),
+            evidence="resume-explicit",
         )
+    )
 
 
 def _delete_resume_binding(pane_id: str) -> None:

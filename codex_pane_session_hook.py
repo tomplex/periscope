@@ -116,8 +116,10 @@ def record(event: HookEvent, *, pane_id: str, db_path: Path) -> None:
                     updated_at=now,
                     # Stage-0 has not yet proven hook/subagent attribution. This
                     # binding is captured for verification but must not be
-                    # treated as authoritative by state reconciliation.
-                    evidence="codex-hook-unverified",
+                    # treated as authoritative by state reconciliation. The
+                    # same session bound by periscope's own start or resume
+                    # keeps its evidence.
+                    evidence=current.evidence if current else "codex-hook-unverified",
                 ),
             )
         session_binding_db.append_hook_event(

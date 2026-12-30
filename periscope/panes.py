@@ -1214,6 +1214,13 @@ def antigravity_composer_shown(content: str) -> bool:
     return _agy_layout(content) is not None
 
 
+def codex_composer_ready(content: str) -> bool:
+    """True when Codex draws its composer and its startup dialogs are over. It draws the composer before them too, and
+    an Enter in its folder-trust dialog trusts the folder. Only the later screen has ` for agents` in its last row."""
+    rows = [row for row in _strip_escapes(content).splitlines() if row.strip()]
+    return bool(rows) and " for agents" in rows[-1] and any(row.startswith("› ") for row in rows)
+
+
 def _agy_state(rows: list[str], top: int, progress: int | None) -> str:
     parts = _AGY_GAP_RE.split(rows[-1].strip())
     hint = parts[0] if len(parts) > 1 and _AGY_FOOTER_RE.match(parts[-1]) else ""
