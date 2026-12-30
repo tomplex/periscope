@@ -47,7 +47,7 @@ _completed_at: dict[str, int] = {}
 _prev_state: dict[str, str | None] = {}
 # When the pane entered needs-input, stamped on that edge and cleared when it
 # leaves. Keyed by pid like `_prev_state`. Published as `needs_since` so a
-# question's age survives a browser reload (Clawd's red bell, 10 minutes in).
+# question's age survives a browser reload (the rail's wait colours, 10 minutes in).
 # Persisted per pid too (window_view): a restart that re-stamped a pane still
 # waiting gave it a new episode, and the native banner keyed on it replayed.
 _needs_since: dict[str, int] = {}

@@ -115,14 +115,6 @@ class UIPatch(BaseModel):
     # The lean layout's blip column: wide or narrow.
     blip_column_wide: bool | None = None
     blip_tile_fields: BlipTileFields | None = None
-    # Clawd's day log, the local "YYYY-MM-DDTHH:MM" a PR last merged / usage
-    # last went furious: the header tamagotchi's evening follows what happened
-    # today, and /api/state can't say when a PR merged, only that it has. The
-    # minute decides which half hours the verdict can still book. One key per
-    # kind: update_ui merges only at the top level, so a nested dict written
-    # from one window's stale cache dropped the other kind's note.
-    clawd_merged: str | None = None
-    clawd_furious: str | None = None
     # Local "YYYY-MM-DD" for which the morning idle-close toast was dismissed.
     morning_toast_dismissed_date: str | None = None
     # Settings → Tamagotchi: one of TAMA_CRITTERS. Declared, or Pydantic drops
@@ -165,9 +157,6 @@ def patch_prefs_ui(body: UIPatch):
         for pid, mode in patch["detail_mode_by_pid"].items():
             if mode not in ("terminal", "transcript"):
                 raise HTTPException(400, f"invalid detail_mode for {pid!r}: {mode!r}")
-    for key in ("clawd_merged", "clawd_furious"):
-        if key in patch and not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", patch[key]):
-            raise HTTPException(400, f"invalid {key}: {patch[key]!r}")
     if "morning_toast_dismissed_date" in patch and not re.fullmatch(
         r"\d{4}-\d{2}-\d{2}", patch["morning_toast_dismissed_date"]
     ):
@@ -176,10 +165,7 @@ def patch_prefs_ui(body: UIPatch):
     for key in ("rail_width", "side_width"):
         if key in patch and not 100 <= patch[key] <= 4000:
             raise HTTPException(400, f"invalid {key}: {patch[key]!r}")
-    # Every open window notes Clawd's day from its own prefs cache, loaded at
-    # boot: the day's first note stands, so one that missed it can't move the
-    # minute the evening was booked from; it adopts it from the reply.
-    update_ui(patch, writer=writer, first_of_day=("clawd_merged", "clawd_furious"))
+    update_ui(patch, writer=writer)
     from periscope.store import get_ui
 
     return {"ok": True, "ui": get_ui()}
