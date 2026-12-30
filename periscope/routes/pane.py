@@ -8,6 +8,7 @@ Mostly an aggregator over already-cached subsystems.
 import os
 import re
 import time
+import uuid
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -30,7 +31,7 @@ from periscope.session_status import pane_claude_pids, session_state_for
 from periscope.store import get_window, linear_team_keys, set_window_fields
 from periscope.tabs import activate_tab, close_tab, open_tab
 from periscope.tmux import _ANSI_SGR_RE, capture, pane_meta, tmux, window_identity
-from periscope.turns import get_turns_for_pane, session_id_for_pane
+from periscope.turns import get_turns_for_pane, session_id_for_pane, session_work
 
 router = APIRouter()
 
@@ -139,6 +140,13 @@ def pane(session: str, index: int, lines: int = 200):
         **git,
         **pr,
     }
+
+
+@router.get("/api/pane/work")
+def pane_work(session_id: uuid.UUID):  # a UUID, because it becomes a file pattern
+    """What a Claude session does now, for the critter. The page asks every
+    second, so this reads files only and starts no process."""
+    return {"work": session_work(str(session_id))}
 
 
 @router.get("/api/pane/turns")
