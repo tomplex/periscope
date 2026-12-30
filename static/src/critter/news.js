@@ -170,6 +170,8 @@ export function newsTeller() {
       say({ is: "compacted", id: COMPACTION, isDone: false });
       isCompacting = false;
     }
+    // It says which silly thing the critter does while it thinks.
+    if (pane.spinner && pane.spinner !== last?.spinner && !compacts) say({ is: "word", word: pane.spinner });
     if (!!pane.plan_mode !== !!last?.plan_mode) say({ is: "planMode", isPlanning: !!pane.plan_mode });
     if (pane.context_pct != null && pane.context_pct !== last?.context_pct) say({ is: "fills", full: pane.context_pct / 100 });
   };

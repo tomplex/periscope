@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FRAME_MS } from "../engine/motion";
+import { SILLIES } from "../engine/thoughts";
 import { openSession } from "../session";
 import { dutyWords } from "../words";
 import { seeded } from "./stories";
@@ -75,6 +76,16 @@ test("a response from its prompt to its end", () => {
   p.lasts(8);
   expect(p.text()).toBe("Idle 8s");
   expect(p.scenes).toEqual(["idle", "ponder", "read", "command", "reply", "done", "idle"]);
+});
+
+test("Claude's working word chooses the silly thought", () => {
+  const sillyFor = (spinner) => {
+    Math.random.mockReturnValue(0); // each thought is a silly one
+    const p = new Pane().open();
+    p.says({ ...works, spinner }, asked, { is: "tool", id: "a", name: "Read" }, { is: "tool_over", id: "a" }).lasts(3);
+    return SILLIES[p.critter.live().doing.silly].id;
+  };
+  expect([sillyFor("Juggling"), sillyFor("Noodling")]).toEqual(["juggle", "tangle"]);
 });
 
 test("the time of a thought does not count from a prompt that waited", () => {

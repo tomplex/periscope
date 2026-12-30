@@ -156,6 +156,13 @@ test("without its transcript a session has nobody at work and nothing in the bac
   expect(news).toContainEqual({ is: "listed", all: [] });
 });
 
+test("Claude's working word, when it changes", () => {
+  const says = (spinner) => look([asked()], { state: "working", spinner });
+  expect(lastOf(says(null), says("Juggling"))).toEqual([{ is: "word", word: "Juggling" }]);
+  expect(lastOf(says("Juggling"), says("Juggling"))).toEqual([]);
+  expect(lastOf(says("Juggling"), says(null))).toEqual([]);
+});
+
 test("plan mode and the context, when they change", () => {
   const plans = { state: "idle", plan_mode: true, context_pct: 83 };
   expect(lastOf(look([], idle), look([], plans))).toEqual([{ is: "planMode", isPlanning: true }, { is: "fills", full: 0.83 }]);
