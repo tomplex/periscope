@@ -46,12 +46,19 @@ test("only a critter taller than Clawd shows above his space, whole at the top o
   for (const id of ["faradaysie", "scope"]) expect(highest(id), id).toBeLessThan(-4);
 });
 
-test.each(["clawd", ...Object.keys(critters)])("the sprout grows on the head of %s, not in the air", (id) => {
+test.each(["clawd", ...Object.keys(critters)])("the sprout grows on the head of %s in every frame, not in the air", (id) => {
   playedBy(id);
-  const parts = film("arrive-sprout")[33];
-  const [x, y, w, h] = parts.find(([, , wide, tall, colour]) => colour === GREEN && wide === 2 && tall > 4);
-  const foot = y + h;
-  const isUnderIt = ([px, py, pw, ph, colour]) =>
-    colour !== GREEN && colour !== "#00000000" && px < x + w && px + pw > x && py <= foot && py + ph > foot;
-  expect(parts.some(isUnderIt)).toBe(true);
+  film("arrive-sprout").slice(24, 51).forEach((parts, i) => {
+    const body = parts.find(([, , w, h]) => w === 24 && h > 4);
+    const stem = parts.filter(([, , w, , colour]) => colour === GREEN && w === 2);
+    if (!body || stem.length === 0) return; // he is still on his way up, or it is gone
+    const [, head] = body;
+    const [[x]] = stem;
+    const column = parts.filter(([px, , w, , colour]) => colour !== "#00000000" && px < x + 2 && px + w > x);
+    const top = Math.min(...stem.filter(([px]) => px === x).map(([, y]) => y));
+    let empty = 0;
+    for (let y = top; y < head; y += 0.5) if (!column.some(([, py, , h]) => py <= y && py + h > y)) empty += 0.5;
+    // Half a unit is the rounding of the original.
+    expect(empty, `frame ${i + 24}`).toBeLessThanOrEqual(0.5);
+  });
 });

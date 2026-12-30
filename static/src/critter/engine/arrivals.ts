@@ -117,13 +117,15 @@ const sprouts = (t: number): void => {
   const down = hidden() * (1 - ease(t, 22, 31)) - 3 * arc(t, 28, 38)
   const squash = 2.5 * arc(t, 37, 43)
   const small = 1 - ease(t, 47, 53)
-  if (t > 21) him({ down, squash, ey: t > 38 && t < 47 ? -2 : 0, look: t > 45 && t < 48 ? 'shut' : 'open' })
   // A sprout, which turns out to be growing on his head.
   const above = (from: number): number => dressed.hat?.over(from, from + 2) ?? 0
   // It keeps clear of a periscope, which is taller than its stem.
   const x = above(14) - above(11) > 7 ? 17 : 23
   const foot = t > 21 ? Math.min(48, 28 + squash - above(x - 12) + down) : 48
   const tall = 7 * ease(t, 0, 7) * small
+  // Behind him it goes on down to where Clawd's head is, through antennas and when he is squashed.
+  if (tall >= 1 && t > 21) r(x, foot, 2, above(x - 12), GREEN)
+  if (t > 21) him({ down, squash, ey: t > 38 && t < 47 ? -2 : 0, look: t > 45 && t < 48 ? 'shut' : 'open' })
   if (tall < 1) return
   const sway = t > 12 && t < 23 ? Math.round(Math.sin(t * 0.9) * 1.2) : 0
   r(x, foot - tall, 2, tall, GREEN)
