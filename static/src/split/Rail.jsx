@@ -43,7 +43,7 @@ import { ActivitySection, NextQueue, PinnedSection } from "./AttentionSections.j
 import { alertItems, nextEntries, selectReview, selectReviewsQueue, waitingSince } from "./alertFeed.js";
 import { buildActivity, paneBlip, resolvePinned } from "./attention.js";
 import { freezeLatch, releaseFreeze, useFrozenRows } from "./layoutFreeze.js";
-import { closeLeanRail, LEAN } from "./panels.js";
+import { closeLeanRail, LEAN, railHidden } from "./panels.js";
 import { openPaneMenu, openPaneMenuAtEvent } from "./PaneMenu.jsx";
 import { BranchRow, PaneRow, ReviewRow, TrackRow } from "./RailRows.jsx";
 import { handleRailKeyDown, resolveActiveRowKey } from "./railNav.js";
@@ -680,7 +680,7 @@ export function Rail() {
                 : <>No panes found. Press <code>⌘K</code> to start one.</>}
           </div>
         </div>
-        {!LEAN && (
+        {!LEAN && !railHidden.value && (
           <div class="rail-critter-dock">
             <Tamagotchi />
           </div>
@@ -823,7 +823,8 @@ export function Rail() {
           />
         </div>
       </div>
-      {!LEAN && (
+      {/* A hidden rail stays mounted, and the critter is in the header then. */}
+      {!LEAN && !railHidden.value && (
         <div class="rail-critter-dock">
           <Tamagotchi />
         </div>
