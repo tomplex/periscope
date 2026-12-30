@@ -2587,7 +2587,7 @@ def test_parse_pane_question_extracts_final_paragraph_of_soft_question_without_c
 @pytest.mark.parametrize(
     "above, footer, writing, plan_mode",
     [
-        # Live 2.1.x screens (THI-513): the spinner line goes away while an answer streams.
+        # Live 2.1.x screens: the spinner line goes away while an answer streams.
         ("⏺ Canals", "⏸ plan mode on (shift+tab to cycle) · esc to interrupt · ← 2 agents", True, True),
         ("⏺ Canals", "⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt", True, False),
         (
@@ -2604,6 +2604,14 @@ def test_parse_pane_reads_writing_and_plan_mode_from_the_footer(above, footer, w
     rule = "─" * 90
     parsed = parse_pane(f"{above}\n\n{rule}\n❯\xa0\n{rule}\n  📁 repo 🌿 main\n  {footer}\n")
     assert (parsed["agent"], parsed["writing"], parsed["plan_mode"]) == ("claude", writing, plan_mode)
+
+
+def test_parse_pane_reads_the_spinner_above_a_task_list_and_a_long_draft():
+    tasks = "\n".join(f"  ◻ Task {n}" for n in range(8))
+    draft = "\n".join(f"  line {n} of a draft" for n in range(8))
+    screen = f"✽ Perambulating… (7s)\n{tasks}\n\n{NAMED_RULE}\n❯ a draft\n{draft}\n{RULE}\n  ⏵⏵ auto mode on · esc to interrupt\n"
+    parsed = parse_pane(screen)
+    assert (parsed["spinner"], parsed["writing"]) == ("Perambulating", False)
 
 
 def test_parse_pane_names_a_compaction_in_the_spinner():

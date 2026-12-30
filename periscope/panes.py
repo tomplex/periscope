@@ -903,11 +903,11 @@ def _detect_composer(content: str) -> bool:
     return bool(rows) and rows[0][1].lstrip().startswith(("❯", "!"))
 
 
-def _last_rule_index(lines: list[str]) -> int:
+def _last_rule_index(lines: list[str], rule: re.Pattern[str] = DIALOG_RULE_RE) -> int:
     """Index of the last full-width rule in `lines`, the composer's lower one
     when _detect_composer found it; -1 when there is none."""
     for i in range(len(lines) - 1, -1, -1):
-        if DIALOG_RULE_RE.match(_strip_escapes(lines[i])):
+        if rule.match(_strip_escapes(lines[i])):
             return i
     return -1
 
@@ -1312,7 +1312,8 @@ def parse_pane(content: str) -> dict:
     body = lines[: _last_rule_index(lines) + 1] if composer else lines
     footer = "\n".join(lines[len(body) :])
 
-    spinner = _detect_spinner(body)
+    # Without the composer, where a long draft would use up the rows that it reads.
+    spinner = _detect_spinner(body[: _last_rule_index(body[:-1], _COMPOSER_TOP_RE)] if composer else body)
 
     # A permission dialog's footer ("Esc to cancel · Tab to amend" in 2.1.280)
     # is outside NEEDS_INPUT_FOOTER_RE's family, so it's read by its own shape
