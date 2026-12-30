@@ -520,12 +520,26 @@ def test_session_work_says_what_arrived_while_claude_worked(session):
     ]
 
 
+def test_session_work_keeps_what_two_notes_in_a_row_say(session):
+    notes = [_asks(_note((id, how)), "task-notification") for id, how in (("b1", "failed"), ("b2", "completed"))]
+    by_note = {"is": "asked", "by": "note"}
+    b1, b2 = {"is": "over", "id": "b1", "how": "failed"}, {"is": "over", "id": "b2", "how": "completed"}
+    assert _events(session(_asks(), _said(_text("Done.")), _ENDED, *notes)) == [b1, by_note, b2]
+    assert _events(session(_asks(), notes[0], _said(_text("It failed.")), notes[1])) == [by_note, b2]
+
+
+def test_session_work_a_queued_prompt_after_the_end_starts_a_response(session):
+    work = session(_asks(), _said(_text("Done.")), _ENDED, _queued("next"), _call("Read"))
+    assert _events(work) == [_ASKED, {"is": "tool", "id": "t1", "name": "Read"}]
+
+
 def test_session_work_tells_a_failed_command_from_other_errors(session):
     def over(text, **extra):
         return _events(session(_asks(), _call("Bash"), {**_result(text=text, is_error=True), **extra}))[-1]
 
     assert over("Exit code 1\nboom") == {"is": "tool_over", "id": "t1", "failed": True}
     assert over("String to replace not found") == {"is": "tool_over", "id": "t1"}
+    assert over("Exit code 137\n[Request interrupted by user]") == {"is": "tool_over", "id": "t1"}
     assert over("no", toolDenialKind="user-rejected") == {"is": "tool_over", "id": "t1", "denied": True}
 
 
@@ -582,6 +596,11 @@ def test_session_work_lists_what_still_runs_in_the_background(session, monkeypat
     # A resume is a new process: what the old one left running is gone.
     resumed = {"type": "attachment", "attachment": {"type": "hook_success", "hookName": "SessionStart:resume"}}
     assert session(*started, resumed)["background"] == []
+
+
+def test_session_work_lists_a_persistent_monitor_past_its_time_limit(session):
+    watch = _result(result={"taskId": "m1", "timeoutMs": 60_000, "persistent": True})
+    assert session(_asks(), _call("Monitor"), watch)["background"] == [{"id": "m1", "kind": "watch"}]
 
 
 def test_session_work_keeps_what_started_before_its_reach(session, monkeypatch):

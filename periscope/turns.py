@@ -571,7 +571,9 @@ def _work_from(transcript: Path, last: _Work | None) -> _Work:
 
                 if what == "asked" and not (is_responding and event.get("meanwhile")):
                     event.pop("meanwhile", None)
-                    events.clear()
+                    # Two notes can come before Claude answers: what the first one said is over stays.
+                    is_answered = not is_responding or any(e["is"] in ("tool", "text", "error") for e in events)
+                    events = [] if is_answered else [e for e in events if e["is"] == "over"]
                     is_responding = True
                 elif what in ("tool", "tool_over", "text") and not is_responding:
                     # Claude answers a `!` command, which is no prompt, or the prompt is too far back.
