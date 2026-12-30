@@ -423,7 +423,7 @@ _ASKED_BY = {"task-notification": "note", "peer": "agent", "channel": "session"}
 class _Work(NamedTuple):
     transcript: Path
     events: list[dict]
-    # id -> kind and, for a monitor with a time limit, when that is over.
+    # id -> kind and, for a monitor's time limit or a reminder, when that is over.
     background: dict[str, tuple[str, float | None]]
     resumed_at: float
 
@@ -459,11 +459,16 @@ def _tool_over(ev: dict, block: dict, call: dict, subagents: set[str]) -> Iterat
         yield {"is": "sent", "to": None}
     elif name == "TaskStop" and result.get("task_id"):
         yield {"is": "over", "id": result["task_id"], "how": "stopped"}
+    elif name == "CronDelete" and not is_error:
+        yield {"is": "over", "id": (call.get("input") or {}).get("id"), "how": "stopped"}
     elif name == "Monitor" and result.get("taskId"):
-        lasts = None if result.get("persistent") else result.get("timeoutMs")
-        yield {"is": "background", "id": result["taskId"], "kind": "watch", "lasts": lasts}
+        ends = None if result.get("persistent") else (_row_time(ev) or 0) + (result.get("timeoutMs") or 0) / 1000
+        yield {"is": "background", "id": result["taskId"], "kind": "watch", "until": ends}
+    elif name == "CronCreate" and result.get("id"):
+        fires = None if result.get("recurring") else (result.get("nextFireAt") or 0) / 1000
+        yield {"is": "background", "id": result["id"], "kind": "loop" if fires is None else "reminder", "until": fires}
     elif result.get("backgroundTaskId"):
-        yield {"is": "background", "id": result["backgroundTaskId"], "kind": "command", "lasts": None}
+        yield {"is": "background", "id": result["backgroundTaskId"], "kind": "command", "until": None}
 
 
 def _row_events(ev: dict, calls: dict[str, dict], subagents: set[str]) -> Iterator[dict]:
@@ -484,6 +489,8 @@ def _row_events(ev: dict, calls: dict[str, dict], subagents: set[str]) -> Iterat
             yield {"is": "ended", "how": "answer"}
         elif subtype == "compact_boundary":
             yield {"is": "compacted"}
+        elif subtype == "scheduled_task_fire":
+            yield {"is": "asked", "by": "schedule"}
     elif kind in ("assistant", "user"):
         message = ev.get("message") or {}
         content = message.get("content")
@@ -528,8 +535,7 @@ def _work_from(transcript: Path) -> _Work:
                 work = work._replace(resumed_at=at)
                 continue
             if what == "background":
-                lasts = event.pop("lasts")
-                work.background[event["id"]] = (event["kind"], at + lasts / 1000 if lasts else None)
+                work.background[event["id"]] = (event["kind"], event.pop("until"))
             elif what == "over":
                 work.background.pop(event["id"], None)
 
@@ -551,27 +557,52 @@ def _subagent_metas(transcript: Path) -> list[Path]:
     return sorted(transcript.with_suffix("").glob("subagents/agent-*.meta.json"))
 
 
+def _wrote_after(transcript: Path, since: float) -> bool:
+    try:
+        return transcript.stat().st_mtime > since
+    except OSError:
+        return False
+
+
 def _subagents_at_work(transcript: Path, since: float) -> list[dict]:
-    """The session's subagents that have not finished and wrote after `since`."""
+    """The session's subagents that have not finished and wrote after `since`,
+    then those of its workflow runs, which only the run's journal says are done."""
     out = []
     for meta in _subagent_metas(transcript):
         stem = meta.name[: -len(".meta.json")]
+        # The time first: a session can have more than a hundred old ones.
+        if not _wrote_after(meta.with_name(f"{stem}.jsonl"), since):
+            continue
         try:
-            # The time first: a session can have more than a hundred old ones.
-            if meta.with_name(f"{stem}.jsonl").stat().st_mtime <= since:
-                continue
             said = json.loads(meta.read_text())
         except (OSError, ValueError):
             continue
         if said.get("finished") is not True:
             out.append({"id": stem[len("agent-") :], "parent": said.get("parentAgentId")})
+
+    session = transcript.with_suffix("")
+    for run in sorted(session.glob("subagents/workflows/*")):
+        if (session / "workflows" / f"{run.name}.json").exists():  # written when the run is over
+            continue
+        at_work, done = {}, set()
+        for row in _events_from_end(run / "journal.jsonl"):
+            subagent_id = row.get("agentId")
+            if row.get("type") == "result":
+                done.add(subagent_id)
+            elif row.get("type") == "started" and subagent_id not in done:
+                at_work[subagent_id] = True
+        out += [
+            {"id": subagent_id, "parent": None, "run": run.name}
+            for subagent_id in reversed(at_work)
+            if _wrote_after(run / f"agent-{subagent_id}.jsonl", since)
+        ]
     return out
 
 
 def session_work(session_id: str) -> dict | None:
     """What the session does: the events of its last response, its subagents at
-    work, and its commands and monitors that still run. None without a
-    transcript. Reads files only, since the page asks every second."""
+    work, and its commands, monitors and reminders that still run or wait. None
+    without a transcript. Reads files only, since the page asks every second."""
     work = _cached_session_read(_work_cache, session_id, _work_from)
     if work is None:
         return None

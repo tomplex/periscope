@@ -424,8 +424,8 @@ def _asks(text="go", kind="human", **extra):
     return {**_prompt(text), "origin": {"kind": kind}, **extra}
 
 
-def _call(name, id="t1", **given):
-    return _said({"type": "tool_use", "id": id, "name": name, "input": given})
+def _call(name, tool_id="t1", **given):
+    return _said({"type": "tool_use", "id": tool_id, "name": name, "input": given})
 
 
 def _result(id="t1", text="ok", result=None, **extra):
@@ -614,6 +614,50 @@ def test_session_work_forgets_the_subagents_of_the_process_before_a_resume(sessi
     resumed = {"type": "attachment", "attachment": {"type": "hook_success", "hookName": "SessionStart:resume"}}
     assert session(_asks())["subagents"] == [{"id": "a1", "parent": None}]
     assert session(_asks(), resumed)["subagents"] == []
+
+
+def test_session_work_lists_a_workflows_subagents_until_the_run_is_over(session, monkeypatch):
+    monkeypatch.setattr(turns.time, "time", lambda: _epoch(2026, 12, 29, 12))
+    run = session.subagents / "workflows" / "wf_1"
+    run.mkdir(parents=True)
+    rows = [{"type": "launched"}, *({"type": "started", "agentId": id} for id in ("a1", "a2", "a3"))]
+    rows.append({"type": "result", "agentId": "a2", "result": "a text"})
+    _transcript(run, *rows, name="journal.jsonl")
+    for id, age_s in (("a1", 5), ("a2", 5), ("a3", 3601)):
+        transcript = run / f"agent-{id}.jsonl"
+        transcript.write_text("{}\n")
+        os.utime(transcript, (_epoch(2026, 12, 29, 12) - age_s,) * 2)
+    assert session(_asks())["subagents"] == [{"id": "a1", "parent": None, "run": "wf_1"}]
+
+    (session.subagents.parent / "workflows").mkdir()
+    (session.subagents.parent / "workflows" / "wf_1.json").write_text("{}")
+    assert turns.session_work(_SID)["subagents"] == []
+
+
+def test_session_work_says_when_a_reminder_goes_off(session):
+    fired = {"type": "system", "subtype": "scheduled_task_fire"}
+    prompt = {**_prompt("the reminder's text"), "isMeta": True, "promptSource": "system"}
+    work = session(_asks(), _ENDED, fired, prompt, _call("Read"))
+    assert _events(work) == [{"is": "asked", "by": "schedule"}, {"is": "tool", "id": "t1", "name": "Read"}]
+
+
+def test_session_work_lists_the_reminders_that_wait(session, monkeypatch):
+    at = _epoch(2026, 12, 29, 10)
+    monkeypatch.setattr(turns.time, "time", lambda: at + 60)
+    once = {"id": "r1", "recurring": False, "nextFireAt": (at + 120) * 1000}
+    often = {"id": "r2", "recurring": True, "nextFireAt": (at + 120) * 1000}
+    rows = [
+        _asks(),
+        _call("CronCreate", "t1"),
+        _result("t1", result=once),
+        _call("CronCreate", "t2"),
+        _result("t2", result=often),
+    ]
+    assert session(*rows)["background"] == [{"id": "r1", "kind": "reminder"}, {"id": "r2", "kind": "loop"}]
+    monkeypatch.setattr(turns.time, "time", lambda: at + 121)
+    assert turns.session_work(_SID)["background"] == [{"id": "r2", "kind": "loop"}]
+    deleted = [_call("CronDelete", "t3", id="r2"), _result("t3", result={"id": "r2"})]
+    assert session(*rows, *deleted)["background"] == []
 
 
 def test_session_work_never_gives_a_text_a_command_or_a_path(session):

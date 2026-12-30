@@ -147,8 +147,17 @@ pane, in the colour of its state.
 
 `/api/state` gives `state`, `needs_since`, `completed_at`, `api_error`,
 `api_error_code`, `pending_permission`, `context_pct`, the PR fields and
-`walls`. Each pane gets one new field, `session_id`, which `build_window_view`
-already looks up.
+`walls`. Each pane gets three new fields:
+
+- `session_id`, which `build_window_view` already looks up.
+- `writing`: the screen has no spinner line, and its footer still says "esc to
+  interrupt". That is how a pane looks while an answer streams. The session
+  file gets the text only when it is complete.
+- `plan_mode`: the footer says "plan mode on".
+
+A compaction shows only on the screen too: `spinner` is then `Compacting`. One
+that Claude Code prepared in advance takes 0.03 s and shows nothing; that was
+94 of 151. The others took 41 to 77 s.
 
 ### New: `GET /api/pane/work?session_id=<uuid>`
 
@@ -165,7 +174,7 @@ tabs, and it does not know which pane each tab shows.
       {"at": 1798592073.2, "is": "tool_over", "id": "toolu_01…", "failed": true}
     ],
     "subagents": [{"id": "a1b2…", "parent": null}],
-    "background": [{"id": "b3c4…", "kind": "command"}]
+    "background": [{"id": "b3c4…", "kind": "command"}]  // or watch, reminder, loop
   }
 }
 ```
@@ -174,12 +183,12 @@ tabs, and it does not know which pane each tab shows.
 
 | `is` | Other fields | Row |
 |---|---|---|
-| `asked` | `by`: `person`, `session`, `agent` or `note`; `meanwhile` | A prompt, or one that arrived while Claude worked |
+| `asked` | `by`: `person`, `session`, `agent`, `note` or `schedule`; `meanwhile` | A prompt, or one that arrived while Claude worked |
 | `tool` | `id`, `name` | A `tool_use` block |
 | `tool_over` | `id`, `failed`, `denied` | Its `tool_result` |
 | `text` | | A text block of an answer |
 | `sent` | `to`: a subagent's id, or `null` for another session | A message that arrived |
-| `background` | `id`, `kind`: `command` or `watch` | A command or a monitor that goes on |
+| `background` | `id`, `kind`: `command`, `watch`, `reminder` or `loop` | A command or a monitor that goes on, a reminder that waits |
 | `news` | `id` | A note about a monitor that goes on |
 | `over` | `id`, `how`: `completed`, `failed` or `stopped` | A note that something in the background ended |
 | `retry` | | A request that failed and that Claude Code repeats |
@@ -191,7 +200,10 @@ An `error` does not end the response: Claude mostly goes on by itself within
 seconds. If the pane's state then says `idle`, the page ends it.
 
 - `subagents`: the ones at work now.
-- `background`: the commands and monitors that still run.
+- One of a workflow's subagents also has its `run`. The run's `journal.jsonl`
+  says which of them are done, because their `meta.json` does not.
+- `background`: the commands and monitors that still run, and the reminders
+  that wait.
 - `{"work": null}` when the session has no transcript.
 
 `turns.session_work` builds the answer:
@@ -314,5 +326,8 @@ interruption.
 - Costumes and their schedule, the drawings for a text terminal, and
   busy-clawd's own settings.
 - A message from your phone: no session file of the last 14 days has one.
+- The two pictures for Claude's safeguards: no example of such a stop. The
+  engine knows them, but nothing sets them off yet.
+- A wait that `/loop` sets with `ScheduleWakeup`: no example either.
 - Tool acts for Codex and Antigravity: their data is not checked.
 - A later version of busy-clawd does not arrive by itself. The folder is a copy.
