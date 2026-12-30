@@ -713,6 +713,7 @@ def build_window_view(
         "acted_at": acked,
         "completed_at": completed,
         "needs_since": needs_since,
+        "session_id": sid,
         # What a done banner says: the reply, from the transcript, where
         # last_line is the screen's guess (THI-416). Only a done pane notifies,
         # and a working pane's file grows every poll.
