@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { playedBy } from "../engine/critter";
 import critters from "../engine/critters.json";
-import { CLAY } from "../engine/pixels";
+import { CLAY, GREEN } from "../engine/pixels";
 import clawdFrames from "./clawdFrames.json";
 import { checksum, film, S, seeded } from "./stories";
 
@@ -44,4 +44,14 @@ test("only a critter taller than Clawd shows above his space, whole at the top o
   };
   expect(highest("clawd")).toBeGreaterThanOrEqual(0);
   for (const id of ["faradaysie", "scope"]) expect(highest(id), id).toBeLessThan(-4);
+});
+
+test.each(["clawd", ...Object.keys(critters)])("the sprout grows on the head of %s, not in the air", (id) => {
+  playedBy(id);
+  const parts = film("arrive-sprout")[33];
+  const [x, y, w, h] = parts.find(([, , wide, tall, colour]) => colour === GREEN && wide === 2 && tall > 4);
+  const foot = y + h;
+  const isUnderIt = ([px, py, pw, ph, colour]) =>
+    colour !== GREEN && colour !== "#00000000" && px < x + w && px + pw > x && py <= foot && py + ph > foot;
+  expect(parts.some(isUnderIt)).toBe(true);
 });

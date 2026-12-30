@@ -119,18 +119,21 @@ const sprouts = (t: number): void => {
   const small = 1 - ease(t, 47, 53)
   if (t > 21) him({ down, squash, ey: t > 38 && t < 47 ? -2 : 0, look: t > 45 && t < 48 ? 'shut' : 'open' })
   // A sprout, which turns out to be growing on his head.
-  const foot = t > 21 ? Math.min(48, 28 + squash - tallest() + down) : 48
+  const above = (from: number): number => dressed.hat?.over(from, from + 2) ?? 0
+  // It keeps clear of a periscope, which is taller than its stem.
+  const x = above(14) - above(11) > 7 ? 17 : 23
+  const foot = t > 21 ? Math.min(48, 28 + squash - above(x - 12) + down) : 48
   const tall = 7 * ease(t, 0, 7) * small
   if (tall < 1) return
   const sway = t > 12 && t < 23 ? Math.round(Math.sin(t * 0.9) * 1.2) : 0
-  r(23, foot - tall, 2, tall, GREEN)
+  r(x, foot - tall, 2, tall, GREEN)
   const wide = Math.round(5 * ease(t, 6, 12) * small)
   if (wide < 1) return
-  r(23 - wide + sway, foot - tall - 1, wide, 2, MINT)
-  r(25 + sway, foot - tall - 2, wide, 2, GREEN)
+  r(x - wide + sway, foot - tall - 1, wide, 2, MINT)
+  r(x + 2 + sway, foot - tall - 2, wide, 2, GREEN)
   if (wide > 3 && !paint.isCoarse) {
-    r(22 - wide + sway, foot - tall - 2, 2, 2, MINT)
-    r(24 + wide + sway, foot - tall - 3, 2, 2, GREEN)
+    r(x - 1 - wide + sway, foot - tall - 2, 2, 2, MINT)
+    r(x + 1 + wide + sway, foot - tall - 3, 2, 2, GREEN)
   }
 }
 
