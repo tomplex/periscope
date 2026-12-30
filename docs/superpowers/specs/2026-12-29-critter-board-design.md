@@ -174,7 +174,7 @@ tabs, and it does not know which pane each tab shows.
 
 | `is` | Other fields | Row |
 |---|---|---|
-| `asked` | `by`: `person`, `session`, `agent`, `note` or `schedule`; `meanwhile` | A prompt, or one that arrived while Claude worked |
+| `asked` | `by`: `person`, `session`, `agent` or `note`; `meanwhile` | A prompt, or one that arrived while Claude worked |
 | `tool` | `id`, `name` | A `tool_use` block |
 | `tool_over` | `id`, `failed`, `denied` | Its `tool_result` |
 | `text` | | A text block of an answer |
@@ -183,9 +183,12 @@ tabs, and it does not know which pane each tab shows.
 | `news` | `id` | A note about a monitor that goes on |
 | `over` | `id`, `how`: `completed`, `failed` or `stopped` | A note that something in the background ended |
 | `retry` | | A request that failed and that Claude Code repeats |
-| `error` | `why`: Claude Code's own word | The error that ended a response |
-| `ended` | `how`: `answer`, `aborted` or `error` | The end of a response |
+| `error` | `why`: Claude Code's own word | A request that failed for good |
+| `ended` | `how`: `answer` or `aborted` | The end of a response |
 | `compacted` | | The end of a compaction |
+
+An `error` does not end the response: Claude mostly goes on by itself within
+seconds. If the pane's state then says `idle`, the page ends it.
 
 - `subagents`: the ones at work now.
 - `background`: the commands and monitors that still run.
@@ -200,6 +203,8 @@ tabs, and it does not know which pane each tab shows.
 - It reads `<session>/subagents/agent-*.meta.json`. A subagent works when
   `finished` is not true **and** its transcript changed in the last hour. It
   checks the time first, so that old files cost no read.
+- `SessionStart:resume` marks a new process. Background work and subagents from
+  before it are gone.
 - It starts no process: no `tmux`, no `ps`. For that reason it does not give
   the live state, which stays with `/api/state`.
 - It returns names, ids and times only. It never returns a command, a path or
