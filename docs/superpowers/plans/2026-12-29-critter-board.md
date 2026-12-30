@@ -143,16 +143,17 @@ The page has 163 pictures. All of them play in the prototype, with all seven cri
 
 ## Task 9: Prove it and open the PR
 
-- [ ] Full `bin/check`, `pytest` and `npm test`, compared with the baseline.
-- [ ] One real session on the dev server, with each group of tools, subagents, messages, a background command and an interruption.
-- [ ] The macOS app: look at it, and compare its memory over one hour with today's version.
-- [ ] One independent code review, then I fix what is real.
+- [x] Full `bin/check`, `pytest` and `npm test`, compared with the baseline.
+- [x] One real session on the dev server, with each group of tools, subagents, messages, a background command and an interruption.
+- [ ] The macOS app: look at it after the deploy.
+- [x] The memory of the page in the app's web view (WKWebView), against today's version.
+- [x] One independent code review, then I fix what is real.
 - [ ] I ask you, then push and open the PR.
 
 ## Risks
 
 - The engine is other people's code. We own our copy: a later version of busy-clawd does not arrive by itself.
-- The macOS app leaks graphics memory when it redraws. A canvas that moves can add to that. I have not measured it. Task 9 does.
+- The macOS app leaks graphics memory when it redraws. Measured: the canvas does not add to that. The time in the text line did, because of its web font; it uses a system font now (`docs/tauri-shell.md`).
 - The poll asks once a second, so the critter can be up to one second late.
 - Claude Code does not document its session files. If they change, a motion can stop, or a mini can stay for up to one hour.
 - The old scenes go away, with most of the 3950 lines in their five test files. Task 8 has its own commits, so `git revert` brings a part back.
