@@ -1,30 +1,18 @@
-// The merge watch's side effect (clawdWatch.js): a PR seen going open →
-// merged books the evening's pint, noted once, with the minute it was seen.
-import { afterEach, describe, expect, it, vi } from "vitest";
+// The merge watch (clawdWatch.js): a PR seen going open → merged is one party, and one you have
+// seen stays for the critter that plays it.
+import { expect, it } from "vitest";
+import { windows } from "../../store.js";
+import { mergeParties, seeParty, startClawdWatch } from "../clawdWatch.js";
 
-vi.mock("../../prefs.js", () => ({ noteClawdDay: vi.fn() }));
-const { noteClawdDay } = await import("../../prefs.js");
-const { windows } = await import("../../store.js");
-const { mergeParties, startClawdWatch } = await import("../clawdWatch.js");
-const { noteKey } = await import("../tamagotchi.js");
-
-afterEach(() => {
-  vi.useRealTimers();
-});
-
-describe("startClawdWatch", () => {
-  it("notes a merge once, when its party starts, not on the first sighting or the polls after", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date(2026, 9, 21, 14, 7));
-    const pane = (pr_state) => ({ pid: "a", target: "s:1", pr: 9, pr_state });
-    windows.value = [pane("open")];
-    startClawdWatch();
-    expect(noteClawdDay).not.toHaveBeenCalled();
-    windows.value = [pane("merged")];
-    expect(mergeParties.value).toHaveLength(1);
-    expect(noteClawdDay).toHaveBeenCalledTimes(1);
-    expect(noteClawdDay).toHaveBeenCalledWith("merged", noteKey(new Date(2026, 9, 21, 14, 7)));
-    windows.value = [pane("merged")]; // the next poll: same party
-    expect(noteClawdDay).toHaveBeenCalledTimes(1);
-  });
+it("throws one party for a merge, and marks it once you have seen it", () => {
+  const pane = (pr_state) => ({ pid: "a", target: "s:1", pr: 9, pr_state });
+  windows.value = [pane("open")];
+  startClawdWatch();
+  expect(mergeParties.value).toEqual([]);
+  windows.value = [pane("merged")];
+  windows.value = [pane("merged")]; // the next poll: same party
+  expect(mergeParties.value).toMatchObject([{ key: "a#9", pid: "a", pr: 9 }]);
+  seeParty("a#9");
+  windows.value = [pane("merged")];
+  expect(mergeParties.value).toMatchObject([{ key: "a#9", isSeen: true }]);
 });

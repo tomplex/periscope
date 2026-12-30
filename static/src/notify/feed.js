@@ -210,26 +210,16 @@ export function makeDelivery(io = { setNotifyCategories, notify, snapshot: snaps
         .catch((e) => console.error("[notify] registration failed", e));
     }
     if (payloads.length) {
-      ready = ready.then(async () => {
-        // Capture every banner's snapshot concurrently so a burst caps out at
-        // one timeout window and identical kinds coalesce via inflight, then
-        // emit in the original batch order.
-        const enriched = io.snapshot
-          ? payloads.map(async (p) => {
-              if (!p?.kind) return p;
-              try {
-                const image = await io.snapshot(p.kind);
-                return image ? { ...p, image } : p;
-              } catch (e) {
-                console.error("[notify] snapshot failed", e);
-                return p;
-              }
-            })
-          : null;
-        for (let i = 0; i < payloads.length; i++) {
-          const payload = enriched ? await enriched[i] : payloads[i];
+      ready = ready.then(() => {
+        for (const p of payloads) {
+          let image = null;
           try {
-            io.notify(payload);
+            image = p?.kind ? io.snapshot?.(p.kind) : null;
+          } catch (e) {
+            console.error("[notify] snapshot failed", e);
+          }
+          try {
+            io.notify(image ? { ...p, image } : p);
           } catch (e) {
             console.error("[notify] post failed", e);
           }

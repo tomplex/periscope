@@ -36,3 +36,12 @@ describe.each(Object.keys(critters))("%s plays every story", (id) => {
     }
   });
 });
+
+test("only a critter taller than Clawd shows above his space, whole at the top of a jump", () => {
+  const highest = (id) => {
+    playedBy(id);
+    return Math.min(...film("compact").flatMap((parts) => (parts ?? []).map(([, y]) => y)));
+  };
+  expect(highest("clawd")).toBeGreaterThanOrEqual(0);
+  for (const id of ["faradaysie", "scope"]) expect(highest(id), id).toBeLessThan(-4);
+});

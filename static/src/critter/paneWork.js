@@ -1,6 +1,6 @@
 // A look a second at the open pane: its /api/state row and what its session does (GET /api/pane/work).
 import { effect, signal } from "@preact/signals";
-import { mergeParties } from "../chrome/clawdWatch.js";
+import { mergeParties, seeParty } from "../chrome/clawdWatch.js";
 import { selectedPid } from "../split/alertFeed.js";
 import { brokenCause } from "../split/attention.js";
 import { alerts, railSelection, walls, windows } from "../store.js";
@@ -49,7 +49,9 @@ export function startPaneLooks() {
     const work = await workOf(pane);
     if (waitsFor !== key || isOver) return; // another pane is open by now
     waitsFor = null;
-    paneLook.value = { key, pane, work, walls: walls.peek(), rest: restOf(pane), now: Date.now() };
+    const rest = restOf(pane);
+    if (rest?.is === "merged") seeParty(rest.key);
+    paneLook.value = { key, pane, work, walls: walls.peek(), rest, now: Date.now() };
   }
   const timer = setInterval(look, LOOK_MS);
   let shown;

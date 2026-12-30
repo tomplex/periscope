@@ -1,5 +1,5 @@
 import critters from './critters.json'
-import { CLAY, CLAWD_HAND, dressed, half, INK, paint, put, setHand } from './pixels'
+import { CLAY, CLAWD_HAND, dressed, half, INK, paint, put, setAbove, setHand } from './pixels'
 
 type Cell = { x: number; y: number; w: number; h: number; fill: string; line?: string; ears?: 1; face?: 1 }
 type Art = {
@@ -19,6 +19,7 @@ export const playedBy = (id: string): void => {
   SKIN = art === undefined ? CLAY : UNSEEN
   ARM = art?.arms[1]?.fill ?? CLAY
   setHand(art?.hand ?? CLAWD_HAND)
+  setAbove(reach(-12, 36, false))
 }
 
 /** Where he stands and how flat he is, as he was last drawn. */

@@ -111,23 +111,23 @@ The page has 163 pictures. All of them play in the prototype, with all seven cri
 
 - [x] New `static/src/critter/news.js`, pure: `newsTeller()` takes one look at the pane after the other and gives the engine's news, oldest first.
 - [x] The first answer for a session plays nothing old.
-- [ ] A change of pane starts a new critter with an arrival, as when a session opens.
+- [x] A change of pane starts a new critter with an arrival, as when a session opens.
 - [x] New `static/src/critter/paneWork.js`: the one-second poll, only for an open Claude pane on a visible page.
 - [x] Codex and Antigravity panes give only the state: works, asks, done, idle.
 - [x] Tests: each event, two events in one second, an answer for another session.
 
 ## Task 6: The scene
 
-- [ ] New `static/src/critter/CritterScene.jsx`: one canvas, 30 frames per second, and no frames when the page is hidden or nothing moves.
-- [ ] The text line and its words, as in the spec. The canvas gets the same words as its label.
-- [ ] Reduced motion shows the engine's still pictures.
-- [ ] Settings and the banners (`tamaSnapshot.js`) use the engine's still picture too, so there is one way to draw a critter.
+- [x] New `static/src/critter/CritterScene.jsx`: one canvas, 30 frames per second, and no frames when the page is hidden or nothing moves.
+- [x] The text line and its words, as in the spec. The button's label has the same words, without the time.
+- [x] Reduced motion shows the engine's still pictures.
+- [x] Settings and the banners (`tamaSnapshot.js`) use the engine's still picture too, so there is one way to draw a critter.
 
 ## Task 7: Switch
 
-- [ ] `Tamagotchi.jsx`: new scene, text line, tooltip, click and pet.
-- [ ] `styles.css`: the box widens to 290 px for minis, the narrow dock says "2 wait", the two small boxes show a dot.
-- [ ] Look at it on port 17375: all seven critters at real size, a 180 px rail, the narrow dock, both small boxes, reduced motion.
+- [x] `Tamagotchi.jsx`: new scene, text line, tooltip, click and pet.
+- [x] `styles.css`: the box widens to 290 px for minis, the narrow dock says "2 wait", the two small boxes show a dot.
+- [x] Look at it on port 17375: all seven critters at real size, a 180 px rail, the narrow dock, both small boxes, reduced motion.
 
 ## Task 8: Remove the old
 

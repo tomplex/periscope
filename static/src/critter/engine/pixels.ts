@@ -22,6 +22,9 @@ export const CLAY = '#d97757'
 export const CLAWD_HAND = '#bf5f3e'
 export let HAND = CLAWD_HAND
 export const setHand = (color: string): void => void (HAND = color)
+/** How much there is to see over the top of Clawd's own space: as much as a critter is taller than he is. */
+let above = 0
+export const setAbove = (rows: number): void => void (above = rows)
 export const INK = '#1f1e1d'
 export const PAPER = '#f4f1ea'
 export const LINE = '#9aa8a0'
@@ -86,7 +89,7 @@ export const half = (n: number): number => Math.round(n * 2) / 2
 const lay = (x: number, y: number, width: number, h: number, color: string): void => {
   const left = x + half(paint.origin)
   const from = y + half(paint.drop)
-  const top = Math.max(0, from)
+  const top = Math.max(-above, from)
   const height = Math.min(HEIGHT, from + h) - top
 
   if (width > 0 && height > 0) paint.parts.push([left, top, width, height, color])
@@ -130,13 +133,14 @@ export const MOST_PARTS = 750
 export const fitting = (parts: readonly Part[]): readonly Part[] => {
   if (parts.length <= MOST_PARTS) return parts
   const across = Math.ceil(Math.max(...parts.map(([x, , w]) => x + w)) * 2)
-  const taken = new Uint8Array(across * HEIGHT * 2)
+  const over = Math.ceil(above) * 2
+  const taken = new Uint8Array(across * (HEIGHT * 2 + over))
   // From the front to the back, by halves of his pixels. One that is only partly covered still lets something through.
   const seen = [...parts].reverse().filter(([x, y, w, h]) => {
     let shows = false
     for (let row = Math.floor(y * 2); row < (y + h) * 2; row++) {
-      for (let at = Math.floor(x * 2); at < (x + w) * 2; at++) shows ||= taken[row * across + at] === 0
-      if (row >= y * 2 && row + 1 <= (y + h) * 2) taken.fill(1, row * across + Math.ceil(x * 2), row * across + Math.max(Math.ceil(x * 2), Math.floor((x + w) * 2)))
+      for (let at = Math.floor(x * 2); at < (x + w) * 2; at++) shows ||= taken[(row + over) * across + at] === 0
+      if (row >= y * 2 && row + 1 <= (y + h) * 2) taken.fill(1, (row + over) * across + Math.ceil(x * 2), (row + over) * across + Math.max(Math.ceil(x * 2), Math.floor((x + w) * 2)))
     }
     return shows
   })
