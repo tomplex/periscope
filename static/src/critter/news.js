@@ -17,6 +17,7 @@ const QUIET_STATES = 3;
 const NO_WORK = { events: [], subagents: [], background: [] };
 
 const keyOf = ({ at, is, id }) => `${at} ${is} ${id}`;
+const isJob = ({ kind }) => kind === "command" || kind === "watch";
 export const rests = ({ state }) => state !== "working" && state !== "needs-input";
 const REPLACES = new Set(["asked", "tool", "text", "error", "ended"]);
 
@@ -102,9 +103,7 @@ export function newsTeller() {
       if (to === null) say({ is: "letter", way: "out" });
       else say({ is: "sends" }, { is: "sent", to, all: listed(subagents) });
     },
-    background({ id, kind }) {
-      if (kind === "command" || kind === "watch") say({ is: "started", ids: [id] }, { is: "leftRunning", one: { id, kind } });
-    },
+    background: (one) => isJob(one) && say({ is: "started", ids: [one.id] }),
     over: ({ id, how }) => say({ is: "over", id, how }),
     retry: () => say({ is: "triesAgain" }),
     error: ({ why }) => say({ is: "failed", why: WHY[why] ?? "other" }),
@@ -119,16 +118,16 @@ export function newsTeller() {
     const { events } = work;
     const fresh = events.filter((one) => !told.has(keyOf(one)));
     const started = new Set();
-    const isLate = [];
+    const lateKeys = [];
     fresh.forEach((one, i) => {
       if (one.is === "tool") started.add(one.id);
       // One that was over at once stays for a look, or it never shows.
       const isLast = !fresh.slice(i + 1).some(({ is }) => REPLACES.has(is));
-      if (one.is === "tool_over" && started.has(one.id) && isLast) isLate.push(keyOf(one));
+      if (one.is === "tool_over" && started.has(one.id) && isLast) lateKeys.push(keyOf(one));
       else TELL[one.is]?.(one, work);
     });
     told = new Set(events.map(keyOf));
-    for (const key of isLate) told.delete(key);
+    for (const key of lateKeys) told.delete(key);
     return fresh;
   };
   const tellSubagents = (work, last) => {
@@ -147,13 +146,9 @@ export function newsTeller() {
     }
   };
   const tellBackground = ({ background }, last) => {
-    const jobs = (some = []) => some.filter(({ kind }) => kind === "command" || kind === "watch");
     const count = (some = [], what) => some.filter(({ kind }) => kind === what).length;
-    const all = jobs(background);
-    const wasListed = new Set(jobs(last?.background).map(({ id }) => id));
-    const isKnown = ({ id }) => wasListed.has(id) || news.some((one) => one.is === "leftRunning" && one.one.id === id);
-    const isGone = [...wasListed].some((id) => !all.some((one) => one.id === id) && !news.some((one) => one.is === "over" && one.id === id));
-    if (isGone || !all.every(isKnown)) say({ is: "listed", all });
+    // In each look: the engine takes a job that it does not hear of for two hours to be over.
+    if ([...background, ...(last?.background ?? [])].some(isJob)) say({ is: "listed", all: background.filter(isJob) });
     const [once, often] = [count(background, "reminder"), count(background, "loop")];
     if (once !== count(last?.background, "reminder") || often !== count(last?.background, "loop")) say({ is: "planned", once, often });
   };

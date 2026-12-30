@@ -100,8 +100,10 @@ test("what runs in the background is left running, has news, and is over", () =>
   const runs = { background: [{ id: "b1", kind: "watch" }] };
   const left = [...start, { at: 2, is: "background", id: "b1", kind: "watch" }];
   expect(lastOf(look(start), look(left, working, runs))).toEqual([
-    { is: "started", ids: ["b1"] }, { is: "leftRunning", one: { id: "b1", kind: "watch" } },
+    { is: "started", ids: ["b1"] }, { is: "listed", all: runs.background },
   ]);
+  // A monitor whose time was over before this look.
+  expect(lastOf(look(start), look(left))).toEqual([{ is: "started", ids: ["b1"] }]);
   const news = [asked(5, { by: "note" }), { at: 5, is: "news", id: "b1" }];
   expect(lastOf(look([], idle, runs), look(news, working, runs))[0]).toEqual({ is: "asked", by: "note", over: [], isOngoing: true, isMeanwhile: false });
   const done = [asked(5, { by: "note" }), { at: 5, is: "over", id: "b1", how: "completed" }];

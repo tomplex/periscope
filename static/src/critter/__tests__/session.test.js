@@ -164,6 +164,22 @@ test("a merge and a failed CI play once, and only at rest", () => {
   expect(p.scenes.filter((one) => one === "command")).toHaveLength(1);
 });
 
+test("a command in the background runs for as long as the server lists it, and shows how it ended", () => {
+  const p = new Pane().open();
+  p.says(works, asked, { is: "tool", id: "a", name: "Bash" }, { is: "tool_over", id: "a" }, { is: "background", id: "b1", kind: "command" });
+  p.work = { ...p.work, background: [{ id: "b1", kind: "command" }] };
+  p.says({ state: "idle" }, { is: "ended", how: "answer" }).lasts(20);
+  expect(p.critter.live().doing.shell).toBe("running");
+  for (let min = 0; min < 150; min++) {
+    vi.advanceTimersByTime(59_000);
+    p.lasts(1);
+  }
+  expect(p.critter.live().doing.shell).toBe("running");
+  p.work = { ...p.work, background: [] };
+  p.says(works, { is: "asked", by: "note" }, { is: "over", id: "b1", how: "failed" }).lasts(1);
+  expect(p.critter.live().doing.shell).toBe("failed");
+});
+
 test("subagents have minis, and are waited for once the response is over", () => {
   const p = new Pane().open();
   p.says(works, asked, { is: "tool", id: "a", name: "Agent" });
