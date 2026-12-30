@@ -2582,3 +2582,31 @@ def test_parse_pane_question_extracts_final_paragraph_of_soft_question_without_c
     # Non-question idle pane publishes no question.
     idle = "⏺ Merged the PR.\n✻ Brewed for 3s\n" + _RULE + "\n❯ \n" + _RULE + "\n"
     assert parse_pane(idle)["question"] is None
+
+
+@pytest.mark.parametrize(
+    "above, footer, writing, plan_mode",
+    [
+        # Live 2.1.x screens (THI-513): the spinner line goes away while an answer streams.
+        ("⏺ Canals", "⏸ plan mode on (shift+tab to cycle) · esc to interrupt · ← 2 agents", True, True),
+        ("⏺ Canals", "⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt", True, False),
+        (
+            "✽ Perambulating… (7s · ↓ 1.0k tokens)",
+            "⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt",
+            False,
+            False,
+        ),
+        ("✻ Worked for 40s · done 8:44 PM", "⏸ plan mode on (shift+tab to cycle)", False, True),
+        ("⏺ It says plan mode on, esc to interrupt", "⏵⏵ auto mode on (shift+tab to cycle)", False, False),
+    ],
+)
+def test_parse_pane_reads_writing_and_plan_mode_from_the_footer(above, footer, writing, plan_mode):
+    rule = "─" * 90
+    parsed = parse_pane(f"{above}\n\n{rule}\n❯\xa0\n{rule}\n  📁 repo 🌿 main\n  {footer}\n")
+    assert (parsed["agent"], parsed["writing"], parsed["plan_mode"]) == ("claude", writing, plan_mode)
+
+
+def test_parse_pane_names_a_compaction_in_the_spinner():
+    rule = "─" * 90
+    screen = f"❯ /compact\n\n✽ Compacting conversation… (6s)\n\n{rule}\n❯\xa0\n{rule}\n  ⏵⏵ auto mode on · esc to interrupt\n"
+    assert parse_pane(screen)["spinner"] == "Compacting"

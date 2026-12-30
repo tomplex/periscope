@@ -1310,6 +1310,7 @@ def parse_pane(content: str) -> dict:
     # statusLine script's output, which can read as a spinner (a script's
     # line truncated to `🤖 op…`) or as the last reply. Content is above it.
     body = lines[: _last_rule_index(lines) + 1] if composer else lines
+    footer = "\n".join(lines[len(body) :])
 
     spinner = _detect_spinner(body)
 
@@ -1352,6 +1353,9 @@ def parse_pane(content: str) -> dict:
         "agent": agent,
         "state": state,
         "spinner": spinner,
+        # The spinner line goes away while an answer streams.
+        "writing": spinner is None and "esc to interrupt" in footer,
+        "plan_mode": "plan mode on" in footer,
         "needs_input": needs_input or asked_question,
         "asked_question": asked_question,
         "question": question,
