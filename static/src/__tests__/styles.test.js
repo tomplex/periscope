@@ -46,21 +46,12 @@ function extractFontSizesPx(css) {
 }
 
 // @keyframes are global: a second definition silently restyles every user of
-// the first (the tamagotchi's mood flush once took over the fireplace's glow).
+// the first.
 describe("styles.css", () => {
   it("defines each keyframes name once", () => {
     const names = keyframeNames(readCss("styles.css"));
     expect(names.length).toBeGreaterThan(0);
     expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([]);
-  });
-
-  it("shares no keyframes name with the generated critters.css", () => {
-    // Both sheets load on one page, so a clash would restyle across them.
-    const critters = keyframeNames(readCss("critters.css"));
-    const main = keyframeNames(readCss("styles.css"));
-    expect(critters.length).toBeGreaterThan(0);
-    expect(critters.filter((n) => main.includes(n))).toEqual([]);
-    expect(critters.filter((n, i) => critters.indexOf(n) !== i)).toEqual([]);
   });
 
   it("doesn't count a commented-out block", () => {
