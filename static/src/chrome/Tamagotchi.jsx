@@ -50,16 +50,20 @@ export function Tamagotchi() {
 
   const critter = pickedCritter.value;
   const { text, time } = critterWords.value;
-  // Without the time, which would change the tooltip every second.
-  const label = [critter.name + (text && `: ${text}`), ...items.map((i) => i.phrase), ...(top ? [`click to ${top.target.says}`] : [])].join(" · ");
   const isNarrow = typeof matchMedia === "function" && matchMedia("(max-width: 1100px)").matches;
+  const duty = top && dutyWords(top, isNarrow);
+  // Without the time, which would change the tooltip every second.
+  const act = critter.name + (text && `: ${text}`);
+  const wants = [...items.map((i) => i.phrase), ...(top ? [`click to ${top.target.says}`] : [])];
   return (
-    <button type="button" class={`tama${hasMinis.value ? " has-minis" : ""}`} title={label} aria-label={label}
+    // The name has the words that show, so that somebody who controls the page by voice can say them.
+    <button type="button" class={`tama${hasMinis.value ? " has-minis" : ""}`}
+            title={[act, ...wants].join(" · ")} aria-label={[act, ...(duty ? [duty] : []), ...wants].join(" · ")}
             onClick={click.onClick} onDblClick={click.onDblClick}>
       <CritterScene critter={critter.id} />
       <span class="tama-line">
         <span class="tama-act">{text}{time && <span class="tama-time"> {time}</span>}</span>
-        {top && <span class="tama-duty" data-duty={top.kind}>{dutyWords(top, isNarrow)}</span>}
+        {top && <span class="tama-duty" data-duty={top.kind}>{duty}</span>}
       </span>
       {top && <span class="tama-dot" data-duty={top.kind} />}
     </button>

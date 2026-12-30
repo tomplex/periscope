@@ -38,7 +38,9 @@ describe("<Tamagotchi>", () => {
     const html = render(<Tamagotchi />);
     expect(textOf(html)).toBe("|Idle|2 others wait|");
     expect(html).toContain('<span class="tama-dot" data-duty="bell">');
-    expect(labelOf(html)).toBe("Clawd: Idle · needs you in 2 panes · pane-a has waited longest · pane-c finished · click to open pane-a");
+    const wants = "needs you in 2 panes · pane-a has waited longest · pane-c finished · click to open pane-a";
+    expect(labelOf(html)).toBe(`Clawd: Idle · 2 others wait · ${wants}`);
+    expect(html).toContain(`title="Clawd: Idle · ${wants}"`);
   });
 
   it("leaves the open pane to the critter", () => {
