@@ -1,0 +1,159 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { FRAME_MS } from "../engine/motion";
+import { openSession } from "../session";
+import { dutyWords } from "../words";
+import { seeded } from "./stories";
+
+const FRAMES = Math.round(1000 / FRAME_MS);
+const T = 1_800_000_000;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, "random").mockImplementation(seeded(3));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+// An open pane and its critter, a second at a time.
+class Pane {
+  pane = { agent: "claude", state: "idle" };
+  work = { events: [], subagents: [], background: [] };
+  rest = null;
+  now = T * 1000;
+  n = 0;
+  scenes = [];
+  look = () => ({ key: "k", pane: this.pane, work: this.work, walls: null, rest: this.rest, now: this.now });
+  open(arrives) {
+    this.critter = openSession(this.look(), arrives);
+    return this;
+  }
+  says(pane, ...events) {
+    this.pane = { agent: "claude", ...pane };
+    this.work = { ...this.work, events: [...this.work.events, ...events.map((one) => ({ at: this.now / 1000, ...one }))] };
+    return this;
+  }
+  lasts(seconds) {
+    for (let s = 0; s < seconds; s++) {
+      this.critter.hears(this.look());
+      for (let i = 0; i < FRAMES; i++) {
+        this.n += 1;
+        this.critter.plays(this.n, { room: 0, isStill: false, now: this.now });
+        this.now += FRAME_MS;
+        vi.advanceTimersByTime(FRAME_MS);
+        const { scene } = this.critter.live();
+        if (this.scenes.at(-1) !== scene) this.scenes.push(scene);
+      }
+      this.now += 1000 - FRAMES * FRAME_MS;
+    }
+    return this;
+  }
+  text() {
+    const { text, time } = this.critter.words();
+    return `${text} ${time}`.trim();
+  }
+}
+const works = { state: "working" };
+const asked = { is: "asked", by: "person" };
+
+test("a response from its prompt to its end", () => {
+  const p = new Pane().open();
+  p.says(works, asked).lasts(3);
+  expect(p.text()).toBe("Thinking 2s");
+  p.says(works, { is: "tool", id: "a", name: "Read" }).lasts(4);
+  expect(p.text()).toBe("Reading 3s");
+  p.says(works, { is: "tool_over", id: "a" }, { is: "tool", id: "b", name: "Bash" }).lasts(4);
+  expect(p.text()).toBe("Running 3s");
+  p.says({ ...works, writing: true }, { is: "tool_over", id: "b" }).lasts(3);
+  expect(p.text()).toBe("Writing 2s");
+  p.says({ state: "idle" }, { is: "text" }, { is: "ended", how: "answer" }).lasts(1);
+  expect(p.text()).toBe("Finished 0s");
+  p.lasts(8);
+  expect(p.text()).toBe("Idle 8s");
+  expect(p.scenes).toEqual(["idle", "ponder", "read", "command", "reply", "done", "idle"]);
+});
+
+test("a question of Claude comes before all but the arrival", () => {
+  const p = new Pane().says({ state: "needs-input", needs_since: T, pending_permission: { tool: "Bash" } }, asked, { is: "tool", id: "a", name: "Bash" }).open(0);
+  expect(p.critter.live().arriving).toBeDefined();
+  p.lasts(6);
+  expect(p.text()).toBe("Asks: Bash 5s");
+  expect(p.scenes.at(-1)).toBe("ponder");
+  p.says({ state: "needs-input", spinner: "Compacting" }).lasts(3);
+  expect(p.text()).toMatch(/^Asks you/);
+  expect(p.scenes.at(-1)).toBe("ponder");
+  p.says(works).lasts(3);
+  expect(p.scenes.at(-1)).toBe("command");
+});
+
+test("after an interruption it sits there for half a minute", () => {
+  const p = new Pane().open();
+  p.says(works, asked, { is: "tool", id: "a", name: "Edit" }).lasts(4);
+  p.says({ state: "idle" }, { is: "tool_over", id: "a" }, { is: "ended", how: "aborted" }).lasts(20);
+  expect(p.text()).toBe("Stopped 19s");
+  expect(p.scenes.at(-1)).toBe("pause");
+  p.lasts(15);
+  expect(p.text()).toBe("Idle 34s");
+});
+
+test("a merge and a failed CI play once, and only at rest", () => {
+  const p = new Pane().open();
+  p.rest = { is: "merged", key: "1#2" };
+  p.says(works, asked, { is: "tool", id: "a", name: "Read" }).lasts(8);
+  expect(p.scenes).not.toContain("done");
+  p.says({ state: "idle" }, { is: "tool_over", id: "a" }, { is: "ended", how: "answer" }).lasts(25);
+  expect(p.text()).toBe("Merged");
+  expect(p.scenes.filter((one) => one === "done")).toHaveLength(2); // the answer, then the merge
+  p.rest = { is: "ci", key: "ci 2" };
+  p.lasts(20);
+  expect(p.text()).toBe("CI failed");
+  expect(p.scenes.slice(-2)).toEqual(["command", "idle"]);
+  expect(p.scenes.filter((one) => one === "command")).toHaveLength(1);
+});
+
+test("subagents have minis, and are waited for once the response is over", () => {
+  const p = new Pane().open();
+  p.says(works, asked, { is: "tool", id: "a", name: "Agent" });
+  p.work = { ...p.work, subagents: [{ id: "s1", parent: null }, { id: "s2", parent: null }] };
+  p.lasts(3);
+  expect(p.critter.hasMinis()).toBe(true);
+  p.says({ state: "idle" }, { is: "tool_over", id: "a" }, { is: "ended", how: "answer" }).lasts(3);
+  expect(p.text()).toBe("2 subagents 2s");
+  p.work = { ...p.work, subagents: [] };
+  p.lasts(15);
+  expect(p.critter.hasMinis()).toBe(false);
+});
+
+test("a pane without a transcript says no more than its state", () => {
+  const p = new Pane();
+  p.work = null;
+  p.pane = { agent: "codex", state: "working" };
+  p.open().lasts(3);
+  expect(p.text()).toBe("Working");
+  p.pane = { agent: "codex", state: "done", completed_at: p.now / 1000 - 3720 };
+  p.lasts(2);
+  expect(p.text()).toBe("Finished 1h 2m");
+  p.pane = { state: "shell" };
+  p.lasts(10);
+  expect(p.text()).toBe("");
+});
+
+test("a pet makes the critter look up, also at its desk", () => {
+  const p = new Pane().open();
+  p.says(works, asked, { is: "tool", id: "a", name: "Read" }).lasts(4);
+  const view = { room: 0, isStill: false };
+  const before = JSON.stringify(p.critter.parts(view));
+  p.critter.pet(view);
+  p.lasts(1);
+  expect(JSON.stringify(p.critter.parts(view))).not.toBe(before);
+});
+
+test("what other panes want, in few words", () => {
+  const says = (kind, count = 1, more) => dutyWords({ kind, count, ...more });
+  expect([says("bell"), says("bell", 2), dutyWords({ kind: "bell", count: 2 }, true)]).toEqual(["1 other waits", "2 others wait", "2 wait"]);
+  expect(["api", "done", "merged", "ctx", "ci", "update"].map((kind) => says(kind, 2))).toEqual([
+    "API errors", "2 finished", "2 merged", "2 nearly full", "2 CI failed", "update",
+  ]);
+  expect(says("ctx", 1, { cost: true })).toBe("1 costly");
+});

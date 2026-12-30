@@ -109,12 +109,12 @@ The page has 163 pictures. All of them play in the prototype, with all seven cri
 
 ## Task 5: From events to news
 
-- [ ] New `static/src/critter/news.js`, pure: `newsFrom(before, after, w)` gives the engine's news, oldest first.
-- [ ] The first answer for a session plays nothing old.
+- [x] New `static/src/critter/news.js`, pure: `newsTeller()` takes one look at the pane after the other and gives the engine's news, oldest first.
+- [x] The first answer for a session plays nothing old.
 - [ ] A change of pane starts a new critter with an arrival, as when a session opens.
-- [ ] New `static/src/critter/paneWork.js`: the one-second poll, only for an open Claude pane on a visible page.
-- [ ] Codex and Antigravity panes give only the state: works, asks, done, idle.
-- [ ] Tests: each event, two events in one second, an answer for another session.
+- [x] New `static/src/critter/paneWork.js`: the one-second poll, only for an open Claude pane on a visible page.
+- [x] Codex and Antigravity panes give only the state: works, asks, done, idle.
+- [x] Tests: each event, two events in one second, an answer for another session.
 
 ## Task 6: The scene
 

@@ -7,6 +7,9 @@ import { frame, JUMP } from "./engine/scenes";
 import { TINY_HOPS } from "./engine/tiny";
 import { STILL_RED, stillPage } from "./engine/trying";
 
+// All that the original leaves out until someone ticks it.
+export const CHOSEN = { "spent/bar": true, "trial/pile": true, "trial/page": true, "trial/mishap": true, "trial/lock": true, "trial/plan": true };
+
 // One frame of `live`, the `n`th. Says whether there can be something new to draw:
 // between ticks, only while someone moves.
 export function playFrame(live, n, { room, isStill, now }) {
