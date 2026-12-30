@@ -55,8 +55,7 @@ export const him = ({ look = 'open', ex = 0, ey = 0, left = 0, right = 0, squash
   ;([2, 6, 16, 20] as const).forEach((q, i) => {
     const x = 12 + dx * into + q + Math.round((slid[i] ?? 0) * into)
     const up = Math.round((feet[i] ?? 0) * into)
-    if (art === undefined) r(x, 43, 2, 5 - up, CLAY)
-    else foot(i, x, 43, 2, 5 - up)
+    foot(i, x, 43, 2, 5 - up)
     shoe?.(x, up)
   })
   const lies = flat * into
@@ -220,7 +219,7 @@ const moonwalk = (t: number, free: number): void => {
   const gone = Math.acos(2 * paint.into - 1) / Math.PI
   const isBehind = gone > 0 && high <= 10
   const wear = (): void => {
-    if ((dressed.hat !== undefined && art === undefined) || high >= 30) return
+    if (high >= 30) return
     fedora(12 + Math.round((dx + lean) * paint.into), 28 - crown() + Math.round(squash * paint.into - high + (isBehind ? high + 9 : high - 30) * gone))
   }
   if (isBehind) wear()

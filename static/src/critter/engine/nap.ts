@@ -182,7 +182,7 @@ const reaches = (p: number, [x, , w]: Box, up: number, down: number, far: number
 /** His legs fold up under him as he comes down to what he stands on. */
 const legsTo = ([x, y, , h]: Box, ground: number): void => {
   const long = ground - y - h + 1
-  if (long > 1) [2, 6, 16, 20].forEach((q, i) => (art === undefined ? r(x + q, y + h - 1, 2, long, CLAY) : foot(i, x + q, y + h - 1, 2, long)))
+  if (long > 1) [2, 6, 16, 20].forEach((q, i) => foot(i, x + q, y + h - 1, 2, long))
 }
 export const ON_LAPTOP: Bed = {
   up: [12, 27, 24, 17],

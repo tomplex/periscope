@@ -120,8 +120,7 @@ export const hisFace = (x: number, y: number, { t }: Reading, frame: string): vo
       r(x + 1 + slide, y + 3, 12 - slide, 8, art?.hand ?? CLAY)
       return [3, 9].forEach(q => r(x + q + slide, y + 7, 2, 2, frame))
     }
-    if (art === undefined) r(x + 2 + slide, y + 4, 10, 7, CLAY)
-    else skin(x + 2 + slide, y + 4, 10, 7, 0.42)
+    skin(x + 2 + slide, y + 4, 10, 7, 0.42)
     faced(x + 7 + slide, 0.42, () => {
       r(x + 4 + slide, y + 6, 1, 2, INK)
       r(x + 9 + slide, y + 6, 1, 2, INK)
@@ -272,11 +271,10 @@ type Other = { x: number; down?: number; ex?: number; ey?: number; look?: Look; 
 const other = ([gx, gy, , gh]: Glass, { x, down = 0, ex = 0, ey = 0, look = 'open', step = -1, wave = 0, busy = 0 }: Other): void => {
   const left = Math.round(gx + x)
   const top = Math.round(gy + gh - SMALL.high + down)
-  ;[1, 4, 10, 13].forEach((q, i) => (art === undefined ? r(left + q, top + SMALL.body, 2, 3 - (step === i % 2 ? 1 : 0), CLAY) : foot(i, left + 8 + [-10, 0, 0, 8][i]! * 0.67, top + SMALL.body, 2, 3 - (step === i % 2 ? 1 : 0), 0.67)))
+  ;[1.3, 4, 10, 13.36].forEach((q, i) => foot(i, left + q, top + SMALL.body, 2, 3 - (step === i % 2 ? 1 : 0), 0.67))
   if (busy < 1) r(left - 3, top + 5, 3, 3, armOf(false))
   if (busy < 2) r(left + SMALL.wide, top + 5 - wave, 3, 3, armOf(true))
-  if (art === undefined) r(left, top, SMALL.wide, SMALL.body, CLAY)
-  else skin(left, top, SMALL.wide, SMALL.body, 0.67)
+  skin(left, top, SMALL.wide, SMALL.body, 0.67)
   faced(left + 8, 0.67, () => [3, 12].forEach(q => {
     const at = left + q + ex
     if (look === 'open') return r(at, top + 3 + ey, 1, 3, INK)

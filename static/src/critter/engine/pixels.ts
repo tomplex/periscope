@@ -249,8 +249,7 @@ export type View = readonly [left: number, right: number, low: number, high?: nu
 export type Worn = { x: number; y: number; draw: (x: number, y: number) => void; tall: number; over: (from: number, to: number) => number; isOnEars: boolean }
 export const body = (x: number, y: number, h = 16): void => {
   const dip = Math.round(paint.dip)
-  if (art === undefined) r(x + paint.lean, y + dip, 24, h - dip, CLAY)
-  else skin(Math.round(x + paint.lean), Math.round(y + dip), 24, Math.round(h - dip))
+  skin(Math.round(x + paint.lean), Math.round(y + dip), 24, Math.round(h - dip))
   paint.head = [Math.round(x + paint.lean), Math.round(y + dip)]
   dressed.body?.(Math.round(x + paint.lean), Math.round(y + dip), Math.round(h - dip))
 }

@@ -20,7 +20,7 @@ export const worn = (): Worn | undefined => undefined
 /** Its legs, from its own left edge, some of them up as it takes a step. Drawn coarsely it has two, as wide as a character, or its eyes above them would be holes. */
 export const miniLegs = (x: number, stride = 0): void => {
   if (paint.isCoarse) [1, 9].forEach((q, i) => r(x + q, 45, 4, stride === i + 1 ? 1 : 3, art?.hand ?? CLAY))
-  else [2, 4, 9, 11].forEach((q, i) => (art === undefined ? r(x + q, 45, 1, 3 - (stride > 0 && i % 2 === stride - 1 ? 1 : 0), CLAY) : foot(i, x + 7 + [-5, 0, 0, 4][i]!, 45, 1, 3 - (stride > 0 && i % 2 === stride - 1 ? 1 : 0), 0.5)))
+  else [2, 4, 9, 11].forEach((q, i) => foot(i, x + q, 45, 1, 3 - (stride > 0 && i % 2 === stride - 1 ? 1 : 0), 0.5))
 }
 /** The little hat of one with nothing on, in the color of its bar. Drawn coarsely it comes down over its ears, or there would be nothing left of it. */
 export const ownHat = (x: number, top: number, color: string): void => {

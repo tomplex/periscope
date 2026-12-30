@@ -259,8 +259,7 @@ export const gaveOut = (u: number, hasFailed: boolean, hat: string, isBlinking: 
     worn?.arm((x > 0 ? 13 : 0) + nudge, Math.round(y), x > 0)
     worn?.side((x > 0 ? 13 : 0) + nudge, Math.round(y) + 2, top + 5, x > 0)
   })
-  if (art === undefined) r(1 + nudge, top, 12, 46 - top, CLAY)
-  else skin(Math.round(1 + nudge), Math.round(top), 12, Math.round(46 - top), 0.5, worn === undefined)
+  skin(Math.round(1 + nudge), Math.round(top), 12, Math.round(46 - top), 0.5, worn === undefined)
   if (worn === undefined) ownHat(1 + nudge, top, hat)
   worn?.body(1 + nudge, top, 46)
   if (u < 11) {
@@ -397,8 +396,7 @@ const coarseMonitor = ({ t, over, how, news }: LeftOn): void => {
   const { p } = lineAt(t)
   const isGlad = news !== undefined || (over !== undefined && how === 'completed')
   const isTyping = over === undefined && isIn(p, ...TYPES) && Math.floor(p / 3) % 2 === 0
-  if (art === undefined) r(58, 24, 12, 12, CLAY)
-  else skin(58, 24, 12, 12, 0.5, true)
+  skin(58, 24, 12, 12, 0.5, true)
   ;[60, 66].forEach(x => r(x, 28, 2, 4, BLACK))
   ;[58, 62, 64, 68].forEach((x, i) => (art === undefined || i % 3 === 0) && r(x, 36, 2, 4, art?.hand ?? CLAY))
   r(56, isGlad ? 28 : 32, 2, 4, armOf(false))

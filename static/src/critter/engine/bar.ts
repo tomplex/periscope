@@ -1,9 +1,9 @@
-import { armOf, art, faced, foot, skin } from './critter'
+import { armOf, faced, foot, skin } from './critter'
 import type { Look } from './types'
 import { FALLS, HIS_HAND, lettingGo } from './held'
 import { during, him, isIn } from './idles'
 import { ownHat, worn } from './minis'
-import { BLUE, CLAY, ease, edge, GOLD, GREEN, HAND, hand, INK, LINE, MINT, paint, PALE, PAPER, put, r, times } from './pixels'
+import { BLUE, ease, edge, GOLD, GREEN, HAND, hand, INK, LINE, MINT, paint, PALE, PAPER, put, r, times } from './pixels'
 import { DIM, TIME_WIDE, timeAt } from './spent'
 import type { Clock, Moment } from './spent'
 
@@ -63,14 +63,13 @@ const guest = ({ x, look, hat, ex, isShut, isHappy, lift }: Guest): void => {
   const on = worn()
   const top = 33
   const hem = top + 9
-  ;[2, 4, 9, 11].forEach((q, i) => (art === undefined ? r(x + q, hem - 1, 1, 3, CLAY) : foot(i, x + 7 + [-5, 0, 0, 4][i]!, hem - 1, 1, 3, 0.5)))
+  ;[2, 4, 9, 11].forEach((q, i) => foot(i, x + q, hem - 1, 1, 3, 0.5))
   ;([[0, 0, 0], [12, 13, lift]] as const).forEach(([dx, sleeve, up]) => {
     r(x + dx, top + 4 - up, 2, 2, armOf(dx > 0))
     on?.arm(x + sleeve, top + 4 - Math.round(up), dx > 0)
     on?.side(x + sleeve, top + 6 - Math.round(up), top + 5, dx > 0)
   })
-  if (art === undefined) r(x + 1, top, 12, hem - top, CLAY)
-  else skin(x + 1, top, 12, hem - top, 0.5, on === undefined)
+  skin(x + 1, top, 12, hem - top, 0.5, on === undefined)
   if (on === undefined) ownHat(x + 1, top, hat)
   else on.body(x + 1, top, hem)
   on?.face(x + 3 + ex, top + 2)

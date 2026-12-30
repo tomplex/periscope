@@ -35,8 +35,7 @@ export const tinyAt = ({ id, age, seat, drop = 0, leaving, cut, isBlinking }: Ti
   within(x - 1, 0, x + 7, EDGE, () => {
     put(x + 2, top - 2, 2, 1, color)
     put(x + 1, top - 1, 4, 1, color)
-    if (art === undefined) put(x, top, 6, 5, CLAY)
-    else skin(x, top, 6, 5, 0.25, true)
+    skin(x, top, 6, 5, 0.25, true)
     const arm = top + (isCut ? 1 : 2.5)
     // Only half a pixel of each shows, or two next to each other would hold hands.
     put(x - 0.5, arm, 0.5, 1, armOf(false))
