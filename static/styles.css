@@ -527,8 +527,13 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
 .tama [data-duty="done"], .tama [data-duty="merged"] { color: var(--s-done); }
 .tama [data-duty="ctx"] { color: var(--s-working); }
 .tama [data-duty="update"] { color: var(--accent); }
-/* A small box has a dot in the place of the text line. */
+/* A small box has a mark in the place of the text line, in the shape of the rail's blip for that state. */
 .tama-dot { display: none; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.tama-dot[data-duty="api"], .tama-dot[data-duty="ci"] { border-radius: 1px; }
+.tama-dot[data-duty="done"], .tama-dot[data-duty="merged"] { background: none; box-shadow: inset 0 0 0 2px currentColor; }
+/* These two have no blip: a context that fills up, and an arrow head for the update. */
+.tama-dot[data-duty="ctx"] { background: linear-gradient(transparent 50%, currentColor 50%); box-shadow: inset 0 0 0 1px currentColor; }
+.tama-dot[data-duty="update"] { border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .header-critter-fallback .tama-line, .blip-col:not(.is-wide) .tama-line { display: none; }
 .header-critter-fallback .tama-dot, .blip-col:not(.is-wide) .tama-dot { display: block; }
 .meta .count-needs   { color: var(--s-needs); }
