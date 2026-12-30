@@ -17,9 +17,10 @@ import json
 import re
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple, TypeVar
 
 import periscope.activity as activity
 import periscope.session_status as session_status
@@ -252,6 +253,13 @@ def _is_turn_event(ev: dict) -> bool:
     return ev.get("type") in ("user", "assistant") and not ev.get("isMeta") and not ev.get("isSidechain")
 
 
+def _row_time(ev: dict) -> float | None:
+    try:
+        return datetime.fromisoformat(ev["timestamp"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def last_reply(path) -> str | None:
     """The newest assistant text in transcript `path`, as plain prose; None when
     a prompt came after it (the new turn has said nothing yet), none sits in the
@@ -272,20 +280,22 @@ def last_turn_at(path) -> float | None:
     does not say: an idle Claude keeps writing bookkeeping rows."""
     try:
         for ev in filter(_is_turn_event, _events_from_end(path)):
-            try:
-                return datetime.fromisoformat(ev["timestamp"]).timestamp()
-            except (KeyError, TypeError, ValueError):
-                continue
+            at = _row_time(ev)
+            if at is not None:
+                return at
     except OSError:
         pass
     return None
 
 
+T = TypeVar("T")
+
+
 def _cached_session_read(
-    cache: dict[str, tuple[Path, int, int, str | None]],
+    cache: dict[str, tuple[Path, int, int, T]],
     session_id: str | None,
-    reader,
-) -> str | None:
+    reader: Callable[[Path], T],
+) -> T | None:
     if not session_id:
         return None
     with _reply_lock:
@@ -390,6 +400,259 @@ def pending_question(path) -> str | None:
 def pending_question_for_session(session_id: str | None) -> str | None:
     """pending_question of the session's transcript, re-read only when it changes."""
     return _cached_session_read(_question_cache, session_id, pending_question)
+
+
+# ── session_work: what the open session does, for the critter ──
+# Names, ids and times only: a command, a path or a text never leaves here.
+_work_cache: dict[str, tuple[Path, int, int, "_Work"]] = {}
+# A crashed subagent never gets `finished` (2 of 1050), and some are silent for
+# more than ten minutes (50 of 1050).
+_SUBAGENT_SILENCE_S = 60 * 60
+
+# What Claude Code writes when something in the background ends or, without a
+# status, has news. Its id and status come before anything that a person wrote.
+_NOTE_RE = re.compile(
+    r"<task-id>([\w-]+)</task-id>(?:\s*<(?!status\b|summary\b)([\w-]+)>[^<]*</\2>)*\s*(?:<status>(\w+)</status>|<summary>)"
+)
+_LETTER_RE = re.compile(r"[^<]*<cross-session-message\b")
+_LOCAL_COMMAND_RE = re.compile(r"<(?:command-name|local-command|bash-)")
+_COMMAND_FAILED_RE = re.compile(r"Exit code \d+(?!\d|\s*\[Request interrupted)")
+_ASKED_BY = {"task-notification": "note", "peer": "agent", "channel": "session"}
+
+
+class _Work(NamedTuple):
+    transcript: Path
+    read_to: int  # the byte after the last whole row
+    events: list[dict]
+    # id -> kind and, for a monitor's time limit or a reminder, when that is over.
+    background: dict[str, tuple[str, float | None]]
+    resumed_at: float
+    calls: dict[str, dict]  # the tool calls without a result yet
+    is_responding: bool
+
+
+def _asked(origin, text: str, **extra) -> Iterator[dict]:
+    """Who asked, then what a note says about the background."""
+    by = _ASKED_BY.get(origin.get("kind"), "person") if isinstance(origin, dict) else "person"
+    if by == "agent" and _LETTER_RE.match(text):
+        by = "session"
+    yield {"is": "asked", "by": by, **extra}
+    if by == "note":
+        for task_id, _, status in _NOTE_RE.findall(text):
+            how = status if status in ("completed", "failed") else "stopped"
+            yield {"is": "over", "id": task_id, "how": how} if status else {"is": "news", "id": task_id}
+
+
+def _tool_over(ev: dict, at: float, block: dict, call: dict, subagents: set[str]) -> Iterator[dict]:
+    """A tool's end, then what it sent, left running or stopped."""
+    tool_id, name, is_error = block.get("tool_use_id"), call.get("name"), block.get("is_error")
+    over = {"is": "tool_over", "id": tool_id}
+    if ev.get("toolDenialKind") == "user-rejected":
+        over["denied"] = True
+    elif is_error and _COMMAND_FAILED_RE.match(_message_text(block)):
+        over["failed"] = True
+    yield over
+
+    result = ev.get("toolUseResult")
+    result = result if isinstance(result, dict) else {}
+    if name == "SendMessage" and result.get("success"):
+        to = (call.get("input") or {}).get("to")
+        yield {"is": "sent", "to": to if to in subagents else None}
+    elif name == "mcp__periscope__send_to" and not is_error:
+        yield {"is": "sent", "to": None}
+    elif name == "TaskStop" and result.get("task_id"):
+        yield {"is": "over", "id": result["task_id"], "how": "stopped"}
+    elif name == "CronDelete" and not is_error:
+        yield {"is": "over", "id": (call.get("input") or {}).get("id"), "how": "stopped"}
+    elif name == "Monitor" and result.get("taskId"):
+        ends = None if result.get("persistent") else at + (result.get("timeoutMs") or 0) / 1000
+        yield {"is": "background", "id": result["taskId"], "kind": "watch", "until": ends}
+    elif name == "CronCreate" and result.get("id"):
+        fires = None if result.get("recurring") else (result.get("nextFireAt") or 0) / 1000
+        yield {"is": "background", "id": result["id"], "kind": "loop" if fires is None else "reminder", "until": fires}
+    elif result.get("backgroundTaskId"):
+        yield {"is": "background", "id": result["backgroundTaskId"], "kind": "command", "until": None}
+
+
+def _row_events(ev: dict, at: float, calls: dict[str, dict], subagents: set[str]) -> Iterator[dict]:
+    """What the transcript row of time `at` says, oldest first. `calls` keeps the
+    tool calls until their results, which name them by id only."""
+    kind = ev.get("type")
+    if kind == "attachment":
+        attachment = ev.get("attachment") or {}
+        if attachment.get("type") == "queued_command":
+            yield from _asked(attachment.get("origin"), str(attachment.get("prompt")), meanwhile=True)
+        elif attachment.get("hookName") == "SessionStart:resume":
+            yield {"is": "resumed"}
+    elif kind == "system":
+        subtype = ev.get("subtype")
+        if subtype == "api_error":
+            yield {"is": "retry"}
+        elif subtype == "turn_duration":
+            yield {"is": "ended", "how": "answer"}
+        elif subtype == "compact_boundary":
+            yield {"is": "compacted"}
+        elif subtype == "scheduled_task_fire":
+            yield {"is": "asked", "by": "schedule"}
+    elif kind in ("assistant", "user"):
+        message = ev.get("message") or {}
+        content = message.get("content")
+        blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+        text = _message_text(message)
+        if kind == "assistant":
+            if ev.get("isApiErrorMessage"):
+                yield {"is": "error", "why": ev.get("error")}
+                return
+            for block in blocks:
+                if block.get("type") == "tool_use":
+                    calls[block["id"]] = block
+                    yield {"is": "tool", "id": block["id"], "name": block["name"]}
+            if text.strip():
+                yield {"is": "text"}
+            return
+        results = [b for b in blocks if b.get("type") == "tool_result"]
+        if results:
+            for block in results:
+                yield from _tool_over(ev, at, block, calls.pop(block.get("tool_use_id"), {}), subagents)
+        elif text.startswith("[Request interrupted"):
+            yield {"is": "ended", "how": "aborted"}
+        elif ev.get("origin") or not (ev.get("isMeta") or ev.get("isCompactSummary") or _LOCAL_COMMAND_RE.match(text)):
+            yield from _asked(ev.get("origin"), text)
+
+
+def _tail_start(path: Path) -> int:
+    """Where the row begins that is _TAIL_REACH bytes before the end of `path`."""
+    with open(path, "rb") as f:
+        end = f.seek(0, 2) - _TAIL_REACH
+        while end > 0:
+            start = max(0, end - _TAIL_CHUNK)
+            f.seek(start)
+            newline = f.read(end - start).rfind(b"\n")
+            if newline >= 0:
+                return start + newline + 1
+            end = start
+    return 0
+
+
+def _work_from(transcript: Path, last: _Work | None) -> _Work:
+    """The last response in `transcript` and what followed it, and what is left
+    running. It goes on from `last`, so that a long response does not hide what
+    started before it. Raises OSError."""
+    subagents = {p.name[len("agent-") : -len(".meta.json")] for p in _subagent_metas(transcript)}
+    # Claude Code can take its last rows back, and then the file is shorter than before.
+    if last is None or transcript.stat().st_size < last.read_to:
+        last = _Work(transcript, _tail_start(transcript), [], {}, 0.0, {}, False)
+    _, read_to, _, _, resumed_at, _, is_responding = last
+    # Copies: another request can go on from the same `last`.
+    events, background, calls = [*last.events], {**last.background}, {**last.calls}
+    with open(transcript, "rb") as f:
+        f.seek(read_to)
+        for row in f:
+            if not row.endswith(b"\n"):
+                break  # the rest of it is still to come
+            read_to += len(row)
+            try:
+                ev = json.loads(row)
+            except ValueError:
+                continue
+            at = _row_time(ev)
+            if at is None or ev.get("isSidechain"):
+                continue
+            for event in _row_events(ev, at, calls, subagents):
+                what = event["is"]
+                if what == "resumed":
+                    background.clear()
+                    resumed_at = at
+                    continue
+                if what == "background":
+                    background[event["id"]] = (event["kind"], event.pop("until"))
+                elif what == "over":
+                    background.pop(event["id"], None)
+
+                if what == "asked" and not (is_responding and event.get("meanwhile")):
+                    event.pop("meanwhile", None)
+                    # Two notes can come before Claude answers: what the first one said is over stays.
+                    is_answered = not is_responding or any(e["is"] in ("tool", "text", "error") for e in events)
+                    events = [] if is_answered else [e for e in events if e["is"] == "over"]
+                    is_responding = True
+                elif what in ("tool", "tool_over", "text") and not is_responding:
+                    # Claude answers a `!` command, which is no prompt, or the prompt is too far back.
+                    events[:] = [{"at": at, "is": "asked", "by": "person"}]
+                    is_responding = True
+                elif what == "ended":
+                    is_responding = False
+                    if events and events[-1]["is"] == "error":
+                        event["how"] = "error"  # an API error that Claude gave up on
+                events.append({"at": at, **event})
+    return _Work(transcript, read_to, events, background, resumed_at, calls, is_responding)
+
+
+def _subagent_metas(transcript: Path) -> list[Path]:
+    return sorted(transcript.with_suffix("").glob("subagents/agent-*.meta.json"))
+
+
+def _wrote_after(transcript: Path, since: float) -> bool:
+    try:
+        return transcript.stat().st_mtime > since
+    except OSError:
+        return False
+
+
+def _subagents_at_work(transcript: Path, since: float) -> list[dict]:
+    """The session's subagents that have not finished and wrote after `since`,
+    then those of its workflow runs, which only the run's journal says are done."""
+    out = []
+    for meta in _subagent_metas(transcript):
+        stem = meta.name[: -len(".meta.json")]
+        # The time first: a session can have more than a hundred old ones.
+        if not _wrote_after(meta.with_name(f"{stem}.jsonl"), since):
+            continue
+        try:
+            said = json.loads(meta.read_text())
+        except (OSError, ValueError):
+            continue
+        if said.get("finished") is not True:
+            out.append({"id": stem[len("agent-") :], "parent": said.get("parentAgentId")})
+
+    session = transcript.with_suffix("")
+    for run in sorted(session.glob("subagents/workflows/*")):
+        if (session / "workflows" / f"{run.name}.json").exists():  # written when the run is over
+            continue
+        at_work, done = {}, set()
+        journal = run / "journal.jsonl"
+        for row in _events_from_end(journal) if journal.exists() else ():  # a run that starts has none yet
+            subagent_id = row.get("agentId")
+            if row.get("type") == "result":
+                done.add(subagent_id)
+            elif row.get("type") == "started" and subagent_id not in done:
+                at_work[subagent_id] = True
+        out += [
+            {"id": subagent_id, "parent": None, "run": run.name}
+            for subagent_id in reversed(at_work)
+            if _wrote_after(run / f"agent-{subagent_id}.jsonl", since)
+        ]
+    return out
+
+
+def session_work(session_id: str) -> dict | None:
+    """What the session does: the events of its last response, its subagents at
+    work, and its commands, monitors and reminders that still run or wait. None
+    without a transcript. Reads files only, since the page asks every second."""
+    with _reply_lock:
+        last = _work_cache.get(session_id)
+    work = _cached_session_read(_work_cache, session_id, lambda path: _work_from(path, last and last[3]))
+    if work is None:
+        return None
+    now = time.time()
+    return {
+        "events": work.events,
+        "subagents": _subagents_at_work(work.transcript, max(now - _SUBAGENT_SILENCE_S, work.resumed_at)),
+        "background": [
+            {"id": task_id, "kind": kind}
+            for task_id, (kind, until) in work.background.items()
+            if until is None or until > now
+        ],
+    }
 
 
 # Delivered channel pushes render into the recipient's context as a meta user

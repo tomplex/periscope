@@ -142,7 +142,7 @@ export function detect(prev, snap, nowSec) {
   // so it flickers a second either way within one window. The highest mood
   // reached is kept until the window resets, not while the meter is present,
   // so neither flapping back to calm nor a stale or unavailable fetch (left
-  // out, as the pill and Clawd's mood do) re-arms it.
+  // out, as in the pill) re-arms it.
   const meters = {};
   for (const [k, rank] of Object.entries(prev?.meters || {})) {
     if (Number(k.slice(k.lastIndexOf("/") + 1)) * 60 > nowSec) meters[k] = rank;

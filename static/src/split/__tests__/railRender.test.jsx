@@ -40,6 +40,13 @@ afterEach(() => {
 const TWO_ACCOUNTS = [{ id: "default", label: "A" }, { id: "b", label: "B" }];
 
 describe("<Rail> render smoke", () => {
+  it("has the critter only while it shows: the header has it then, and two would hear everything twice", () => {
+    windows.value = [];
+    expect(render(<Rail />)).toContain("rail-critter-dock");
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_hidden: true } };
+    expect(render(<Rail />)).not.toContain("rail-critter-dock");
+  });
+
   it("renders track groups, chips, and tabs without branch rows when no branch is shared", () => {
     projects.value = [];
     windows.value = [

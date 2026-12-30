@@ -538,3 +538,21 @@ def test_session_setting_records_nothing_without_a_live_claude_pid(client, mocke
     assert r.status_code == 200, r.text
     assert r.json()["result"] == "applied"
     assert "session_effort" not in get_window("abc123")
+
+
+def test_pane_work_passes_the_sessions_work_through(client, mocker):
+    sid = "0f0e0d0c-0000-4000-8000-000000000001"
+    work = {"events": [], "subagents": [{"id": "a1", "parent": None}], "background": []}
+    session_work = _patch(mocker, "session_work", return_value=work)
+    assert client.get(f"/api/pane/work?session_id={sid}").json() == {"work": work}
+    session_work.assert_called_once_with(sid)
+
+    session_work.return_value = None
+    assert client.get(f"/api/pane/work?session_id={sid}").json() == {"work": None}
+
+
+def test_pane_work_refuses_an_id_that_is_no_uuid(client, mocker):
+    session_work = _patch(mocker, "session_work")
+    for bad in ("*", "../../etc/passwd", ""):
+        assert client.get("/api/pane/work", params={"session_id": bad}).status_code == 422
+    session_work.assert_not_called()

@@ -155,9 +155,11 @@ With one account all of this just hides.
   model and effort.
 - **Codex** - a launch target next to Claude, with working / idle state.
   Experimental, see [Codex](#codex).
-- **Clawd** - the pixel critter in the corner keeps a daily schedule, and when
-  something's waiting it holds up the most urgent thing and takes you there on
-  click. Settings has other critters.
+- **The critter** - it acts out what the open session does: it reads, edits,
+  runs commands, thinks, sends out its subagents, or asks you. The line under it
+  says so in words, and what other panes want is beside it: a click takes you
+  there. Settings has six critters. Its motions are
+  [busy-clawd](https://github.com/samyin999/busy-clawd)'s.
 
 ## Requirements
 

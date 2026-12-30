@@ -47,7 +47,7 @@ _completed_at: dict[str, int] = {}
 _prev_state: dict[str, str | None] = {}
 # When the pane entered needs-input, stamped on that edge and cleared when it
 # leaves. Keyed by pid like `_prev_state`. Published as `needs_since` so a
-# question's age survives a browser reload (Clawd's red bell, 10 minutes in).
+# question's age survives a browser reload (the rail's wait colours, 10 minutes in).
 # Persisted per pid too (window_view): a restart that re-stamped a pane still
 # waiting gave it a new episode, and the native banner keyed on it replayed.
 _needs_since: dict[str, int] = {}
@@ -903,11 +903,11 @@ def _detect_composer(content: str) -> bool:
     return bool(rows) and rows[0][1].lstrip().startswith(("❯", "!"))
 
 
-def _last_rule_index(lines: list[str]) -> int:
+def _last_rule_index(lines: list[str], rule: re.Pattern[str] = DIALOG_RULE_RE) -> int:
     """Index of the last full-width rule in `lines`, the composer's lower one
     when _detect_composer found it; -1 when there is none."""
     for i in range(len(lines) - 1, -1, -1):
-        if DIALOG_RULE_RE.match(_strip_escapes(lines[i])):
+        if rule.match(_strip_escapes(lines[i])):
             return i
     return -1
 
@@ -1310,8 +1310,10 @@ def parse_pane(content: str) -> dict:
     # statusLine script's output, which can read as a spinner (a script's
     # line truncated to `🤖 op…`) or as the last reply. Content is above it.
     body = lines[: _last_rule_index(lines) + 1] if composer else lines
+    footer = "\n".join(lines[len(body) :])
 
-    spinner = _detect_spinner(body)
+    # Without the composer, where a long draft would use up the rows that it reads.
+    spinner = _detect_spinner(body[: _last_rule_index(body[:-1], _COMPOSER_TOP_RE)] if composer else body)
 
     # A permission dialog's footer ("Esc to cancel · Tab to amend" in 2.1.280)
     # is outside NEEDS_INPUT_FOOTER_RE's family, so it's read by its own shape
@@ -1352,6 +1354,9 @@ def parse_pane(content: str) -> dict:
         "agent": agent,
         "state": state,
         "spinner": spinner,
+        # The spinner line goes away while an answer streams.
+        "writing": spinner is None and "esc to interrupt" in footer,
+        "plan_mode": "plan mode on" in footer,
         "needs_input": needs_input or asked_question,
         "asked_question": asked_question,
         "question": question,

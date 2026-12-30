@@ -176,6 +176,7 @@ def test_view_publishes_a_done_panes_reply_from_its_transcript(mocker, clean_sta
 
     view, _ = build_window_view(_window(), now_ts=4000)
     assert (view["state"], view["last_reply"]) == ("idle", None)
+    assert view["session_id"] == "sid-1"  # what the critter's poll asks for
     reply.assert_not_called()
 
     panes._prev_state["abc12345"] = "working"

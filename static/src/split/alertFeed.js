@@ -1,5 +1,5 @@
 // The cross-pane alert feed: exposes `alertItems` as the read model and the
-// row behaviours the rail and Clawd share. The list itself arrives on the
+// row behaviours the rail and the critter share. The list itself arrives on the
 // pushed /api/state blob (store.alerts) rather than a poll of its own, so it
 // shares the state hub's transport and its notify()-driven kick — an alert
 // lands as soon as the tool call that raised it returns. Native banners and
@@ -57,7 +57,7 @@ export function selectPane(w) {
 }
 
 // What opening a pane that asks or finished does, shared by the rail's Next
-// cards and the header's Clawd so the two can't drift. A soft
+// cards and the critter so the two can't drift. A soft
 // question (no real dialog) is dismissed for this episode; a real dialog stays
 // sticky. A done row is always dismissed: selecting normally acks it through
 // the terminal's WS connect, but an already-selected pane won't reconnect.

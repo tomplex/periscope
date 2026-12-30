@@ -383,7 +383,7 @@ export function setLaunchProfile(id) {
 }
 
 
-// The header tamagotchi's creature (chrome/critters.js), picked in Settings.
+// The critter (chrome/critters.js), picked in Settings.
 // Unset, or an id no longer in the list, is Clawd — the default nobody has to
 // opt out of.
 export function getTamaCritter() {
@@ -487,26 +487,6 @@ export function setDetailMode(pid, mode) {
   const next = { ...(P().ui?.detail_mode_by_pid || {}) };
   next[pid] = mode;
   return patchUI({ detail_mode_by_pid: next });
-}
-
-// Clawd's day log (chrome/Tamagotchi.jsx): { merged, furious } → the local
-// "YYYY-MM-DDTHH:MM" it was last noted (tamagotchi.noteKey), so the evening
-// still knows after a reload. One ui key per kind (clawd_merged,
-// clawd_furious), so each write stands alone: no other window's note to drop.
-export function getClawdDay() {
-  const ui = P().ui || {};
-  return { merged: ui.clawd_merged, furious: ui.clawd_furious };
-}
-
-// Once per kind per day: the first note's time is the one that counts, so a
-// later one can't move the evening it already booked. Loads first, so a write
-// before the first /api/prefs can't rewrite today's note. This cache only
-// knows this window's notes: the server keeps the day's first across windows
-// (routes/prefs.py), and patchUI adopts it from the reply.
-export async function noteClawdDay(kind, stamp) {
-  if (!P().loaded) await loadPrefs();
-  if (!P().loaded || getClawdDay()[kind]?.slice(0, 10) === stamp.slice(0, 10)) return false;
-  return patchUI({ [`clawd_${kind}`]: stamp });
 }
 
 // Local "YYYY-MM-DD" for which the morning idle-close toast was dismissed.

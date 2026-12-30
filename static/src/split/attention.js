@@ -148,7 +148,7 @@ export function awaitingReplyByPid(windows, alertItems, dismissedIds = new Set()
 // pane sits waiting), and the rail lists both. A pane waits since the earlier
 // of the server's needs-input stamp (needs_since, which survives a reload) and
 // its oldest unanswered event, the rail's own urgency tier
-// (awaitingReplyByPid). Next's asks (and through them Clawd's bell) and the
+// (awaitingReplyByPid). Next's asks (and through them the critter's line) and the
 // dock badge all count these, so none can disagree with the rail. Map of
 // key -> { row, since, message }; a live row wins over an event row for the
 // same pane, and `message` is the newest unanswered need_human's: the agent's
@@ -183,7 +183,7 @@ export function isCiFailing(w) {
 
 // Why a pane is broken, or null: "api" (an API error) or "ci" (its open PR's
 // checks are red). The blip, its words (notify/copy.js blipReason), Next's one
-// card per PR and Clawd all ask this.
+// card per PR and the critter all ask this.
 export function brokenCause(w) {
   if (w.api_error) return "api";
   if (isCiFailing(w)) return "ci";
@@ -228,7 +228,7 @@ export function paneBlip(w, nowS, asks = false) {
 // (null for broken), which says how opening it behaves
 // (alertFeed.openNextEntry). `w` is null for an event whose pane has closed.
 // `message` is an asking pane's newest need_human (waitingPanes), or a done
-// event's. A PR failing CI is one entry however many panes show it, as Clawd
+// event's. A PR failing CI is one entry however many panes show it, as the critter
 // counts it, opening the pane that speaks for it (prSpeaker); its other panes
 // still show broken in the strip and the tree, and keep their own done news.
 // A pane that sent notify(done) and went back to work keeps its done entry

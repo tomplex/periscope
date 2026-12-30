@@ -1,8 +1,8 @@
-<svg data-limb="arm 16 10 1.2" data-limb-color="#6886f7" data-hat="10 5 10" data-neck="11.2 4 16" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" width="200" height="200" shape-rendering="crispEdges" role="img" aria-label="Agy">
+<svg data-limb-color="#6886f7" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" width="200" height="200" shape-rendering="crispEdges" role="img" aria-label="Agy">
   <style>.mood-grumpy,.mood-furious{display:none}</style>
   <!-- Mood layers: show .mood-<current>; hide the others. Default shown: calm. A living rainbow "A" prism based on the Antigravity CLI logo. -->
       <g>
-        <animateTransform attributeName="transform" type="translate" values="0 0;0 -0.6;0 0" dur="1.2s" data-bob="calm 1.2s · grumpy 0.6s · furious 0.2s" repeatCount="indefinite" calcMode="discrete"></animateTransform>
+        <animateTransform attributeName="transform" type="translate" values="0 0;0 -0.6;0 0" dur="1.2s" repeatCount="indefinite" calcMode="discrete"></animateTransform>
         <g class="hat-hides">
           <rect x="9" y="2" width="1" height="1" fill="#ef8d34"></rect><rect x="10" y="2" width="1" height="1" fill="#ec6a65"></rect>
           <rect x="8" y="3" width="1" height="1" fill="#d1b06b"></rect><rect x="9" y="3" width="1" height="1" fill="#ef8d34"></rect><rect x="10" y="3" width="1" height="1" fill="#ef8d68"></rect><rect x="11" y="3" width="1" height="1" fill="#ec6a65"></rect>

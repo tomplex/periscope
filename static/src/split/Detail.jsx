@@ -61,9 +61,7 @@ function tabLabel(path) {
   return i >= 0 ? p.slice(i + 1) : p;
 }
 
-// Which way the pane tab shows a Claude pane. It lives at the tab bar's right
-// end, beside the tab list, rather than at the end of the pane header: that
-// corner is where the header's Clawd hangs down (styles.css, `.tama`).
+// Which way the pane tab shows a Claude pane, at the tab bar's right end.
 export function ModeToggle({ mode, onMode }) {
   return (
     <span class="detail-mode-toggle" role="group" aria-label="Output view">

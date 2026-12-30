@@ -2,6 +2,7 @@
 pane_session_hook producer that records the pane -> session mapping."""
 
 import json
+import os
 from datetime import UTC, datetime
 
 import pytest
@@ -390,6 +391,362 @@ def test_last_reply_for_session_is_none_without_a_transcript(tmp_path, monkeypat
     monkeypatch.setattr(turns, "_reply_cache", {})
     assert turns.last_reply_for_session(None) is None
     assert turns.last_reply_for_session("sid-gone") is None
+
+
+# ── session_work: what the open session does, for the critter ──
+# Shapes from real 2.1.x transcripts, cut down to the keys that count.
+
+_SID = "0f0e0d0c-0000-4000-8000-000000000001"
+
+
+@pytest.fixture
+def session(tmp_path, monkeypatch):
+    """Writes a session's rows one second apart, and gives what session_work makes of them:
+    of a file that it never saw or, with `grew`, of one that goes on after its last look."""
+    monkeypatch.setattr(activity, "_PROJECTS_DIR", tmp_path)
+    monkeypatch.setattr(turns, "_work_cache", {})
+    folder = tmp_path / "-Users-tom-dev-x"
+    folder.mkdir()
+
+    def work(*rows, grew=False):
+        if not grew:
+            turns._work_cache.clear()
+        timed = [{"timestamp": f"2026-12-29T10:00:{i:02d}Z", **row} for i, row in enumerate(rows)]
+        _transcript(folder, *timed, name=f"{_SID}.jsonl")
+        return turns.session_work(_SID)
+
+    work.subagents = folder / _SID / "subagents"
+    return work
+
+
+def _events(work):
+    return [{k: v for k, v in e.items() if k != "at"} for e in work["events"]]
+
+
+def _asks(text="go", kind="human", **extra):
+    return {**_prompt(text), "origin": {"kind": kind}, **extra}
+
+
+def _call(name, tool_id="t1", **given):
+    return _said({"type": "tool_use", "id": tool_id, "name": name, "input": given})
+
+
+def _result(id="t1", text="ok", result=None, **extra):
+    block = {"type": "tool_result", "tool_use_id": id, "content": text, **extra}
+    return {"type": "user", "message": {"role": "user", "content": [block]}, "toolUseResult": result}
+
+
+def _note(*tasks):
+    return "".join(
+        f"<task-notification>\n<task-id>{id}</task-id>\n<tool-use-id>t</tool-use-id>\n"
+        + (f"<status>{status}</status>\n" if status else "")
+        + "<summary>a private text</summary>\n</task-notification>"
+        for id, status in tasks
+    )
+
+
+def _queued(text, kind="human"):
+    return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": kind}}}
+
+
+_ENDED = {"type": "system", "subtype": "turn_duration"}
+_ASKED = {"is": "asked", "by": "person"}
+
+
+def test_session_work_gives_a_response_from_the_prompt_to_its_end(session):
+    work = session(_asks("fix it"), _call("Edit"), _result(), _said(_text("Fixed.")), _ENDED)
+    assert work["events"] == [
+        {"at": _epoch(2026, 12, 29, 10, 0, 0), "is": "asked", "by": "person"},
+        {"at": _epoch(2026, 12, 29, 10, 0, 1), "is": "tool", "id": "t1", "name": "Edit"},
+        {"at": _epoch(2026, 12, 29, 10, 0, 2), "is": "tool_over", "id": "t1"},
+        {"at": _epoch(2026, 12, 29, 10, 0, 3), "is": "text"},
+        {"at": _epoch(2026, 12, 29, 10, 0, 4), "is": "ended", "how": "answer"},
+    ]
+    assert work["subagents"] == work["background"] == []
+
+
+def test_session_work_drops_the_response_before(session):
+    work = session(_asks(), _call("Read", "t1"), _result("t1"), _ENDED, _asks(), _call("Bash", "t2"))
+    assert _events(work) == [_ASKED, {"is": "tool", "id": "t2", "name": "Bash"}]
+
+
+def test_session_work_keeps_what_follows_the_end(session):
+    boundary = {"type": "system", "subtype": "compact_boundary"}
+    summary = {**_prompt("a long summary"), "isCompactSummary": True}
+    work = session(_asks(), _said(_text("Done.")), _ENDED, boundary, summary)
+    assert _events(work)[-2:] == [{"is": "ended", "how": "answer"}, {"is": "compacted"}]
+
+
+def test_session_work_reads_no_row_that_only_repeats_a_block(session):
+    repeat = {"type": "api-request-blob", "message": _call("Bash", "t9")["message"]}
+    aside = {**_call("Bash", "t8"), "isSidechain": True}
+    assert _events(session(_asks(), repeat, aside)) == [_ASKED]
+
+
+def test_session_work_says_who_asked(session):
+    letter = '<cross-session-message from="x">hi</cross-session-message>'
+    for row, by in [
+        (_asks(), "person"),
+        (_prompt("no origin"), "person"),
+        (_asks("a report", "peer", isMeta=True), "agent"),
+        (_asks(letter, "peer", isMeta=True), "session"),
+        (_asks('<channel source="periscope">hi</channel>', "channel", isMeta=True), "session"),
+        (_asks(_note(("b1", "completed")), "task-notification"), "note"),
+    ]:
+        assert _events(session(row))[0] == {"is": "asked", "by": by}
+
+
+def test_session_work_takes_no_local_command_or_skill_text_for_a_prompt(session):
+    rows = [
+        _prompt("<command-name>/model</command-name>"),
+        _prompt("<local-command-stdout>Set</local-command-stdout>"),
+        _prompt("<bash-input>ls</bash-input>"),
+        {**_prompt("the skill's text"), "isMeta": True},
+    ]
+    assert _events(session(*rows)) == []
+    # Claude answers a `!` command: the response starts with its first row.
+    assert _events(session(*rows, _call("Read"))) == [_ASKED, {"is": "tool", "id": "t1", "name": "Read"}]
+
+
+def test_session_work_says_what_arrived_while_claude_worked(session):
+    note = _note(("b1", "failed"), ("b2", "killed"), ("m1", ""))
+    work = session(_asks(), _call("Bash"), _queued("also this"), _queued(note, "task-notification"))
+    assert _events(work)[2:] == [
+        {"is": "asked", "by": "person", "meanwhile": True},
+        {"is": "asked", "by": "note", "meanwhile": True},
+        {"is": "over", "id": "b1", "how": "failed"},
+        {"is": "over", "id": "b2", "how": "stopped"},
+        {"is": "news", "id": "m1"},
+    ]
+
+
+def test_session_work_keeps_what_two_notes_in_a_row_say(session):
+    notes = [_asks(_note((id, how)), "task-notification") for id, how in (("b1", "failed"), ("b2", "completed"))]
+    by_note = {"is": "asked", "by": "note"}
+    b1, b2 = {"is": "over", "id": "b1", "how": "failed"}, {"is": "over", "id": "b2", "how": "completed"}
+    assert _events(session(_asks(), _said(_text("Done.")), _ENDED, *notes)) == [b1, by_note, b2]
+    assert _events(session(_asks(), notes[0], _said(_text("It failed.")), notes[1])) == [by_note, b2]
+
+
+def test_session_work_a_queued_prompt_after_the_end_starts_a_response(session):
+    work = session(_asks(), _said(_text("Done.")), _ENDED, _queued("next"), _call("Read"))
+    assert _events(work) == [_ASKED, {"is": "tool", "id": "t1", "name": "Read"}]
+
+
+def test_session_work_tells_a_failed_command_from_other_errors(session):
+    def over(text, **extra):
+        return _events(session(_asks(), _call("Bash"), {**_result(text=text, is_error=True), **extra}))[-1]
+
+    assert over("Exit code 1\nboom") == {"is": "tool_over", "id": "t1", "failed": True}
+    assert over("String to replace not found") == {"is": "tool_over", "id": "t1"}
+    assert over("Exit code 137\n[Request interrupted by user]") == {"is": "tool_over", "id": "t1"}
+    assert over("no", toolDenialKind="user-rejected") == {"is": "tool_over", "id": "t1", "denied": True}
+
+
+def test_session_work_ends_an_interrupted_response(session):
+    for text in ("[Request interrupted by user]", "[Request interrupted by user for tool use]"):
+        work = session(_asks(), _call("Bash"), {**_prompt(text)})
+        assert _events(work)[-1] == {"is": "ended", "how": "aborted"}
+
+
+def test_session_work_an_api_error_does_not_end_the_response(session):
+    retry = {"type": "system", "subtype": "api_error"}
+    error = _said(_text("API Error: 529"), isApiErrorMessage=True, error="server_error")
+    work = session(_asks(), retry, error, _call("Read"))
+    assert _events(work) == [
+        _ASKED,
+        {"is": "retry"},
+        {"is": "error", "why": "server_error"},
+        {"is": "tool", "id": "t1", "name": "Read"},
+    ]
+    assert _events(session(_asks(), error, _ENDED))[-1] == {"is": "ended", "how": "error"}
+    assert _events(session(_asks(), error, _call("Read"), _ENDED))[-1] == {"is": "ended", "how": "answer"}
+
+
+def test_session_work_says_where_a_message_went(session):
+    session.subagents.mkdir(parents=True)
+    (session.subagents / "agent-a1.meta.json").write_text("{}")
+    arrived = {"success": True}
+    for call, result, sent in [
+        (_call("SendMessage", to="a1"), _result(result=arrived), [{"is": "sent", "to": "a1"}]),
+        (_call("SendMessage", to="another"), _result(result=arrived), [{"is": "sent", "to": None}]),
+        (_call("SendMessage", to="a1"), _result(result={"success": False}), []),
+        (_call("mcp__periscope__send_to"), _result(), [{"is": "sent", "to": None}]),
+        (_call("mcp__periscope__send_to"), _result(is_error=True), []),
+    ]:
+        assert _events(session(_asks(), call, result))[3:] == sent
+
+
+def test_session_work_lists_what_still_runs_in_the_background(session, monkeypatch):
+    monkeypatch.setattr(turns.time, "time", lambda: _epoch(2026, 12, 29, 10, 1))
+    command = _result("t1", result={"backgroundTaskId": "b1"})
+    watch = _result("t2", result={"taskId": "m1", "timeoutMs": 60_000, "persistent": False})
+    started = [_asks(), _call("Bash", "t1"), command, _call("Monitor", "t2"), watch, _ENDED]
+    work = session(*started)
+    assert {"is": "background", "id": "b1", "kind": "command"} in _events(work)
+    assert {"is": "background", "id": "m1", "kind": "watch"} in _events(work)
+    assert work["background"] == [{"id": "b1", "kind": "command"}, {"id": "m1", "kind": "watch"}]
+    # The monitor's minute is over. The command goes on through later responses.
+    monkeypatch.setattr(turns.time, "time", lambda: _epoch(2026, 12, 29, 10, 2))
+    assert session(*started, _asks())["background"] == [{"id": "b1", "kind": "command"}]
+
+    stopped = [_call("TaskStop", "t3", task_id="b1"), _result("t3", result={"task_id": "b1"})]
+    assert session(*started, _asks(), *stopped)["background"] == []
+    assert session(*started, _asks(_note(("b1", "completed")), "task-notification"))["background"] == []
+    # A resume is a new process: what the old one left running is gone.
+    resumed = {"type": "attachment", "attachment": {"type": "hook_success", "hookName": "SessionStart:resume"}}
+    assert session(*started, resumed)["background"] == []
+
+
+def test_session_work_lists_a_persistent_monitor_past_its_time_limit(session):
+    watch = _result(result={"taskId": "m1", "timeoutMs": 60_000, "persistent": True})
+    assert session(_asks(), _call("Monitor"), watch)["background"] == [{"id": "m1", "kind": "watch"}]
+
+
+def test_session_work_keeps_what_started_before_its_reach(session, monkeypatch):
+    monkeypatch.setattr(turns, "_TAIL_REACH", 1000)
+    monkeypatch.setattr(turns, "_TAIL_CHUNK", 64)
+    left = [{"id": "b1", "kind": "command"}]
+    rows = [_asks(), _call("Bash"), _result(result={"backgroundTaskId": "b1"}), _call("Read", "t2")]
+    assert session(*rows)["background"] == left
+    rows.append(_result("t2", text="x" * 5000))
+    work = session(*rows, grew=True)
+    assert work["background"] == left
+    assert [e["is"] for e in work["events"]] == ["asked", "tool", "tool_over", "background", "tool", "tool_over"]
+    rows.append(_queued(_note(("b1", "completed")), "task-notification"))
+    assert session(*rows, grew=True)["background"] == []
+
+
+def test_session_work_reads_a_row_longer_than_its_reach(session, monkeypatch):
+    monkeypatch.setattr(turns, "_TAIL_REACH", 1000)
+    monkeypatch.setattr(turns, "_TAIL_CHUNK", 64)
+    # Claude works on: a page that opens now shows a request, not a pane at rest.
+    assert _events(session(_asks(), _call("Read"), _result(text="x" * 5000))) == [
+        _ASKED,
+        {"is": "tool_over", "id": "t1"},
+    ]
+
+
+def test_session_work_goes_on_after_a_row_that_was_not_all_there(session):
+    started = [_asks(), _call("Read")]
+    session(*started)
+    transcript = session.subagents.parent.with_suffix(".jsonl")
+    whole = transcript.read_text()
+    row = json.dumps({"timestamp": "2026-12-29T10:00:02Z", **_result()})
+    transcript.write_text(whole + row[:40])
+    assert _events(turns.session_work(_SID))[-1]["is"] == "tool"
+    transcript.write_text(whole + row + "\n")
+    assert _events(turns.session_work(_SID))[-1]["is"] == "tool_over"
+
+
+def test_session_work_starts_again_when_claude_took_rows_back(session):
+    session(_asks(), _call("Read"), _result(), _call("Bash", "t2"))
+    assert _events(session(_asks(), _call("Edit", "t3"), grew=True)) == [
+        _ASKED,
+        {"is": "tool", "id": "t3", "name": "Edit"},
+    ]
+
+
+def test_session_work_lists_the_subagents_at_work(session, monkeypatch):
+    now = _epoch(2026, 12, 29, 12)
+    monkeypatch.setattr(turns.time, "time", lambda: now)
+    session.subagents.mkdir(parents=True)
+
+    def subagent(id, age_s, **meta):
+        (session.subagents / f"agent-{id}.meta.json").write_text(json.dumps(meta))
+        transcript = session.subagents / f"agent-{id}.jsonl"
+        transcript.write_text("{}\n")
+        os.utime(transcript, (now - age_s, now - age_s))
+
+    subagent("a1", 5)
+    subagent("a2", 5, finished=True)
+    subagent("a3", 3599, parentAgentId="a1", finished=False)
+    subagent("a4", 3601)
+    (session.subagents / "agent-torn.meta.json").write_text("{")
+    (session.subagents / "agent-torn.jsonl").write_text("{}\n")
+    (session.subagents / "agent-alone.meta.json").write_text("{}")
+    assert session(_asks())["subagents"] == [{"id": "a1", "parent": None}, {"id": "a3", "parent": "a1"}]
+
+    # Woken by a message: Claude Code takes `finished` back, and the transcript grows.
+    subagent("a2", 0, finished=False)
+    assert [a["id"] for a in turns.session_work(_SID)["subagents"]] == ["a1", "a2", "a3"]
+
+
+def test_session_work_forgets_the_subagents_of_the_process_before_a_resume(session, monkeypatch):
+    monkeypatch.setattr(turns.time, "time", lambda: _epoch(2026, 12, 29, 10, 1))
+    session.subagents.mkdir(parents=True)
+    (session.subagents / "agent-a1.meta.json").write_text("{}")
+    transcript = session.subagents / "agent-a1.jsonl"
+    transcript.write_text("{}\n")
+    os.utime(transcript, (_epoch(2026, 12, 29, 10), _epoch(2026, 12, 29, 10)))
+    resumed = {"type": "attachment", "attachment": {"type": "hook_success", "hookName": "SessionStart:resume"}}
+    assert session(_asks())["subagents"] == [{"id": "a1", "parent": None}]
+    assert session(_asks(), resumed)["subagents"] == []
+
+
+def test_session_work_lists_a_workflows_subagents_until_the_run_is_over(session, monkeypatch):
+    monkeypatch.setattr(turns.time, "time", lambda: _epoch(2026, 12, 29, 12))
+    run = session.subagents / "workflows" / "wf_1"
+    run.mkdir(parents=True)
+    rows = [{"type": "launched"}, *({"type": "started", "agentId": id} for id in ("a1", "a2", "a3"))]
+    rows.append({"type": "result", "agentId": "a2", "result": "a text"})
+    _transcript(run, *rows, name="journal.jsonl")
+    for id, age_s in (("a1", 5), ("a2", 5), ("a3", 3601)):
+        transcript = run / f"agent-{id}.jsonl"
+        transcript.write_text("{}\n")
+        os.utime(transcript, (_epoch(2026, 12, 29, 12) - age_s,) * 2)
+    (run.parent / "wf_2").mkdir()  # a run that starts: its journal comes later
+    assert session(_asks())["subagents"] == [{"id": "a1", "parent": None, "run": "wf_1"}]
+
+    (session.subagents.parent / "workflows").mkdir()
+    (session.subagents.parent / "workflows" / "wf_1.json").write_text("{}")
+    assert turns.session_work(_SID)["subagents"] == []
+
+
+def test_session_work_says_when_a_reminder_goes_off(session):
+    fired = {"type": "system", "subtype": "scheduled_task_fire"}
+    prompt = {**_prompt("the reminder's text"), "isMeta": True, "promptSource": "system"}
+    work = session(_asks(), _ENDED, fired, prompt, _call("Read"))
+    assert _events(work) == [{"is": "asked", "by": "schedule"}, {"is": "tool", "id": "t1", "name": "Read"}]
+
+
+def test_session_work_lists_the_reminders_that_wait(session, monkeypatch):
+    at = _epoch(2026, 12, 29, 10)
+    monkeypatch.setattr(turns.time, "time", lambda: at + 60)
+    once = {"id": "r1", "recurring": False, "nextFireAt": (at + 120) * 1000}
+    often = {"id": "r2", "recurring": True, "nextFireAt": (at + 120) * 1000}
+    rows = [
+        _asks(),
+        _call("CronCreate", "t1"),
+        _result("t1", result=once),
+        _call("CronCreate", "t2"),
+        _result("t2", result=often),
+    ]
+    assert session(*rows)["background"] == [{"id": "r1", "kind": "reminder"}, {"id": "r2", "kind": "loop"}]
+    monkeypatch.setattr(turns.time, "time", lambda: at + 121)
+    assert turns.session_work(_SID)["background"] == [{"id": "r2", "kind": "loop"}]
+    deleted = [_call("CronDelete", "t3", id="r2"), _result("t3", result={"id": "r2"})]
+    assert session(*rows, *deleted)["background"] == []
+
+
+def test_session_work_never_gives_a_text_a_command_or_a_path(session):
+    work = session(
+        _asks("SECRET"),
+        _call("Bash", command="SECRET", description="SECRET"),
+        _result(text="Exit code 1 SECRET", is_error=True),
+        _call("Read", "t2", file_path="/SECRET"),
+        _said(_text("SECRET")),
+        _queued(_note(("b1", "completed")).replace("a private text", "SECRET"), "task-notification"),
+    )
+    assert "SECRET" not in json.dumps(work)
+
+
+def test_session_work_skips_a_row_without_a_time(session):
+    assert _events(session(_asks(), {**_call("Bash"), "timestamp": None})) == [_ASKED]
+
+
+def test_session_work_is_none_without_a_transcript(session):
+    assert turns.session_work(_SID) is None
 
 
 # ── pending_question: verbatim question for live needs-input ─────────────

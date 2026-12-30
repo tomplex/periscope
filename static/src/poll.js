@@ -43,7 +43,6 @@ import {
   tracks,
   updateInfo,
   usage,
-  wallSpans,
   walls,
   windows,
   workspaces,
@@ -127,7 +126,6 @@ export function applyState(data) {
     launchDefault.value = data.launch_default || null;
     installedAgents.value = data.installed_agents || null;
     walls.value = data.walls || null;
-    wallSpans.value = data.wall_spans || [];
     editorSignal.value = data.editor || "";
     linearTeamKeys.value = data.linear_team_keys || [];
     // Another app asked for a pane (POST /api/select): select it as a rail click does.

@@ -1,7 +1,6 @@
 // The unified 44px single-bar dashboard header (Version A).
 // Collapses the old 2-row header + 3-row spawn-pin matrix into one balanced
-// strip while moving the full 5× Tamagotchi bezel to the bottom of #rail
-// (zero overhang into #detail-pane-header). Preserves every modal-trigger DOM
+// strip; the critter is at the bottom of #rail. Preserves every modal-trigger DOM
 // id (#history-link, #cleanup-btn, #settings-btn, #open-commands, #counts).
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
@@ -211,7 +210,7 @@ export function Header() {
             </button>
           </Dropdown>
           {/* Fallback compact critter only when the rail is hidden via ⌘B, so
-              Clawd's duty badge stays reachable. */}
+              what other panes want stays one click away. */}
           {railHidden.value && (
             <div class="header-critter-fallback">
               <Tamagotchi />

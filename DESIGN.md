@@ -161,8 +161,8 @@ components:
   critter-bezel:
     backgroundColor: "{colors.bg-1}"
     rounded: "{rounded.bezel}"
-    width: "136px"
-    height: "96px"
+    width: "170px"
+    height: "120px"
 ---
 
 # Design System: periscope
@@ -184,10 +184,11 @@ the left, the live pane on the right, a header strip above. Controls are compact
 tactile: small pills, keycaps with a thicker bottom edge, segmented pins. They stay muted
 until hovered or chosen. The interface is dark only; there is no light theme.
 
-The one place the instrument lets personality in is Clawd's device in the header's top-right
-corner. It is a pixel-art critter inside its own bezel that keeps a daily schedule, holds up
-the most urgent item and takes you there when clicked. It is part of the identity, not a
-decoration. Its frame keeps it visibly separate from the work around it.
+The one place the instrument lets personality in is the critter's device at the bottom of the
+rail. It is a pixel-art critter inside its own bezel that acts out what the open session does,
+says it in words on a line under it, and takes you to the pane that wants you when clicked. It is
+part of the identity, not a decoration. Its frame keeps it visibly separate from the work around
+it.
 
 **Rejected looks** (confirmed): SaaS analytics dashboards (KPI tiles, decorative charts,
 gradient hero cards, airy spacing); neon hacker terminals (green on black, glow, scanlines);
@@ -204,7 +205,7 @@ colour used as decoration.
 - Two-tier icon system: coloured Unicode glyphs for entity kinds (◆ ◇ $ ✻ ⬡ ⎇ ★), and a
   16×16 1.5px-stroke `currentColor` `<Icon>` set (`static/src/chrome/Icons.jsx`) for
   interactive UI controls.
-- Clawd lives in a bezel: personality is welcome but framed.
+- The critter lives in a bezel: personality is welcome but framed.
 
 ## Colors
 
@@ -349,16 +350,15 @@ content. A track name shown as a label is uppercase; the same name inside a sent
 ## Layout
 
 One full-bleed split view sits under a sticky header. The header has two rows: the wordmark,
-usage meters and spawn pins on top, and filters with the window counts below. The critter's
-bezel takes its own right-hand column spanning both rows. The header gutter is 20px
-(`header-gutter`).
+usage meters and spawn pins on top, and filters with the window counts below. The header
+gutter is 20px (`header-gutter`).
 
 Below the header is a two-column grid: the **rail** (default 320px, clamped between 180px
 and 50%) and the **detail** area, which holds an optional inspector column (default 280px,
 clamped between 200px and 50%). Columns resize by dragging, not by breakpoint. Each splitter
 has a 7px invisible hit area straddling a 1px rule, and shows a 2px Periscope Glass line
 after a 150ms hover delay, so sweeping the pointer across a seam doesn't flash it. The one
-width breakpoint (1100px) hides the modal sidebar and the critter. This is a desktop tool,
+width breakpoint (1100px) hides the modal sidebar and makes the critter smaller. This is a desktop tool,
 and narrow widths are a degraded mode.
 
 The rail nests at most two levels deep:
@@ -427,8 +427,8 @@ with three small shapes:
   diamond and a shell a 7 × 2px bar
 - the **pulse**: a 4px ring of the state's `-bg` colour
 
-Clawd's device is the one large rounded form: a 3px Rim bezel with 16px corners, or 20px at
-the larger size. It reads as a separate gadget sitting on the header, not as a panel of it.
+The critter's device is the one large rounded form: a 3px Rim bezel with 16px corners. It reads
+as a separate gadget sitting in the rail, not as a panel of it.
 
 Icons follow a two-tier convention. Entity kinds use monochrome Unicode glyphs coloured by
 kind:
@@ -540,12 +540,15 @@ The wordmark `periscope` (14px/600) ends in a 7 × 13px Periscope Glass block th
 (`steps(2)`, 1.1s), like a terminal cursor waiting for input. It is the system's only purely
 expressive animation outside the critters, and reduced motion stops it.
 
-### Signature: Clawd's device
-A 136 × 96px screen (204 × 144px when the header has three rows of pins) in a 3px Rim bezel
-with 16px corners (20px at the larger size), filled with `bg-1`. On hover the bezel turns
-`fg-3`. Inside, the pixel critters animate on their own schedule: blinking, breathing,
-bobbing, striding and playing instruments. The bezel keeps their motion clearly inside the
-gadget.
+### Signature: the critter's device
+A 170 × 120px screen (136 × 96px in a narrow window) in a 3px Rim bezel with 16px corners,
+filled with `bg-1`. On hover the bezel turns `fg-3`. Inside, the picked critter acts out the open
+session on one canvas. In the centre of the rail, the screen widens on both sides while the
+session has subagents, for the minis that play them at the critter's left. Its floor is a line of 11px sans: what the
+session does and for how long on the left, what other panes want on the right in the colour of
+that state. With the rail hidden and in the narrow lean column the screen is too small for the
+line, and a 7px mark takes its place, with the colour and the shape of that state's blip; a full
+context is a half-filled circle and an update a triangle. The bezel keeps the motion clearly inside the gadget.
 
 ### Motion
 - **Hover:** 0.1–0.12s colour, background and edge transitions.
@@ -556,7 +559,8 @@ gadget.
 - **Pulse:** only needs-input pulses (its stripe and its blip), on a 1.6s `ease-in-out`
   loop, as a 4px ring of `s-needs-bg`. Nothing else in the work surface loops.
 - **Reduced motion:** `prefers-reduced-motion` stops the cursor blink, row entry, the
-  needs-input pulse and the critters, and cuts every transition to near zero.
+  needs-input pulse and the critter's motion (it shows a still picture of each act), and cuts
+  every transition to near zero.
 
 ## Do's and Don'ts
 
