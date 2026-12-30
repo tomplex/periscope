@@ -546,8 +546,9 @@ filled with `bg-1`. On hover the bezel turns `fg-3`. Inside, the picked critter 
 session on one canvas. The screen widens to the left while the session has subagents, for the
 minis that play them, and the critter keeps its place. Its floor is a line of 11px sans: what the
 session does and for how long on the left, what other panes want on the right in the colour of
-that state. With the rail hidden and in the lean column the screen is too small for the line, and
-a dot of that colour takes its place. The bezel keeps the motion clearly inside the gadget.
+that state. With the rail hidden and in the narrow lean column the screen is too small for the
+line, and a 7px mark takes its place, with the colour and the shape of that state's blip; a full
+context is a half-filled circle and an update a triangle. The bezel keeps the motion clearly inside the gadget.
 
 ### Motion
 - **Hover:** 0.1–0.12s colour, background and edge transitions.

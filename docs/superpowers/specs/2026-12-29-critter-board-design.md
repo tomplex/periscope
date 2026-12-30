@@ -40,8 +40,8 @@ and an end, so that you can read it at a glance.
 3. **"PR merged" and "CI failed" show only at rest.** While the session works,
    the screen belongs to the work.
 4. **The two small boxes have no text line and no minis.** They are 51×36 px
-   (header, rail hidden) and 40×28 px (lean column). A coloured dot in the
-   corner replaces the text line.
+   (header, rail hidden) and 40×28 px (lean column). A mark in the corner, in
+   the colour and the shape of the rail's blip, replaces the text line.
 5. **The words are short.** The box has 154 px for text. "Running a command
    12s" and "2 others wait" need 184 px together, so the act says "Running".
 
@@ -138,7 +138,7 @@ pane, in the colour of its state.
   fits the default rail of 320 px.
 - A narrower rail takes the width that it has: two minis fit from a rail of 300 px on.
 - The boxes of the header and the lean column keep their size and crop the
-  minis. A box of 100 px or less shows the dot and not the text line; the wide
+  minis. A box of 100 px or less shows the mark and not the text line; the wide
   lean column shows the text line.
 
 ## Data
@@ -208,10 +208,12 @@ seconds. If the pane's state then says `idle`, the page ends it.
 
 `turns.session_work` builds the answer:
 
-- It reads the end of the transcript with `_events_from_end`. Other row types
-  repeat `tool_use` blocks, so only the rows above count.
+- The first read takes the last 1 MB of the transcript, about 8 ms. Each later
+  read goes on from there, so a long response does not hide what started before
+  it. What a session left running more than 1 MB before the first read is not
+  known. Other row types repeat `tool_use` blocks, so only the rows above count.
 - It keeps the last answer until the file's size or time changes, as
-  `_cached_session_read` does. A read of the last 1 MB takes about 4 ms.
+  `_cached_session_read` does.
 - It reads `<session>/subagents/agent-*.meta.json`. A subagent works when
   `finished` is not true **and** its transcript changed in the last hour. It
   checks the time first, so that old files cost no read.
