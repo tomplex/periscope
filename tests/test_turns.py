@@ -393,7 +393,7 @@ def test_last_reply_for_session_is_none_without_a_transcript(tmp_path, monkeypat
     assert turns.last_reply_for_session("sid-gone") is None
 
 
-# ── session_work: what the open session does, for the critter (THI-513) ──
+# ── session_work: what the open session does, for the critter ──
 # Shapes from real 2.1.x transcripts, cut down to the keys that count.
 
 _SID = "0f0e0d0c-0000-4000-8000-000000000001"
@@ -401,13 +401,16 @@ _SID = "0f0e0d0c-0000-4000-8000-000000000001"
 
 @pytest.fixture
 def session(tmp_path, monkeypatch):
-    """Writes a session's rows one second apart, and gives what session_work makes of them."""
+    """Writes a session's rows one second apart, and gives what session_work makes of them:
+    of a file that it never saw or, with `grew`, of one that goes on after its last look."""
     monkeypatch.setattr(activity, "_PROJECTS_DIR", tmp_path)
     monkeypatch.setattr(turns, "_work_cache", {})
     folder = tmp_path / "-Users-tom-dev-x"
     folder.mkdir()
 
-    def work(*rows):
+    def work(*rows, grew=False):
+        if not grew:
+            turns._work_cache.clear()
         timed = [{"timestamp": f"2026-12-29T10:00:{i:02d}Z", **row} for i, row in enumerate(rows)]
         _transcript(folder, *timed, name=f"{_SID}.jsonl")
         return turns.session_work(_SID)
@@ -579,6 +582,50 @@ def test_session_work_lists_what_still_runs_in_the_background(session, monkeypat
     # A resume is a new process: what the old one left running is gone.
     resumed = {"type": "attachment", "attachment": {"type": "hook_success", "hookName": "SessionStart:resume"}}
     assert session(*started, resumed)["background"] == []
+
+
+def test_session_work_keeps_what_started_before_its_reach(session, monkeypatch):
+    monkeypatch.setattr(turns, "_TAIL_REACH", 1000)
+    monkeypatch.setattr(turns, "_TAIL_CHUNK", 64)
+    left = [{"id": "b1", "kind": "command"}]
+    rows = [_asks(), _call("Bash"), _result(result={"backgroundTaskId": "b1"}), _call("Read", "t2")]
+    assert session(*rows)["background"] == left
+    rows.append(_result("t2", text="x" * 5000))
+    work = session(*rows, grew=True)
+    assert work["background"] == left
+    assert [e["is"] for e in work["events"]] == ["asked", "tool", "tool_over", "background", "tool", "tool_over"]
+    rows.append(_queued(_note(("b1", "completed")), "task-notification"))
+    assert session(*rows, grew=True)["background"] == []
+
+
+def test_session_work_reads_a_row_longer_than_its_reach(session, monkeypatch):
+    monkeypatch.setattr(turns, "_TAIL_REACH", 1000)
+    monkeypatch.setattr(turns, "_TAIL_CHUNK", 64)
+    # Claude works on: a page that opens now shows a request, not a pane at rest.
+    assert _events(session(_asks(), _call("Read"), _result(text="x" * 5000))) == [
+        _ASKED,
+        {"is": "tool_over", "id": "t1"},
+    ]
+
+
+def test_session_work_goes_on_after_a_row_that_was_not_all_there(session):
+    started = [_asks(), _call("Read")]
+    session(*started)
+    transcript = session.subagents.parent.with_suffix(".jsonl")
+    whole = transcript.read_text()
+    row = json.dumps({"timestamp": "2026-12-29T10:00:02Z", **_result()})
+    transcript.write_text(whole + row[:40])
+    assert _events(turns.session_work(_SID))[-1]["is"] == "tool"
+    transcript.write_text(whole + row + "\n")
+    assert _events(turns.session_work(_SID))[-1]["is"] == "tool_over"
+
+
+def test_session_work_starts_again_when_claude_took_rows_back(session):
+    session(_asks(), _call("Read"), _result(), _call("Bash", "t2"))
+    assert _events(session(_asks(), _call("Edit", "t3"), grew=True)) == [
+        _ASKED,
+        {"is": "tool", "id": "t3", "name": "Edit"},
+    ]
 
 
 def test_session_work_lists_the_subagents_at_work(session, monkeypatch):

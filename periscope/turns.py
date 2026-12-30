@@ -402,7 +402,7 @@ def pending_question_for_session(session_id: str | None) -> str | None:
     return _cached_session_read(_question_cache, session_id, pending_question)
 
 
-# ── session_work: what the open session does, for the critter (THI-513) ──
+# ── session_work: what the open session does, for the critter ──
 # Names, ids and times only: a command, a path or a text never leaves here.
 _work_cache: dict[str, tuple[Path, int, int, "_Work"]] = {}
 # A crashed subagent never gets `finished` (2 of 1050), and some are silent for
@@ -422,10 +422,13 @@ _ASKED_BY = {"task-notification": "note", "peer": "agent", "channel": "session"}
 
 class _Work(NamedTuple):
     transcript: Path
+    read_to: int  # the byte after the last whole row
     events: list[dict]
     # id -> kind and, for a monitor's time limit or a reminder, when that is over.
     background: dict[str, tuple[str, float | None]]
     resumed_at: float
+    calls: dict[str, dict]  # the tool calls without a result yet
+    is_responding: bool
 
 
 def _asked(origin, text: str, **extra) -> Iterator[dict]:
@@ -440,7 +443,7 @@ def _asked(origin, text: str, **extra) -> Iterator[dict]:
             yield {"is": "over", "id": task_id, "how": how} if status else {"is": "news", "id": task_id}
 
 
-def _tool_over(ev: dict, block: dict, call: dict, subagents: set[str]) -> Iterator[dict]:
+def _tool_over(ev: dict, at: float, block: dict, call: dict, subagents: set[str]) -> Iterator[dict]:
     """A tool's end, then what it sent, left running or stopped."""
     tool_id, name, is_error = block.get("tool_use_id"), call.get("name"), block.get("is_error")
     over = {"is": "tool_over", "id": tool_id}
@@ -462,7 +465,7 @@ def _tool_over(ev: dict, block: dict, call: dict, subagents: set[str]) -> Iterat
     elif name == "CronDelete" and not is_error:
         yield {"is": "over", "id": (call.get("input") or {}).get("id"), "how": "stopped"}
     elif name == "Monitor" and result.get("taskId"):
-        ends = None if result.get("persistent") else (_row_time(ev) or 0) + (result.get("timeoutMs") or 0) / 1000
+        ends = None if result.get("persistent") else at + (result.get("timeoutMs") or 0) / 1000
         yield {"is": "background", "id": result["taskId"], "kind": "watch", "until": ends}
     elif name == "CronCreate" and result.get("id"):
         fires = None if result.get("recurring") else (result.get("nextFireAt") or 0) / 1000
@@ -471,9 +474,9 @@ def _tool_over(ev: dict, block: dict, call: dict, subagents: set[str]) -> Iterat
         yield {"is": "background", "id": result["backgroundTaskId"], "kind": "command", "until": None}
 
 
-def _row_events(ev: dict, calls: dict[str, dict], subagents: set[str]) -> Iterator[dict]:
-    """What one transcript row says, oldest first. `calls` collects the tool
-    calls, which their results name by id only."""
+def _row_events(ev: dict, at: float, calls: dict[str, dict], subagents: set[str]) -> Iterator[dict]:
+    """What the transcript row of time `at` says, oldest first. `calls` keeps the
+    tool calls until their results, which name them by id only."""
     kind = ev.get("type")
     if kind == "attachment":
         attachment = ev.get("attachment") or {}
@@ -510,49 +513,76 @@ def _row_events(ev: dict, calls: dict[str, dict], subagents: set[str]) -> Iterat
         results = [b for b in blocks if b.get("type") == "tool_result"]
         if results:
             for block in results:
-                yield from _tool_over(ev, block, calls.get(block.get("tool_use_id"), {}), subagents)
+                yield from _tool_over(ev, at, block, calls.pop(block.get("tool_use_id"), {}), subagents)
         elif text.startswith("[Request interrupted"):
             yield {"is": "ended", "how": "aborted"}
         elif ev.get("origin") or not (ev.get("isMeta") or ev.get("isCompactSummary") or _LOCAL_COMMAND_RE.match(text)):
             yield from _asked(ev.get("origin"), text)
 
 
-def _work_from(transcript: Path) -> _Work:
-    """The last response in `transcript` and what followed it, and what the
-    whole tail left running. Raises OSError."""
-    subagents = {p.name[len("agent-") : -len(".meta.json")] for p in _subagent_metas(transcript)}
-    calls: dict[str, dict] = {}
-    work = _Work(transcript, [], {}, 0.0)
-    is_responding = False
-    for ev in reversed(list(_events_from_end(transcript))):
-        at = _row_time(ev)
-        if at is None or ev.get("isSidechain"):
-            continue
-        for event in _row_events(ev, calls, subagents):
-            what = event["is"]
-            if what == "resumed":
-                work.background.clear()
-                work = work._replace(resumed_at=at)
-                continue
-            if what == "background":
-                work.background[event["id"]] = (event["kind"], event.pop("until"))
-            elif what == "over":
-                work.background.pop(event["id"], None)
+def _tail_start(path: Path) -> int:
+    """Where the row begins that is _TAIL_REACH bytes before the end of `path`."""
+    with open(path, "rb") as f:
+        end = f.seek(0, 2) - _TAIL_REACH
+        while end > 0:
+            start = max(0, end - _TAIL_CHUNK)
+            f.seek(start)
+            newline = f.read(end - start).rfind(b"\n")
+            if newline >= 0:
+                return start + newline + 1
+            end = start
+    return 0
 
-            if what == "asked" and not (is_responding and event.get("meanwhile")):
-                event.pop("meanwhile", None)
-                work.events.clear()
-                is_responding = True
-            elif what in ("tool", "text") and not is_responding:
-                # Claude answers a `!` command, which is no prompt.
-                work.events[:] = [{"at": at, "is": "asked", "by": "person"}]
-                is_responding = True
-            elif what == "ended":
-                is_responding = False
-                if work.events and work.events[-1]["is"] == "error":
-                    event["how"] = "error"  # an API error that Claude gave up on
-            work.events.append({"at": at, **event})
-    return work
+
+def _work_from(transcript: Path, last: _Work | None) -> _Work:
+    """The last response in `transcript` and what followed it, and what is left
+    running. It goes on from `last`, so that a long response does not hide what
+    started before it. Raises OSError."""
+    subagents = {p.name[len("agent-") : -len(".meta.json")] for p in _subagent_metas(transcript)}
+    # Claude Code can take its last rows back, and then the file is shorter than before.
+    if last is None or transcript.stat().st_size < last.read_to:
+        last = _Work(transcript, _tail_start(transcript), [], {}, 0.0, {}, False)
+    _, read_to, _, _, resumed_at, _, is_responding = last
+    # Copies: another request can go on from the same `last`.
+    events, background, calls = [*last.events], {**last.background}, {**last.calls}
+    with open(transcript, "rb") as f:
+        f.seek(read_to)
+        for row in f:
+            if not row.endswith(b"\n"):
+                break  # the rest of it is still to come
+            read_to += len(row)
+            try:
+                ev = json.loads(row)
+            except ValueError:
+                continue
+            at = _row_time(ev)
+            if at is None or ev.get("isSidechain"):
+                continue
+            for event in _row_events(ev, at, calls, subagents):
+                what = event["is"]
+                if what == "resumed":
+                    background.clear()
+                    resumed_at = at
+                    continue
+                if what == "background":
+                    background[event["id"]] = (event["kind"], event.pop("until"))
+                elif what == "over":
+                    background.pop(event["id"], None)
+
+                if what == "asked" and not (is_responding and event.get("meanwhile")):
+                    event.pop("meanwhile", None)
+                    events.clear()
+                    is_responding = True
+                elif what in ("tool", "tool_over", "text") and not is_responding:
+                    # Claude answers a `!` command, which is no prompt, or the prompt is too far back.
+                    events[:] = [{"at": at, "is": "asked", "by": "person"}]
+                    is_responding = True
+                elif what == "ended":
+                    is_responding = False
+                    if events and events[-1]["is"] == "error":
+                        event["how"] = "error"  # an API error that Claude gave up on
+                events.append({"at": at, **event})
+    return _Work(transcript, read_to, events, background, resumed_at, calls, is_responding)
 
 
 def _subagent_metas(transcript: Path) -> list[Path]:
@@ -606,7 +636,9 @@ def session_work(session_id: str) -> dict | None:
     """What the session does: the events of its last response, its subagents at
     work, and its commands, monitors and reminders that still run or wait. None
     without a transcript. Reads files only, since the page asks every second."""
-    work = _cached_session_read(_work_cache, session_id, _work_from)
+    with _reply_lock:
+        last = _work_cache.get(session_id)
+    work = _cached_session_read(_work_cache, session_id, lambda path: _work_from(path, last and last[3]))
     if work is None:
         return None
     now = time.time()
