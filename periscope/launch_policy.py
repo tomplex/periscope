@@ -240,7 +240,7 @@ def walls(inputs: LaunchInputs) -> dict | None:
     The same `walled(meters, model=…)` as `choose`, over every account with
     data and the models it would try (the model pin's, else FALLBACK_MODELS).
     The account pin is ignored: the question is whether ANY account can work.
-    Published on /api/state as `walls`; Clawd naps on it."""
+    Published on /api/state as `walls`; the critter is out of usage on it."""
     model_pin = inputs.model_pin if inputs.model_pin not in (None, "", "auto") else None
     models = (model_pin,) if model_pin else FALLBACK_MODELS
     accounts = [m for a in inputs.accounts if (m := _meters(inputs, a)) is not None]
