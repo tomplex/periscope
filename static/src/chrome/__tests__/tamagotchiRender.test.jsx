@@ -23,12 +23,12 @@ afterEach(() => {
 
 describe("<Tamagotchi>", () => {
   it("says what the open session does, and names the picked critter", () => {
-    prefsSignal.value = { ...prefsSignal.value, ui: { tama_critter: "nox" } };
+    prefsSignal.value = { ...prefsSignal.value, ui: { tama_critter: "scope" } };
     critterWords.value = { text: "Editing", time: "12s" };
     const html = render(<Tamagotchi />);
     expect(textOf(html)).toBe("|Editing| 12s|");
     // Without the time: a label that changes each second is read out each second.
-    expect(labelOf(html)).toBe("Nox: Editing");
+    expect(labelOf(html)).toBe("Scope: Editing");
     expect(html).not.toContain("tama-dot");
   });
 

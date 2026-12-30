@@ -158,7 +158,7 @@ With one account all of this just hides.
 - **The critter** - it acts out what the open session does: it reads, edits,
   runs commands, thinks, sends out its subagents, or asks you. The line under it
   says so in words, and what other panes want is beside it: a click takes you
-  there. Settings has seven critters. Its motions are
+  there. Settings has six critters. Its motions are
   [busy-clawd](https://github.com/samyin999/busy-clawd)'s.
 
 ## Requirements

@@ -5,7 +5,6 @@ export const CRITTERS = [
   { id: "agy", name: "Agy" },
   { id: "codex", name: "Codex" },
   { id: "faradaysie", name: "Faradaysie" },
-  { id: "nox", name: "Nox" },
   { id: "octocat", name: "Octocat" },
   { id: "scope", name: "Scope" },
 ];

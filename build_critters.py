@@ -5,18 +5,16 @@
 
 The engine (static/src/critter/engine/critter.ts) moves a critter by itself: its arms, its steps, where it
 looks and when it blinks. This takes what is a critter's own out of its SVG (docs/specs/assets/critters/*.svg)
-as flat cells: body, feet, tail, eyes, and where its arms begin. The output is committed; re-run after editing
+as flat cells: body, feet, eyes, and where its arms begin. The output is committed; re-run after editing
 or adding an SVG:
 
     uv run build_critters.py
 
 What an SVG needs for that, as rects and groups inside one outer <g>:
-  - an eye is a rect whose height or x is animated. A lid is one whose height starts at 0. A critter whose
-    eyes are lids has data-ink="#rrggbb" on the <svg>: the colour of its eyes once they are shut;
+  - an eye is a rect whose height is animated;
   - <g class="mood-calm"> is on the face, and turns with it. The other mood layers and the faces are left out;
   - <g class="hat-hides"> are ears, horns or an antenna;
-  - <g class="legs"> or <g class="legs-kept"> are the legs;
-  - <g class="hold-rest"> is a tail;
+  - <g class="legs"> are the legs;
   - <g class="hold-arms"> are side arms, which are left out: the engine draws both arms;
   - data-limb-color on the <svg> is the colour of the arms of a critter with an outline.
 """
@@ -36,16 +34,14 @@ OUT = ROOT / "static" / "src" / "critter" / "engine" / "critters.json"
 
 # Clawd is not here: the engine draws him itself. A new critter is an SVG plus a line here, in chrome/critters.js
 # and in periscope/routes/prefs.py's TAMA_CRITTERS (tests keep the three in step).
-CRITTERS = ["scope", "faradaysie", "nox", "octocat", "agy", "codex"]
+CRITTERS = ["scope", "faradaysie", "octocat", "agy", "codex"]
 
 PAINT = ("fill", "stroke", "stroke-width", "opacity")
 LEFT_OUT = {"mood-grumpy", "mood-furious", "face-happy", "face-x", "face-worried", "face-down", "hold-arms"}
-LEGS = {"legs", "legs-kept"}
 # What is on a face and turns with it, by its colour; the calm mood layer is always on it.
 FACE_COLORS = {
     "codex": {"#121629"},
     "faradaysie": {"#fcb0d7"},
-    "nox": {"#c6e05a", "#f2a7c3", "#5c626b", "#8f9397"},
     "octocat": {"#f4c7ad"},
 }
 INK = "#1f1e1d"  # the engine's own, for the eyes of someone small
@@ -74,7 +70,7 @@ def inside(r: list[float], box: list[float]) -> bool:
 
 
 def clean(v: float) -> float:
-    """Round off the drift x1 - x0 picks up (Nox's head: 1.8 + 16.4 lands a hair short of 18.2); "16" not "16.0"."""
+    """Round off the drift x1 - x0 picks up (1.8 + 16.4 lands a hair short of 18.2); "16" not "16.0"."""
     v = round(v, 4)
     return int(v) if float(v).is_integer() else v
 
@@ -85,10 +81,10 @@ def shade(color: str) -> str:
 
 
 def art_of(cid: str) -> dict:
-    """A critter as flat cells in sprite units: its body, feet, tail and eyes, and where its arms begin."""
+    """A critter as flat cells in sprite units: its body, feet and eyes, and where its arms begin."""
     doc = ET.fromstring(re.sub(r"<metadata>.*?</metadata>", "", (SRC / f"{cid}.svg").read_text(), flags=re.S))
     outer = next(c for c in doc if tag(c) == "g")
-    cells, eyes, glints, lids = [], [], [], []
+    cells, eyes, glints = [], [], []
 
     def walk(el: ET.Element, inherited: dict, classes: frozenset) -> None:
         style = {**inherited, **paint(el)}
@@ -103,14 +99,10 @@ def art_of(cid: str) -> dict:
             return
         if tag(el) != "rect":
             return
-        anims = {a.get("attributeName"): [num(v) for v in a.get("values", "").split(";")] for a in el}
         x, y, w, h = rect_geom(el)
         fill = style["fill"]
         cell = {"x": x, "y": y, "w": w, "h": h, "fill": fill}
-        heights = anims.get("height")
-        if heights and heights[0] == 0:
-            lids.append({**cell, "h": max(heights)})
-        elif heights or "x" in anims:
+        if any(a.get("attributeName") == "height" for a in el):
             eyes.append(cell)
         elif "mood-calm" in classes and any(inside([x, y, w, h], [e["x"], e["y"], e["w"], e["h"]]) for e in eyes):
             glints.append(cell)
@@ -127,11 +119,10 @@ def art_of(cid: str) -> dict:
 
     for c in outer:
         walk(c, {}, frozenset())
-    tail = [c for c, classes in cells if "hold-rest" in classes]
-    legs = [c for c, classes in cells if classes & LEGS]
+    legs = [c for c, classes in cells if "legs" in classes]
     # Clawd's feet are two of these units high, and what is over them belongs to the body.
-    low = max(c["y"] + c["h"] for c, classes in cells if "hold-rest" not in classes) - 2
-    body = [c for c, _ in cells if c not in tail and not (c in legs and c["y"] >= low)]
+    low = max(c["y"] + c["h"] for c, _ in cells) - 2
+    body = [c for c, _ in cells if not (c in legs and c["y"] >= low)]
     solid = [c for c in body if not c.get("face") and not c.get("ears") and c not in legs]
     cx = (min(c["x"] for c in solid) + max(c["x"] + c["w"] for c in solid)) / 2
     outline = next((c["line"] for c in body if "line" in c), None)
@@ -149,26 +140,22 @@ def art_of(cid: str) -> dict:
         return {"out": clean((out - 6) * 2), "fill": fill}
 
     arms = [arm(-1), arm(1)]
-    eye_ink = doc.get("data-ink") or eyes[0]["fill"]
+    eye_ink = eyes[0]["fill"]
     feet = [c for c in legs if c["y"] + c["h"] > low]
     art = {
         "cx": clean(cx),
         "low": clean(low),
         "body": [{**c, "h": clean(min(c["h"], low - c["y"]))} if c in legs else c for c in body],
-        "tail": tail,
         "feet": [[c for c in feet if c["x"] + c["w"] / 2 < cx], [c for c in feet if c["x"] + c["w"] / 2 >= cx]],
         "eyes": eyes,
         "glints": glints,
         "ink": eye_ink,
         "small": eye_ink if cid == "codex" else INK,  # its visor is darker than the engine's ink
-        "roam": 1 if lids else 3,
         "arms": arms,
         "hand": OUTLINED_HAND if outline else shade(arms[1]["fill"]),
     }
     if outline:
         art["line"] = outline
-    if lids:
-        art["lid"] = {k: lids[0][k] for k in ("w", "h", "fill")} | {"at": [[c["x"], c["y"]] for c in lids]}
     return art
 
 

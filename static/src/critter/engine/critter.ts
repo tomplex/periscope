@@ -3,8 +3,8 @@ import { CLAY, CLAWD_HAND, dressed, half, INK, paint, put, setAbove, setHand } f
 
 type Cell = { x: number; y: number; w: number; h: number; fill: string; line?: string; ears?: 1; face?: 1 }
 type Art = {
-  cx: number; low: number; body: Cell[]; tail: Cell[]; feet: [Cell[], Cell[]]; eyes: Cell[]; glints: Cell[]
-  ink: string; small: string; lid?: { w: number; h: number; fill: string; at: [number, number][] }; roam: number
+  cx: number; low: number; body: Cell[]; feet: [Cell[], Cell[]]; eyes: Cell[]; glints: Cell[]
+  ink: string; small: string
   arms: { out: number; fill: string }[]; line?: string; hand: string
 }
 const ALL = critters as unknown as Record<string, Art>
@@ -22,15 +22,12 @@ export const playedBy = (id: string): void => {
   setAbove(reach(-12, 36, false))
 }
 
-/** Where he stands and how flat he is, as he was last drawn. */
-let stands = { ground: 44, down: 2 }
 /** Draws cells into a body that is `w` wide with its top at `y`, half a unit of the sprite to each of his pixels when `scale` is 1. */
 const cells = (some: readonly Cell[], x: number, y: number, w: number, h: number, scale: number, by = 0): void => {
   if (art === undefined) return
   const [across, tall] = [w / 12, 16 * scale]
   const down = 2 * scale * Math.min(1, h / tall)
   const ground = y + Math.min(h, tall)
-  if (scale === 1) stands = { ground, down }
   const lay = (c: Cell, grow: number, fill: string): void => {
     const at = (u: number): number => half(x + w / 2 + (u - (art?.cx ?? 0)) * across + by)
     const to = (u: number): number => half(ground + (u - (art?.low ?? 0)) * down)
@@ -74,8 +71,6 @@ const some = (side: readonly Cell[], middle: number, ground: number, scale: numb
 /** How much further out an arm begins than Clawd's. */
 export const outOf = (isRight: boolean): number => (art === undefined ? 0 : (isRight ? 1 : -1) * (art.arms[isRight ? 1 : 0]?.out ?? 0))
 export const armOf = (isRight: boolean): string => art?.arms[isRight ? 1 : 0]?.fill ?? CLAY
-/** The tail goes behind the right arm, which is drawn just before the body. */
-export const tail = (x: number, y: number): void => { if (art !== undefined && art.tail.length > 0) cells(art.tail, x, y, 24, 16, 1) }
 
 type Look = 'open' | 'shut' | 'happy' | 'peek' | 'stir'
 /** His own eyes, looking where Clawd's would. `lies` is while he lies there, wider than he stands. */
@@ -83,11 +78,11 @@ export const ownEyes = (left: number, y: number, look: Look, gap: number): void 
   if (art === undefined) return
   const [x, top] = paint.head
   const wide = 24 + paint.wider
-  const { cx, low, roam, ink, lid } = art
+  const { cx, low, ink } = art
   const reach = (n: number, most: number): number => Math.max(-most, Math.min(most, n))
-  const [dx, dy] = [reach(left + gap / 2 + 1 - (x + wide / 2), roam), paint.wider > 0 ? 0 : reach(y - top - 4, roam === 1 ? 1 : 8)]
+  const [dx, dy] = [reach(left + gap / 2 + 1 - (x + wide / 2), 3), paint.wider > 0 ? 0 : reach(y - top - 4, 8)]
   const mid = (u: number): number => half(x + wide / 2 + (u - cx) * 2 * (gap / 14) ** 0.5)
-  const at = (u: number): number => (paint.wider > 0 ? (lid === undefined ? half(y) : half(stands.ground + (u - low) * stands.down)) : half(top + 16 + (u - low) * 2))
+  const at = (u: number): number => half(paint.wider > 0 ? y : top + 16 + (u - low) * 2)
   art.eyes.forEach((eye, i) => {
     const isOpen = (look === 'open' && !paint.isBlinking) || (look === 'peek' && i === 1)
     const [w, h] = [eye.w * 2, eye.h * 2]
@@ -97,8 +92,6 @@ export const ownEyes = (left: number, y: number, look: Look, gap: number): void 
       const glint = art?.glints[i]
       return glint && put(half(ex), half(ey), 1.5, 1.5, glint.fill)
     }
-    const socket = lid?.at[i]
-    if (lid !== undefined && socket !== undefined) put(mid(socket[0] + 1.5) - 3, at(socket[1]), lid.w * 2, paint.wider > 0 ? Math.ceil(lid.h * stands.down) + 0.5 : lid.h * 2, lid.fill)
     const c = half(ex + w / 2)
     if (look === 'stir' && i === 1) return put(c - 1.5, half(ey + 2), 3, 2, ink)
     if (look !== 'happy') return put(c - 2, half(ey + 2), 4, 1, ink)

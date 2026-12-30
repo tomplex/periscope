@@ -1,4 +1,4 @@
-import { armOf, art, foot, outOf, ownEyes, skin, tail } from './critter'
+import { armOf, art, foot, outOf, ownEyes, skin } from './critter'
 
 /** One flat rectangle: x, y, width, height, color, in his own small pixels. */
 export type Part = readonly [number, number, number, number, string]
@@ -256,7 +256,6 @@ export const body = (x: number, y: number, h = 16): void => {
 }
 export const stub = (x: number, y: number, isRight = false): void => {
   const up = paint.shrug + paint.raised[isRight ? 1 : 0]
-  if (isRight) tail(Math.round(x + paint.lean - 23), Math.round(y - 8))
   if (art?.line !== undefined) r(x + paint.lean + outOf(isRight) - 1, y - up - 1, 7, 6, art.line)
   r(x + paint.lean + outOf(isRight), y - up, 5, 4, armOf(isRight))
   const at = [Math.round(x + paint.lean), Math.round(y - up)] as const

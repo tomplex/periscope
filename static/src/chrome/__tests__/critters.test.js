@@ -17,7 +17,7 @@ describe("the picked critter", () => {
   });
 
   it("is Clawd for an unset, unknown or retired id", () => {
-    for (const id of [undefined, "dragon", "moss", "jelly", "ember", "volt"]) {
+    for (const id of [undefined, "dragon", "moss", "jelly", "ember", "volt", "nox"]) {
       prefsSignal.value = { ...prefsSignal.value, ui: { tama_critter: id } };
       expect(getTamaCritter(), id).toBe("clawd");
     }

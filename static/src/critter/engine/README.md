@@ -8,8 +8,8 @@ version does not arrive by itself.
 Commit `da507c68` holds the original files. `git diff da507c68 -- .` shows our
 changes:
 
-- **Another critter can play him.** `critter.ts` draws a body, feet, tail, arms
-  and eyes from `critters.json`, which `build_critters.py` writes from the SVG
+- **Another critter can play him.** `critter.ts` draws a body, feet, arms and
+  eyes from `critters.json`, which `build_critters.py` writes from the SVG
   files. Without art he is Clawd, drawn as before.
 - **"Claude asks you something"** is a rule of our own, after the arrival:
   `setAsks` in `critter.ts`.

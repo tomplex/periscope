@@ -34,8 +34,8 @@ describe("snapshotForKind", () => {
       snapshotForKind("done");
       return JSON.stringify(painted);
     };
-    expect(of("nox")).not.toBe(of("scope"));
-    expect(of("nox")).toBe(of("nox"));
+    expect(of("codex")).not.toBe(of("scope"));
+    expect(of("codex")).toBe(of("codex"));
   });
 
   it("is null for a kind without a picture, and without a canvas", () => {

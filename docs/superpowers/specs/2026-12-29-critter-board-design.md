@@ -1,7 +1,7 @@
 # Critter board: the critter shows what the open session does
 
 Status: approved. Ticket THI-513. Prototype with all 163 pictures of the
-reference and all seven critters:
+reference, with Nox, who has retired since:
 https://claude.ai/artifact/FQebfG7PPocWJHrjt6ah4T (private to its owner).
 Reference: [busy-clawd](https://github.com/samyin999/busy-clawd) at commit
 `aba7a39` and [its page](https://samyin999.github.io/busy-clawd/).
@@ -26,8 +26,8 @@ and an end, so that you can read it at a glance.
 - Every scene uses the critter that you picked in Settings.
 - Clawd is the one from busy-clawd, everywhere that Clawd appears.
 - All critters have Clawd's arms and hands.
-- Ember and Volt retire. Seven critters stay: Agy, Clawd, Codex, Faradaysie,
-  Nox, Octocat and Scope.
+- Ember, Volt and Nox retire. Six critters stay: Agy, Clawd, Codex, Faradaysie,
+  Octocat and Scope.
 
 ## Choices that this spec adds
 
@@ -268,7 +268,7 @@ already ships a Clawd, so this does not change.
   `clawd_furious` prefs, and `first_of_day` in `store.update_ui`. Old values in
   `state.json` stay there and nothing reads them.
 - `wall_spans`: only the walled nap used it. `walls` stays, for rule 3.
-- Ember and Volt leave `CRITTERS` in `build_critters.py` and `TAMA_CRITTERS` in
+- Ember, Volt and Nox leave `CRITTERS` in `build_critters.py` and `TAMA_CRITTERS` in
   `routes/prefs.py`. Their SVG files stay. A user who picked one gets Clawd.
 
 ## Docs to change
@@ -308,7 +308,7 @@ Client, with vitest:
 - The text line: its words for each duty kind, and no text line in a small box.
 - `tamaSnapshot`: each banner kind still gives an image.
 
-By eye, on the dev server (port 17375): all seven critters at real size;
+By eye, on the dev server (port 17375): all six critters at real size;
 reduced motion; a 180 px rail; the narrow dock; the two small boxes. Then one
 real session with subagents, messages, a background command and an
 interruption.

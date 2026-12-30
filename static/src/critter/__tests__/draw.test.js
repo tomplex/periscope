@@ -46,6 +46,6 @@ test("every critter has its own still pictures", () => {
     const all = CRITTERS.map(({ id }) => JSON.stringify(stillParts(id, what)));
     expect(new Set(all).size, what).toBe(CRITTERS.length);
   }
-  const ofNox = ["stands", "asks", "finished", "failed", "spent"].map((what) => JSON.stringify(stillParts("nox", what)));
-  expect(new Set(ofNox).size).toBe(5);
+  const ofScope = ["stands", "asks", "finished", "failed", "spent"].map((what) => JSON.stringify(stillParts("scope", what)));
+  expect(new Set(ofScope).size).toBe(5);
 });

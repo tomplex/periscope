@@ -124,7 +124,7 @@ truthfully claim them together:
   The critter acts out what the open session does: it reads, edits, runs,
   thinks, waits for its subagents or asks you. A text line under it says the same
   in words, with what other panes want beside it, and a click takes you there.
-  Settings offers seven critters. Future surfaces may draw on that personality.
+  Settings offers six critters. Future surfaces may draw on that personality.
   Sources: `static/src/critter/` (its engine is busy-clawd's, MIT),
   `static/src/chrome/critters.js`, `Tamagotchi.jsx`.
 - **Voice** (read from the README and CHANGELOG; not separately confirmed):
