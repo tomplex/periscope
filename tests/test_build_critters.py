@@ -24,6 +24,7 @@ def test_every_critter_has_what_the_engine_moves(cid):
 SVG = """<svg xmlns="http://www.w3.org/2000/svg"><style/><g>
   <g class="hat-hides"><rect x="5" y="2" width="2" height="4" fill="#111111"/></g>
   <rect x="4" y="6" width="12" height="10" fill="#222222"/>
+  <rect x="5" y="7" width="10" height="4" fill="#555555" class="face"/>
   <rect x="6" y="8" width="2" height="2" fill="#333333"><animate attributeName="height" values="2;0.4"/></rect>
   <rect x="12" y="8" width="2" height="2" fill="#333333"><animate attributeName="height" values="2;0.4"/></rect>
   <g class="mood-calm"><rect x="6" y="8" width="1" height="1" fill="#ffffff"/><rect x="9" y="12" width="2" height="1" fill="#444444"/></g>
@@ -46,8 +47,8 @@ def test_takes_an_svg_apart(tmp_path, monkeypatch):
     assert _fills(art["eyes"]) == ["#333333"] * 2
     assert _fills(art["glints"]) == ["#ffffff"]
     assert [_fills(side) for side in art["feet"]] == [["#666666"], ["#666666"]]
-    # Ears, body, mouth, and the part of the legs over the feet. No other mood, no face, no side arm.
-    assert _fills(art["body"]) == ["#111111", "#222222", "#444444"] + ["#666666"] * 2
+    # Ears, body, visor, mouth, and the part of the legs over the feet. No other mood, no side arm.
+    assert _fills(art["body"]) == ["#111111", "#222222", "#555555", "#444444"] + ["#666666"] * 2
     assert [c for c in art["body"] if c.get("ears")] == [art["body"][0]]
-    assert [c for c in art["body"] if c.get("face")] == [art["body"][2]]
+    assert [c for c in art["body"] if c.get("face")] == art["body"][2:4]
     assert art["arms"] == [{"out": 0, "fill": "#222222"}] * 2

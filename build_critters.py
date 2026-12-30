@@ -12,11 +12,13 @@ or adding an SVG:
 
 What an SVG needs for that, as rects and groups inside one outer <g>:
   - an eye is a rect whose height is animated;
-  - <g class="mood-calm"> is on the face, and turns with it. The other mood layers and the faces are left out;
+  - class="face" is a visor, a muzzle or another patch that turns with the face, and so does <g class="mood-calm">.
+    The other mood layers and the faces are left out;
   - <g class="hat-hides"> are ears, horns or an antenna;
   - <g class="legs"> are the legs;
   - <g class="hold-arms"> are side arms, which are left out: the engine draws both arms;
-  - data-limb-color on the <svg> is the colour of the arms of a critter with an outline.
+  - data-limb-color on the <svg> is the colour of the arms of a critter with an outline;
+  - data-small-ink on the <svg> is the colour of its eyes when it is small, where the engine's ink would not show.
 """
 
 from __future__ import annotations
@@ -38,12 +40,6 @@ CRITTERS = ["scope", "faradaysie", "octocat", "agy", "codex"]
 
 PAINT = ("fill", "stroke", "stroke-width", "opacity")
 LEFT_OUT = {"mood-grumpy", "mood-furious", "face-happy", "face-x", "face-worried", "face-down", "hold-arms"}
-# What is on a face and turns with it, by its colour; the calm mood layer is always on it.
-FACE_COLORS = {
-    "codex": {"#121629"},
-    "faradaysie": {"#fcb0d7"},
-    "octocat": {"#f4c7ad"},
-}
 INK = "#1f1e1d"  # the engine's own, for the eyes of someone small
 OUTLINED_HAND = "#7d8590"  # a dark critter's hand needs to show on dark screens
 
@@ -113,7 +109,7 @@ def art_of(cid: str) -> dict:
                 cell["line"] = style["stroke"]
             if "hat-hides" in classes:
                 cell["ears"] = 1
-            elif "mood-calm" in classes or fill in FACE_COLORS.get(cid, ()):
+            elif classes & {"face", "mood-calm"}:
                 cell["face"] = 1
             cells.append((cell, classes))
 
@@ -150,7 +146,7 @@ def art_of(cid: str) -> dict:
         "eyes": eyes,
         "glints": glints,
         "ink": eye_ink,
-        "small": eye_ink if cid == "codex" else INK,  # its visor is darker than the engine's ink
+        "small": doc.get("data-small-ink", INK),
         "arms": arms,
         "hand": OUTLINED_HAND if outline else shade(arms[1]["fill"]),
     }
