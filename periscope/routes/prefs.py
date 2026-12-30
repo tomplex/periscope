@@ -30,10 +30,9 @@ from periscope.store import (
 
 router = APIRouter()
 
-# The header tamagotchi's creatures: Clawd plus build_critters.py's CRITTERS,
-# the list static/src/chrome/critters.js is built from. A test keeps the two
-# in step (tests/routes/test_prefs.py).
-TAMA_CRITTERS = ("clawd", "scope", "faradaysie", "nox", "ember", "volt", "octocat", "agy", "codex")
+# The critters to pick from: Clawd plus build_critters.py's CRITTERS. Tests keep them
+# in step with each other (tests/routes/test_prefs.py) and with chrome/critters.js.
+TAMA_CRITTERS = ("clawd", "scope", "faradaysie", "nox", "octocat", "agy", "codex")
 
 # Settings → Fonts: static/src/fonts.js's ids, in its order. A test keeps the
 # two in step (tests/routes/test_prefs.py).

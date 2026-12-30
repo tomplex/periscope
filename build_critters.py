@@ -56,7 +56,7 @@ OUT_ART = ROOT / "static" / "src" / "critter" / "engine" / "critters.json"
 
 # Display order in Settings, after Clawd. A new critter is an SVG plus a line here and in
 # periscope/routes/prefs.py's TAMA_CRITTERS (tests/routes/test_prefs.py keeps the two in step).
-CRITTERS = ["scope", "faradaysie", "nox", "ember", "volt", "octocat", "agy", "codex"]
+CRITTERS = ["scope", "faradaysie", "nox", "octocat", "agy", "codex"]
 
 PAINT = ("fill", "stroke", "stroke-width", "opacity")
 MOODS = {"mood-calm": "calm", "mood-grumpy": "grumpy", "mood-furious": "furious"}
@@ -353,7 +353,7 @@ def ink_of(svg_name: str, doc: ET.Element, root: list[dict]) -> str:
 def limb_of(svg_name: str, doc: ET.Element) -> dict | None:
     """The appendage a critter holds things with (critters.js limbGlyphs): data-limb="style x y [width]"
     (arm, tentacle or tail, from its root point), data-limb-color, and optionally data-limb-outline (an
-    outline copy, as Nox's body has) and data-limb-tip="spade" (Ember's tail). None when undeclared."""
+    outline copy, as Nox's body has) and data-limb-tip="spade". None when undeclared."""
     strays = sorted(a for a in doc.attrib if a.startswith("data-limb") and a not in LIMB_ATTRS)
     if strays:
         raise ValueError(

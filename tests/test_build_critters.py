@@ -530,7 +530,7 @@ def _hat_hides(ns):
 
 def test_a_hat_hides_the_antennas_ears_and_horns_of_the_shipped_critters():
     hatted = {cid for cid in build_critters.CRITTERS if _hat_hides(_sprite(cid)["root"])}
-    assert hatted == {"scope", "faradaysie", "nox", "ember", "volt", "octocat", "agy"}
+    assert hatted == {"scope", "faradaysie", "nox", "octocat", "agy"}
 
 
 def test_a_hold_arms_group_is_marked_arms(tmp_path):
@@ -605,10 +605,10 @@ def _count(ns, key):
     return sum(bool(n.get(key)) + _count(n.get("g", []), key) for n in ns)
 
 
-def test_only_ember_volt_faradaysie_agy_and_codex_have_one_hold_arms_group():
+def test_only_faradaysie_agy_and_codex_have_one_hold_arms_group():
     for cid in build_critters.CRITTERS:
         s = _sprite(cid)
-        assert _count(s["root"], "arms") == (1 if cid in ("ember", "volt", "faradaysie", "agy", "codex") else 0), cid
+        assert _count(s["root"], "arms") == (1 if cid in ("faradaysie", "agy", "codex") else 0), cid
 
 
 def test_every_shipped_critter_has_exactly_one_legs_node():
@@ -643,7 +643,7 @@ def _bottom(rs):
 
 def test_every_shipped_critters_legs_reach_its_bottom():
     # Pins which group is the legs geometrically, not just that some group
-    # carries the flag: a mismarked group (e.g. Ember's horns tagged `legs`
+    # carries the flag: a mismarked group (e.g. Nox's ears tagged `legs`
     # instead of its feet) would still satisfy "exactly one legs node" above.
     for cid in build_critters.CRITTERS:
         root = _sprite(cid)["root"]
@@ -665,7 +665,6 @@ def test_every_shipped_critter_declares_a_limb_and_only_tails_rest():
         assert "limb" in s, cid
         assert _rests(s["root"]) == (1 if s["limb"]["style"] == "tail" else 0), cid
     assert _sprite("nox")["limb"]["outline"] == "#4a4f57"
-    assert _sprite("ember")["limb"]["spade"] is True
 
 
 def test_render_raises_for_a_critter_without_a_limb(tmp_path, monkeypatch):

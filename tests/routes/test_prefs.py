@@ -109,8 +109,9 @@ def test_patch_prefs_ui_tama_critter_round_trips(client, clean_state, critter):
     assert r.json()["ui"]["tama_critter"] == critter
 
 
-def test_patch_prefs_ui_rejects_unknown_tama_critter(client, clean_state):
-    r = client.patch("/api/prefs/ui", json={"tama_critter": "dragon"})
+@pytest.mark.parametrize("critter", ["dragon", "ember", "volt"])
+def test_patch_prefs_ui_rejects_unknown_and_retired_tama_critter(client, clean_state, critter):
+    r = client.patch("/api/prefs/ui", json={"tama_critter": critter})
     assert r.status_code == 400
     assert "tama_critter" in r.json()["detail"]
 
