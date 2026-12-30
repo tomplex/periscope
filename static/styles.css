@@ -4527,8 +4527,6 @@ button.wt-file:hover .wt-file-range, button.wt-file:hover .wt-file-count { color
 .rq-pr-link { color: var(--fg-1); }
 a.rq-pr-link { color: var(--accent); }
 a.rq-pr-link:hover, .rq-linear:hover { text-decoration: underline; }
-/* By the title, not pushed right: the header's critter overhangs the detail
-   area's top-right corner. */
 .rq-search {
   width: 240px; box-sizing: border-box;
   font: inherit; font-size: 12px; color: var(--fg-1); color-scheme: dark;
@@ -4723,7 +4721,7 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 .blip-fly .next-actions { margin: 7px 0 0; }
 
 /* Wide: a tile per pane with its name, working directory and git line, the
-   track names across, and Clawd as wide as the column. */
+   track names across, and the critter as wide as the column. */
 .blip-col.is-wide { align-items: stretch; }
 .blip-col.is-wide .blip-col-home { width: auto; margin: 0 8px; padding: 0 8px; display: flex; align-items: center; gap: 4px; }
 .blip-col.is-wide .blip-col-group { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 10px 8px; }

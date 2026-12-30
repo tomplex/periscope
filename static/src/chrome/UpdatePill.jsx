@@ -35,7 +35,7 @@ import { apiCall, plural } from "../util.js";
 
 const POLL_MS = 2000;
 
-// The popover's open state, at module level so Clawd's parcel
+// The popover's open state, at module level so the critter's text line
 // (chrome/clawdClick.js) opens this same popover — the same commit list and
 // button as the pill, never a second, unreviewed way to start an update.
 export const updatePopoverOpen = signal(false);
@@ -95,7 +95,7 @@ export function UpdatePill() {
   }, [hasAction]);
 
   // The notes are fetched each time the popover opens, however it was
-  // opened (the pill or Clawd).
+  // opened (the pill or the critter).
   useEffect(() => {
     if (!open) return;
     let live = true;

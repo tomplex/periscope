@@ -1,7 +1,7 @@
 // The usage pill's rules that don't need the account registry: when a reading
 // is stale, when a meter is on track to hit its limit, what a meter is called.
-// Store-free, so tamagotchi.js (Clawd's coding mood) can share them and stay
-// pure; usageSummary.js builds the pill's rows on top of them.
+// Store-free, so the banners can share them; usageSummary.js builds the pill's
+// rows on top of them.
 
 // Stale once the fetch is two refresh intervals old (server refreshes every
 // 5 min on success) — beyond that the server is failing to fetch, not just
@@ -9,22 +9,19 @@
 // dead credential must not grey out the other subscription's live numbers.
 export const STALE_AFTER_S = 600;
 
-// The one home of the stale rule: the pill greys the row out on it, and
-// Clawd's coding mood (tamagotchi.codingMood) leaves the account out.
+// The one home of the stale rule: the pill greys the row out on it, and the
+// banners leave the account out.
 export function isStale(entry, nowSec) {
   return !!entry?.fetched_at && nowSec - entry.fetched_at > STALE_AFTER_S;
 }
 
-// Thresholds shared by the usage pill's tooltip and Clawd's calm-mood legend.
-// LIMIT_PROJECTION_PCT is also enforced by projectsPastLimit() below;
-// HOT_PACE_MULT mirrors the server's `hot` threshold in
-// periscope/usage.py:attach_projections (`rate >= 2 * 100.0 / window`) and
-// keeps the two JS tooltips aligned with each other.
-export const LIMIT_PROJECTION_PCT = 100;
+const LIMIT_PROJECTION_PCT = 100;
+// For the usage pill's tooltip: the server's `hot` threshold in
+// periscope/usage.py:attach_projections (`rate >= 2 * 100.0 / window`).
 export const HOT_PACE_MULT = 2;
 
 // On track to hit the limit by either projection heuristic: the pill's red
-// arrow and Clawd's grumpy. No arrow when the projection adds nothing over
+// arrow. No arrow when the projection adds nothing over
 // the bar itself, which is also why a meter already pinned at 100% only stays
 // red while its projection still runs past it.
 export function projectsPastLimit(m) {
@@ -34,9 +31,8 @@ export function projectsPastLimit(m) {
   return hi > (m.percent ?? 0) && hi >= LIMIT_PROJECTION_PCT;
 }
 
-// A meter's mood, the one rule: burning (hot) is furious, on track to hit its
-// limit is grumpy. Clawd's coding mood and the usage banners both read it, so
-// a banner never names a mood Clawd isn't showing.
+// A meter's mood, for the usage banners: burning (hot) is furious, on track to
+// hit its limit is grumpy.
 export function meterMood(m) {
   return m?.hot ? "furious" : projectsPastLimit(m) ? "grumpy" : "calm";
 }

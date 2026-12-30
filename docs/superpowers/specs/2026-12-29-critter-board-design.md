@@ -121,7 +121,7 @@ pane, in the colour of its state.
 | api | API errors |
 | done | 2 finished |
 | merged | 1 merged |
-| ctx | 1 nearly full |
+| ctx | 1 nearly full, or 1 costly when only its cost is the reason |
 | ci | 1 CI failed |
 | update | update |
 
@@ -136,7 +136,7 @@ pane, in the colour of its state.
 - The rail box stays 170×120 px.
 - It widens to the left, to 290 px, only while minis are in the scene. That
   fits the default rail of 320 px.
-- A rail that is too narrow crops the minis' side, never the critter.
+- A narrower rail takes the width that it has: two minis fit from a rail of 300 px on.
 - The boxes of the header and the lean column keep their size and crop the
   minis. A box of 100 px or less shows the dot and not the text line; the wide
   lean column shows the text line.
@@ -239,6 +239,9 @@ leaves; it comes back when its file changes.
 | `critter/engine/` (new) | busy-clawd's engine with our changes, its `LICENSE` and a `README.md`. Decides the motion (`mind.ts`), its timing (`motion.ts`) and its drawing (`scenes.ts`). |
 | `critter/news.js` (new) | Pure. Turns the server's events and the pane's row into the engine's news. |
 | `critter/paneWork.js` (new) | The one-second poll and its signal. |
+| `critter/session.js` (new) | The critter of one open session: hears the news, and plays "asks", "Merged" and "CI failed" beside the engine's acts. |
+| `critter/words.js` (new) | Pure. The words of the text line. |
+| `critter/draw.js` (new) | Where the picture lies in its box, and the still pictures. |
 | `critter/CritterScene.jsx` (new) | One canvas: 30 frames a second, none when the page is hidden or nothing moves. |
 | `chrome/Tamagotchi.jsx` | The button: text line, click, pet, tooltip. |
 | `chrome/clawdDuty.js` | Keeps `dutyItems` and the merge watch. Loses the desk and wall helpers. |

@@ -131,15 +131,15 @@ The page has 163 pictures. All of them play in the prototype, with all seven cri
 
 ## Task 8: Remove the old
 
-- [ ] Client: `TamaPastimes.jsx`, `TamaDishes.jsx`, `TamaDuty.jsx`, schedule, seasons, holidays, moods, props, friend colours, the old limb code, their CSS and their tests.
-- [ ] Retire Ember and Volt, in a commit of their own, as Jelly and Moss were:
+- [x] Client: `TamaPastimes.jsx`, `TamaDishes.jsx`, `TamaDuty.jsx`, schedule, seasons, holidays, moods, props, friend colours, the old limb code, their CSS and their tests.
+- [x] Retire Ember and Volt, in a commit of their own, as Jelly and Moss were:
   - they leave `CRITTERS` in `build_critters.py` and `TAMA_CRITTERS` in `routes/prefs.py`, then I rebuild the sprites
   - their SVG files stay, so a return is one line in each list
   - a user who picked one of them gets Clawd, and a test proves it
-- [ ] Day log: `getClawdDay`, `noteClawdDay`, `clawd_merged`, `clawd_furious`, `first_of_day`. Values in `state.json` stay, unused.
-- [ ] Server: `wall_spans` in `usage.py`, `store.py` and `routes/state.py`. `walls` stays, for rule 3.
-- [ ] Search for each removed name. Only release notes and old specs may still have it.
-- [ ] Update `PRODUCT.md`, `DESIGN.md`, `README.md` and `CLAUDE.md`.
+- [x] Day log: `getClawdDay`, `noteClawdDay`, `clawd_merged`, `clawd_furious`, `first_of_day`. Values in `state.json` stay, unused.
+- [x] Server: `wall_spans` in `usage.py`, `store.py` and `routes/state.py`. `walls` stays, for rule 3.
+- [x] Search for each removed name. Only release notes and old specs may still have it.
+- [x] Update `PRODUCT.md`, `DESIGN.md`, `README.md` and `CLAUDE.md`.
 
 ## Task 9: Prove it and open the PR
 

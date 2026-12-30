@@ -1,6 +1,6 @@
 // The lean layout's navigator (/?layout=lean): every pane as a tile, grouped by
 // track, and what wants you on top. Narrow, a tile is its blip. Wide, it shows
-// the name, the working directory, then the branch, diff stats and PR; Clawd
+// the name, the working directory, then the branch, diff stats and PR; the critter
 // fills the column. Hovering or focusing either shows the full card, with the
 // narrator line. A tile takes its pane's tab colour, a right-click opens the
 // pane menu, and a double-click on a wide tile's name renames the pane. The full rail slides out over the terminal (⌘B or the cursor).
@@ -445,7 +445,7 @@ export function BlipColumn() {
     usageExpanded.value = false;
   }, []);
   usePopoverDismiss(moreRef, more, closeMore);
-  // Clawd's parcel opens the update menu; tray/banner usage clicks expand usage.
+  // The critter opens the update menu; tray/banner usage clicks expand usage.
   useEffect(() => effect(() => { if (updatePopoverOpen.value || usageExpanded.value) setMore(true); }), []);
   const unresolved = unresolvedTotal(reviews.value);
   const moreHint = "Usage, new sessions, settings";
@@ -488,7 +488,7 @@ export function BlipColumn() {
       <div class="blip-col-foot">
         <NotifyPausedPill compact />
         <button type="button" class="blip-col-btn" aria-pressed={wide} aria-label="Wide column"
-                title={wide ? "Narrow the column to blips" : "Widen the column: names, paths, branches and a bigger Clawd"}
+                title={wide ? "Narrow the column to blips" : "Widen the column: names, paths, branches and a bigger critter"}
                 onClick={() => { fly.close(); prefs.setBlipColumnWide(!wide); }}>
           <PanelIcon side="left" shown={wide} />
         </button>

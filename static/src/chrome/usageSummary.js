@@ -75,9 +75,7 @@ export function summarizeGoogle(entry, nowSec) {
 }
 
 // What the collapsed row hides: the account's other meters that are burning
-// (🔥) or on track to hit their limit (red →). Clawd's mood reads every meter,
-// so the collapsed pill marks these too rather than leave Clawd furious next
-// to a pill with no 🔥 on it.
+// (🔥) or on track to hit their limit (red →).
 export function hiddenAlerts(a) {
   const others = (a.meters || []).filter((x) => x !== a.headline);
   return {
