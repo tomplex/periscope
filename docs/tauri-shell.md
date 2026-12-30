@@ -72,14 +72,16 @@ logs what it does to `~/.config/periscope/shell.log`.
   (GUI apps don't inherit shell env, and a `launchctl setenv` from a Claude
   Code shell didn't reach an app launched with `open`) and watch `shell.log`.
 
-**Text in a web font leaks when it repaints.** Each repaint of text in a web
-font (Hanken Grotesk, IBM Plex Mono) leaves about 0.2 MB of small heap blocks
-in `com.apple.WebKit.GPU`; the same text in a system font leaves none.
-Measured 2026-12-30 on macOS 27.3: a 40×16 px text that changes once a second
-grows that process by about 10 MB a minute, on its own layer or not. So text
-that changes all the time, such as the critter's line (`.tama-line`), uses
-`system-ui`. The recycle gate does not see this growth: it reads the
-renderer's footprint, not the GPU process's.
+**Text in a web font costs graphics memory at each repaint.** Each repaint of
+text in a web font (Hanken Grotesk, IBM Plex Mono) leaves about 0.2 MB of small
+heap blocks in `com.apple.WebKit.GPU`; the same text in a system font leaves
+about 0.04 MB, as any repaint does. Measured 2026-12-30 on macOS 27.3: with one
+text that changes once a second, that process grows by about 10 MB a minute, on
+its own layer or not, and nothing was freed in 13 minutes. So text that changes
+all the time, such as the critter's line (`.tama-line`), uses `system-ui`.
+WebKit frees the blocks later (19 MB of them in an app that ran for 65 hours);
+what sets that off is not known. The recycle gate does not see this growth: it
+reads the renderer's footprint, not the GPU process's.
 
 **Zoom (`src-tauri/src/zoom.rs`).** A bare WKWebView has no ⌘+/⌘−, so
 View carries Zoom In (⌘=), Zoom Out (⌘-) and Actual Size (⌘0), stepping
