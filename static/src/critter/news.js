@@ -12,25 +12,30 @@ const WHY = {
   authentication_failed: "noEntry",
 };
 const COMPACTION = 1; // one at a time, so any id will do
-// /api/state comes every 3 looks: after so many without an event, its "idle" is newer than the last one.
-const QUIET_LOOKS = 5;
+// The first state after an event can be older than that, and a slow server sends one only every 13 seconds.
+const QUIET_STATES = 3;
+const NO_WORK = { events: [], subagents: [], background: [] };
 
 const keyOf = ({ at, is, id }) => `${at} ${is} ${id}`;
 export const rests = ({ state }) => state !== "working" && state !== "needs-input";
 const REPLACES = new Set(["asked", "tool", "text", "error", "ended"]);
 
 // Gives a function that takes one look at the pane after the other, a second
-// apart: { pane: its /api/state row, work: its /api/pane/work or null, walls,
-// now }. It answers what is new since the last look, oldest first.
+// apart: { pane: its /api/state row, stateSeq: which /api/state that was,
+// work: its /api/pane/work or null, walls, now }. It answers what is new since
+// the last look, oldest first.
 export function newsTeller() {
   let before = null;
   let told = new Set();
+  let newest = 0; // when the last event was that is told
   const running = new Set();
   let isResponding = false;
   let isAsking = false; // a request is out, and nothing of its answer is told yet
   let isReplying = false;
   let isCompacting = false;
-  let quiet = 0;
+  let quietSince = 0; // the state that was there at the last event
+  let isSpentTold = false;
+  let isNew = false; // a response began, and no state shows it yet
   let spentBy;
   let news = [];
 
@@ -53,14 +58,14 @@ export function newsTeller() {
   const begins = (by, at, note = {}) => {
     say({ is: "asked", by, over: note.over ?? [], isOngoing: note.isOngoing ?? false, isMeanwhile: false }, { is: "comesUp" }, { is: "begins", at });
     running.clear();
-    isResponding = true;
-    isReplying = false;
+    isResponding = isNew = true;
+    isReplying = isSpentTold = false; // the engine forgets the usage too
     request();
   };
   const ends = (how, at) => {
     say({ is: "ends", how }, { is: "endedAt", at });
     running.clear();
-    isResponding = isAsking = isReplying = false;
+    isResponding = isAsking = isReplying = isNew = false;
   };
   const uses = ({ id, name }) => {
     const act = actForTool(name);
@@ -113,7 +118,9 @@ export function newsTeller() {
 
   const tellEvents = (work) => {
     const { events } = work;
-    const fresh = events.filter((one) => !told.has(keyOf(one)));
+    // The server reads the end of the file. When a long response began before that, its oldest event
+    // there counts as the prompt, and that is another one each time.
+    const fresh = events.filter((one) => !told.has(keyOf(one)) && !(one.is === "asked" && one.at < newest));
     const started = new Set();
     const isLate = [];
     fresh.forEach((one, i) => {
@@ -124,6 +131,7 @@ export function newsTeller() {
       else TELL[one.is]?.(one, work);
     });
     told = new Set(events.map(keyOf));
+    newest = Math.max(newest, ...events.map(({ at }) => at));
     for (const key of isLate) told.delete(key);
     return fresh;
   };
@@ -154,14 +162,15 @@ export function newsTeller() {
     if (once !== count(last?.background, "reminder") || often !== count(last?.background, "loop")) say({ is: "planned", once, often });
   };
   // What only the screen shows.
-  const tellScreen = (pane, last, isTextNew) => {
-    if (isResponding && running.size === 0) {
-      if (pane.writing) replies();
-      else if (isReplying && !isTextNew) {
-        say({ is: "thinks" });
-        isReplying = false;
-      }
+  const tellWriting = (pane, isTextNew) => {
+    if (!isResponding || running.size > 0) return;
+    if (pane.writing) replies();
+    else if (isReplying && !isTextNew) {
+      say({ is: "thinks" });
+      isReplying = false;
     }
+  };
+  const tellScreen = (pane, last) => {
     const [compacts, compacted] = [pane, last].map((one) => one?.spinner === "Compacting");
     if (compacts && !compacted) {
       say({ is: "compacts", id: COMPACTION });
@@ -176,8 +185,11 @@ export function newsTeller() {
   // The walls are of Claude's accounts, and a pane that works has usage left.
   const isSpent = (look) => !!look?.walls && look.pane.agent === "claude" && look.pane.state !== "working";
   const tellUsage = (look) => {
-    if (isSpent(look) === isSpent(before)) return;
-    if (!isSpent(look)) return say({ is: "usage", spent: undefined });
+    if (!rests(look.pane)) isNew = false;
+    const isOut = isSpent(look) && !isNew;
+    if (isOut === isSpentTold) return;
+    isSpentTold = isOut;
+    if (!isOut) return say({ is: "usage", spent: undefined });
     spentBy = pick(SPENT, CHOSEN, spentBy).id;
     const { until } = look.walls;
     say({ is: "usage", spent: { how: spentBy, isAtDesk: false, from: look.now, ...(until && { until: until * 1000 }) } });
@@ -203,20 +215,21 @@ export function newsTeller() {
   };
 
   return (look) => {
-    const { pane, work, now } = look;
+    const { pane, stateSeq, work, now } = look;
+    const last = before?.work;
     news = [];
     if (work === null) tellState(look);
     else {
-      const last = before?.work;
       if (before === null) told = new Set(work.events.map(keyOf));
       const fresh = tellEvents(work);
       if (!isResponding && !rests(pane)) catchesUp(work);
-      quiet = isResponding && rests(pane) && fresh.length === 0 ? quiet + 1 : 0;
-      if (quiet >= QUIET_LOOKS) ends(work.events.at(-1)?.is === "error" ? "error" : "aborted", now);
-      tellSubagents(work, last);
-      tellBackground(work, last);
-      tellScreen(pane, before?.pane, fresh.some(({ is }) => is === "text"));
+      if (!isResponding || !rests(pane) || fresh.length > 0) quietSince = stateSeq;
+      else if (stateSeq - quietSince >= QUIET_STATES) ends(work.events.at(-1)?.is === "error" ? "error" : "aborted", now);
+      tellWriting(pane, fresh.some(({ is }) => is === "text"));
     }
+    tellSubagents(work ?? NO_WORK, last);
+    tellBackground(work ?? NO_WORK, last);
+    tellScreen(pane, before?.pane);
     tellUsage(look);
     before = look;
     return news;

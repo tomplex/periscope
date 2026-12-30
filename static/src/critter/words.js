@@ -11,7 +11,8 @@ function lasted(sec) {
 
 function actAndStart(act, { pane, work, rest }, { isResting, wasCutShort }) {
   const last = work?.events.findLast(({ is }) => is !== "retry")?.at;
-  const over = pane.completed_at || last; // 0 until the first one
+  // The pane's own time is 0 until its first end, and of the end before until the next state.
+  const over = Math.max(pane.completed_at || 0, work?.events.findLast(({ is }) => is === "ended")?.at ?? last ?? 0);
   if (!pane.agent) return [];
   if (act === "asks") return [pane.pending_permission?.tool ? `Asks: ${pane.pending_permission.tool}` : "Asks you", pane.needs_since];
   if (isResting) return rest ? [REST[rest.is]] : ["Idle", over];

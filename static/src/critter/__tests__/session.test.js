@@ -21,10 +21,12 @@ class Pane {
   pane = { agent: "claude", state: "idle" };
   work = { events: [], subagents: [], background: [] };
   rest = null;
+  walls = null;
+  stateSeq = 0;
   now = T * 1000;
   n = 0;
   scenes = [];
-  look = () => ({ key: "k", pane: this.pane, work: this.work, walls: null, rest: this.rest, now: this.now });
+  look = () => ({ key: "k", pane: this.pane, work: this.work, walls: this.walls, rest: this.rest, stateSeq: this.stateSeq, now: this.now });
   open(arrives) {
     this.critter = openSession(this.look(), arrives);
     return this;
@@ -34,8 +36,9 @@ class Pane {
     this.work = { ...this.work, events: [...this.work.events, ...events.map((one) => ({ at: this.now / 1000, ...one }))] };
     return this;
   }
-  lasts(seconds) {
+  lasts(seconds, { hasNewStates = true } = {}) {
     for (let s = 0; s < seconds; s++) {
+      if (hasNewStates) this.stateSeq += 1;
       this.critter.hears(this.look());
       for (let i = 0; i < FRAMES; i++) {
         this.n += 1;
@@ -97,6 +100,48 @@ test("after an interruption it sits there for half a minute", () => {
   expect(p.text()).toBe("Idle 34s");
 });
 
+test("a response that an API error ended says so, and is not celebrated", () => {
+  const p = new Pane().open();
+  p.says(works, asked).lasts(3);
+  p.says({ state: "idle", api_error_code: 529 }, { is: "error", why: "server_error" }, { is: "ended", how: "error" }).lasts(3);
+  expect(p.text()).toBe("API 529 2s");
+  expect(p.scenes).not.toContain("done");
+});
+
+test("the end counts from this response, also while the pane still has the time of the one before", () => {
+  const p = new Pane().open();
+  p.says(works, asked).lasts(3);
+  p.says({ state: "idle", completed_at: T - 7920 }, { is: "text" }, { is: "ended", how: "answer" }).lasts(1);
+  expect(p.text()).toBe("Finished 0s");
+});
+
+test("a new response goes on while the server's state is late", () => {
+  const p = new Pane().open();
+  p.says({ state: "idle" }, asked).lasts(12, { hasNewStates: false });
+  expect(p.text()).toBe("Thinking 11s");
+});
+
+test("out of usage comes back after a prompt that was refused", () => {
+  const p = new Pane().open();
+  p.walls = { until: T + 9000 };
+  p.lasts(8);
+  expect(p.text()).toBe("Out of usage");
+  p.says({ state: "idle" }, asked).lasts(2);
+  expect(p.text()).toBe("Thinking 1s");
+  p.says({ state: "idle" }, { is: "error", why: "rate_limit" }, { is: "ended", how: "error" }).lasts(8);
+  expect(p.text()).toBe("Out of usage");
+});
+
+test("a page that opens on a shell plays nothing old when its session goes on", () => {
+  const p = new Pane();
+  p.work = null;
+  p.pane = { state: "shell" };
+  p.open().lasts(5);
+  p.work = { events: [], subagents: [], background: [] };
+  p.says({ state: "idle" }, asked, { is: "tool", id: "a", name: "Read" }, { is: "tool_over", id: "a" }, { is: "text" }, { is: "ended", how: "answer" }).lasts(5);
+  expect(p.scenes).toEqual(["idle"]);
+});
+
 test("a merge and a failed CI play once, and only at rest", () => {
   const p = new Pane().open();
   p.rest = { is: "merged", key: "1#2" };
@@ -137,6 +182,18 @@ test("a pane without a transcript says no more than its state", () => {
   p.pane = { state: "shell" };
   p.lasts(10);
   expect(p.text()).toBe("");
+});
+
+test("the critter rests in a shell, without the subagents of the Claude that was there", () => {
+  const p = new Pane().open();
+  p.says(works, asked, { is: "tool", id: "a", name: "Agent" });
+  p.work = { ...p.work, subagents: [{ id: "s1", parent: null }] };
+  p.lasts(5);
+  p.pane = { state: "shell" };
+  p.work = null;
+  p.lasts(15);
+  expect(p.critter.hasMinis()).toBe(false);
+  expect(p.scenes.at(-1)).toBe("idle");
 });
 
 test("a pet makes the critter look up, also at its desk", () => {

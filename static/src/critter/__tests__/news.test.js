@@ -12,7 +12,7 @@ const look = (events, pane = working, more = {}) => ({ pane, work: work(events, 
 // Tells each look in turn, and answers the news of the last one.
 const lastOf = (...looks) => {
   const tell = newsTeller();
-  return looks.map((one) => tell(one)).at(-1);
+  return looks.map((one, stateSeq) => tell({ stateSeq, ...one })).at(-1);
 };
 const kinds = (news) => news.map((one) => one.is);
 const BEGINS = ["asked", "comesUp", "begins", "asks"];
@@ -130,13 +130,27 @@ test("a request that fails is tried again, and one that failed for good ends onc
   expect(lastOf(look([asked()]), look([asked(), { at: 2, is: "retry" }]))).toEqual([{ is: "triesAgain" }]);
   expect(lastOf(look([asked()]), look(failed))).toEqual([{ is: "failed", why: "noAnswer" }]);
   const rests = look(failed, idle);
-  const quiet = Array(5).fill(rests);
+  const quiet = Array(3).fill(rests);
   expect(lastOf(look([asked()]), rests, ...quiet.slice(1))).toEqual([]);
+  // The same state again says nothing new about the pane.
+  expect(lastOf(look([asked()]), ...Array(20).fill({ ...rests, stateSeq: 1 }))).toEqual([]);
   expect(kinds(lastOf(look([asked()]), rests, ...quiet))).toEqual(["ends", "endedAt"]);
 });
 
 test("the end of a response that a queued prompt hid is told first", () => {
   expect(kinds(lastOf(look([asked()]), look([asked(9)])))).toEqual(["ends", "endedAt", ...BEGINS]);
+});
+
+test("a prompt older than what was told is no new one: the server reads only the end of a long response", () => {
+  const start = [asked(), tool(2, "a"), over(3, "a"), tool(4, "b")];
+  expect(lastOf(look(start), look([asked(3), over(3, "a"), tool(4, "b")]))).toEqual([]);
+});
+
+test("without its transcript a session has nobody at work and nothing in the background", () => {
+  const busy = look([asked()], working, { subagents: [{ id: "s1", parent: null }], background: [{ id: "b1", kind: "command" }] });
+  const news = lastOf(busy, { pane: { state: "shell" }, work: null, walls: null, now: 0 });
+  expect(news).toContainEqual({ is: "agentEnded", id: "s1", how: undefined });
+  expect(news).toContainEqual({ is: "listed", all: [] });
 });
 
 test("plan mode and the context, when they change", () => {

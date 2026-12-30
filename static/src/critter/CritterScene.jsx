@@ -31,7 +31,7 @@ function hearsLook(look) {
 // A click on the critter or on one of its minis; without an event, or from the keyboard, on the critter.
 export function petCritter(e) {
   if (!session || !view) return;
-  const box = e?.detail > 0 && e.currentTarget.getBoundingClientRect();
+  const box = e?.detail > 0 && e.currentTarget.querySelector("canvas").getBoundingClientRect();
   session.pet(view, box && [(e.clientX - box.left - view.left) / view.unit, (e.clientY - box.top - view.top) / view.unit]);
 }
 

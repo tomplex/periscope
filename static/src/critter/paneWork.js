@@ -3,7 +3,7 @@ import { effect, signal } from "@preact/signals";
 import { mergeParties, seeParty } from "../chrome/clawdWatch.js";
 import { selectedPid } from "../split/alertFeed.js";
 import { brokenCause } from "../split/attention.js";
-import { alerts, railSelection, walls, windows } from "../store.js";
+import { alerts, railSelection, stateSeq, walls, windows } from "../store.js";
 
 const LOOK_MS = 1000;
 const GIVE_UP_MS = 5000;
@@ -42,6 +42,7 @@ export function startPaneLooks() {
   let isOver = false;
   async function look() {
     const pane = openPane();
+    const seq = stateSeq.peek(); // the state that `pane` is of, before the wait
     const key = keyOf(pane);
     // `alerts` is null until the first /api/state.
     if (document.hidden || alerts.peek() === null || waitsFor === key) return;
@@ -51,7 +52,7 @@ export function startPaneLooks() {
     waitsFor = null;
     const rest = restOf(pane);
     if (rest?.is === "merged") seeParty(rest.key);
-    paneLook.value = { key, pane, work, walls: walls.peek(), rest, now: Date.now() };
+    paneLook.value = { key, pane, stateSeq: seq, work, walls: walls.peek(), rest, now: Date.now() };
   }
   const timer = setInterval(look, LOOK_MS);
   let shown;

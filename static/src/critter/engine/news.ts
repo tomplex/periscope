@@ -3,9 +3,8 @@ import type { How, Running } from './aside'
 import type { Listed } from './team'
 
 /**
- * Everything that can happen, in his own words and never in Claude Code's. `register.tsx` puts what it hears like this, and
- * `mind.ts` has what he makes of it. For whatever is added here, the type check asks for a case in `mind.ts` and a line in `TELLS`
- * in `head.ts`.
+ * Everything that can happen, in his own words and never in Claude Code's. `../news.js` puts what it hears like this, and
+ * `mind.ts` has what he makes of it.
  */
 export type News =
   // ---- A response ----

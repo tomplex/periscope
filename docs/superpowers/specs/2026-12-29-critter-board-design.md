@@ -287,6 +287,7 @@ already ships a Clawd, so this does not change.
 | The answer is for another session | Not used; the pane shows "Working" |
 | A torn or unknown transcript row | Skipped, as in `_events_from_end` |
 | A `meta.json` that is torn or missing | That subagent is skipped in this answer |
+| The server is slow, and its state is older than the session's file | A response ends without an end row only after three newer states |
 | The engine throws in a frame | The scene stops on its last picture and logs the error once |
 
 ## Tests
