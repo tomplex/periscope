@@ -1,7 +1,7 @@
 // The critter of one open session: what it hears of the pane, what it makes of that, and what it does.
 import { press } from "./engine/clicks";
 import { keepTo } from "./engine/clock";
-import { SKIN, setAsks } from "./engine/critter";
+import { SKIN, setWaitsForYou } from "./engine/critter";
 import { AT_FIRST, doingOf, isBusy, hear as learns, waitsOf } from "./engine/mind";
 import { begin, hear } from "./engine/motion";
 import { HELPER_WIDTH, MOST_HELPERS } from "./engine/scenes";
@@ -29,7 +29,7 @@ export function openSession(look, arrives) {
   let failedCis = 0;
   let isResting = false;
 
-  const isAsking = () => look.pane.state === "needs-input";
+  const waitsForYou = () => look.pane.state === "needs-input";
   const restsOrPlays = () => {
     if (!look.rest) played = null;
     if (restAct && look.now >= restAct.until) restAct = null;
@@ -43,14 +43,14 @@ export function openSession(look, arrives) {
   };
   const acts = () => {
     const doing = doingOf(mind);
-    const isFree = live !== null && !isBusy(mind) && !isAsking() && doing.act !== "spent";
+    const isFree = live !== null && !isBusy(mind) && !waitsForYou() && doing.act !== "spent";
     // Once at rest it stays so while it gets up from its desk after a failed CI.
     isResting = isFree && (restAct !== null || (isIdle(live.wanted) && (isResting || isIdle(live.scene))));
     if (!isResting) restAct = null;
     return {
       ...doing,
       ...(isResting && { act: restsOrPlays() }),
-      ...(isAsking() && { act: "ponder", silly: undefined }),
+      ...(waitsForYou() && { act: "ponder", silly: undefined }),
       ...(failedCis > 0 && { mishaps: (doing.mishaps ?? 0) + failedCis }),
     };
   };
@@ -78,10 +78,10 @@ export function openSession(look, arrives) {
     live: () => live,
     hears,
     hasMinis: () => live.helpers.length > 0,
-    words: () => actWords(isAsking() ? "asks" : doingOf(mind).act, look, { isResting, wasCutShort: mind.wasCutShort }),
+    words: () => actWords(waitsForYou() ? "asks" : doingOf(mind).act, look, { isResting, wasCutShort: mind.wasCutShort }),
     plays: (n, view) => playFrame(live, n, view),
     parts(view) {
-      setAsks(isAsking());
+      setWaitsForYou(waitsForYou());
       return partsOf(live, view);
     },
     // A pet at a point of the picture: a mini that is there greets back, and everywhere else the critter does.

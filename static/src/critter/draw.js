@@ -1,5 +1,5 @@
 // Draws the engine's rectangles, for the live scene, Settings and the banners.
-import { playedBy, setAsks } from "./engine/critter";
+import { playedBy, setWaitsForYou } from "./engine/critter";
 import { begin, hear } from "./engine/motion";
 import { HEIGHT, HELPER_WIDTH, WIDTH } from "./engine/scenes";
 import { NOBODY } from "./engine/wardrobe";
@@ -49,7 +49,7 @@ const SETTLES = 60; // frames until it is there, and before a smile is over
 // The rectangles of one still picture of a critter.
 export function stillParts(critter, what) {
   playedBy(critter);
-  setAsks(what === "asks");
+  setWaitsForYou(what === "asks");
   const live = begin(START, NOBODY, undefined, 0, CHOSEN, 0);
   hear(live, { ...START, ...STILLS[what] });
   const view = { room: 0, isStill: true, now: 0 };

@@ -11,7 +11,7 @@ const NO_PANE = {};
 
 export const paneLook = signal(null); // null until the first one
 
-const openPane = () => {
+const selectedPane = () => {
   const pid = selectedPid(railSelection.value);
   return (pid && windows.value?.find((w) => String(w.pid) === pid)) || NO_PANE;
 };
@@ -41,7 +41,7 @@ export function startPaneLooks() {
   let waitsFor = null;
   let isOver = false;
   async function look() {
-    const pane = openPane();
+    const pane = selectedPane();
     const seq = stateSeq.peek(); // the state that `pane` is of, before the wait
     const key = keyOf(pane);
     // `alerts` is null until the first /api/state.
@@ -57,7 +57,7 @@ export function startPaneLooks() {
   const timer = setInterval(look, LOOK_MS);
   let shown;
   const stopWatching = effect(() => {
-    const key = `${alerts.value !== null} ${keyOf(openPane())}`;
+    const key = `${alerts.value !== null} ${keyOf(selectedPane())}`;
     if (key === shown) return;
     shown = key;
     look();

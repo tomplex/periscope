@@ -1,4 +1,4 @@
-import { art, asks } from './critter'
+import { art, waitsForYou } from './critter'
 import type { Act } from './types'
 import { during, isIn } from './idles'
 import { BLUE, dressed, ease, GRAY, half, INK, LEFT, LINE, paint, PALE, pick, put, r, stub, times, within } from './pixels'
@@ -43,7 +43,7 @@ const dotsAt = (t: number): number => pick(DOTS, Math.floor(t / 8))
 const dot = (x: number, y: number, i: number): void => r(x + 11 + i * 5, y - 16, 3, 3, INK)
 /** Claude asks you something: a question mark in place of the dots. This is periscope's own; busy-clawd hides him then. */
 const QUESTION = [[1, 0, 3, 1], [0, 1, 1, 1], [4, 1, 1, 2], [2, 3, 2, 1], [2, 4, 1, 1], [2, 6, 1, 1]] as const
-const loop = (x: number, y: number, t: number): void => (asks ? QUESTION.forEach(([a, b, w, h]) => r(x + 16 + a, y - 18 + b, w, h, INK)) : times(dotsAt(t), i => dot(x, y, i)))
+const loop = (x: number, y: number, t: number): void => (waitsForYou ? QUESTION.forEach(([a, b, w, h]) => r(x + 16 + a, y - 18 + b, w, h, INK)) : times(dotsAt(t), i => dot(x, y, i)))
 /** How many there are `t` into something that takes all three: those there were when it began, and the others soon after, one by one. */
 const gathered = (t: number, plain: number): number => Math.min(3, dotsAt(plain - Math.floor(t)) + Math.floor(t / 3))
 /** How much lower it is once it is flat. */

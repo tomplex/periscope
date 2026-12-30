@@ -12,7 +12,7 @@ changes:
   eyes from `critters.json`, which `build_critters.py` writes from the SVG
   files. Without art he is Clawd, drawn as before.
 - **"Claude asks you something"** is a rule of our own, after the arrival:
-  `setAsks` in `critter.ts`.
+  `setWaitsForYou` in `critter.ts`.
 - **Left out:** the clothes and their schedule, the drawing for a text
   terminal, the settings, and the hooks into Claude Code.
 

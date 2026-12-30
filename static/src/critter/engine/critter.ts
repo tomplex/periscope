@@ -58,9 +58,9 @@ export const foot = (i: number, x: number, y: number, w: number, h: number, scal
   // From where that foot is on Clawd back to the middle of him.
   const middle = x - (i === 0 ? -10 : 8) * scale
   const up = y + h
-  some(side, middle, up, scale)
+  footCells(side, middle, up, scale)
 }
-const some = (side: readonly Cell[], middle: number, ground: number, scale: number): void => {
+const footCells = (side: readonly Cell[], middle: number, ground: number, scale: number): void => {
   const lay = (c: Cell, grow: number, fill: string): void => {
     const [left, top] = [half(middle + (c.x - grow - (art?.cx ?? 0)) * 2 * scale), half(ground + (c.y - grow - (art?.low ?? 0) - 2) * 2 * scale)]
     put(left, top, Math.max(0.5, (c.w + 2 * grow) * 2 * scale), Math.max(0.5, (c.h + 2 * grow) * 2 * scale), fill)
@@ -79,8 +79,8 @@ export const ownEyes = (left: number, y: number, look: Look, gap: number): void 
   const [x, top] = paint.head
   const wide = 24 + paint.wider
   const { cx, low, ink } = art
-  const reach = (n: number, most: number): number => Math.max(-most, Math.min(most, n))
-  const [dx, dy] = [reach(left + gap / 2 + 1 - (x + wide / 2), 3), paint.wider > 0 ? 0 : reach(y - top - 4, 8)]
+  const clamp = (n: number, most: number): number => Math.max(-most, Math.min(most, n))
+  const [dx, dy] = [clamp(left + gap / 2 + 1 - (x + wide / 2), 3), paint.wider > 0 ? 0 : clamp(y - top - 4, 8)]
   const mid = (u: number): number => half(x + wide / 2 + (u - cx) * 2 * (gap / 14) ** 0.5)
   const at = (u: number): number => half(paint.wider > 0 ? y : top + 16 + (u - low) * 2)
   art.eyes.forEach((eye, i) => {
@@ -104,11 +104,8 @@ export const ownEyes = (left: number, y: number, look: Look, gap: number): void 
 export const turnedEyes = (left: number, y: number, gap: number): void => {
   if (Math.abs(paint.turned) > 12) return
   const [x] = paint.head
-  const { head } = paint
-  paint.head = [x, head[1]]
   const from = paint.parts.length
   ownEyes(left, y, 'open', gap)
-  paint.head = head
   const [low, high] = [x + half(paint.origin), x + 24 + half(paint.origin)]
   for (let i = paint.parts.length - 1; i >= from; i--) {
     const [px, py, w, h, color] = paint.parts[i] ?? [0, 0, 0, 0, '']
@@ -144,5 +141,5 @@ export const wearsEars = (): void => {
   dressed.hat = { x: 0, y: 0, draw: () => undefined, tall: reach(-12, 36, false), over: (from, to) => reach(from, to, false), isOnEars: false }
 }
 /** Whether Claude waits for an answer of yours. */
-export let asks = false
-export const setAsks = (is: boolean): void => void (asks = is)
+export let waitsForYou = false
+export const setWaitsForYou = (is: boolean): void => void (waitsForYou = is)
