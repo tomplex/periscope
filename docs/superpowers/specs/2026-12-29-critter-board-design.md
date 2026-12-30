@@ -1,9 +1,10 @@
 # Critter board: the critter shows what the open session does
 
-Status: design approved, not built. Prototype with all 17 acts and all nine
-critters: https://claude.ai/artifact/FQebfG7PPocWJHrjt6ah4T (private to its
-owner). Reference: [busy-clawd](https://github.com/samyin999/busy-clawd) at
-commit `aba7a39`, mainly its `#messages` section.
+Status: approved. Ticket THI-513. Prototype with all 163 pictures of the
+reference and all seven critters:
+https://claude.ai/artifact/FQebfG7PPocWJHrjt6ah4T (private to its owner).
+Reference: [busy-clawd](https://github.com/samyin999/busy-clawd) at commit
+`aba7a39` and [its page](https://samyin999.github.io/busy-clawd/).
 
 ## Goal
 
@@ -19,121 +20,97 @@ and an end, so that you can read it at a glance.
 - The scene always shows the open session. It never changes to another pane.
 - A text line under the floor replaces the bubble. The left side names the act
   and its time. The right side says what other panes want.
-- Activities that are not work go away: schedule, meals, pastimes, seasons,
-  holidays.
-- All message scenes of the reference are in.
+- The daily schedule goes away: meals, pastimes, seasons, holidays.
+- Every motion of the reference page that periscope can set off is in.
+- The rules of the page's "Which wins" list decide the motion.
 - Every scene uses the critter that you picked in Settings.
 - Clawd is the one from busy-clawd, everywhere that Clawd appears.
-- The scene stays SVG. A canvas engine, as in the reference, would redraw every
-  critter from zero.
+- All critters have Clawd's arms and hands.
+- Ember and Volt retire. Seven critters stay: Agy, Clawd, Codex, Faradaysie,
+  Nox, Octocat and Scope.
 
 ## Choices that this spec adds
 
-The approved prototype did not settle these points.
-
-1. **The usage mood goes away.** The grumpy and furious faces show the worst
+1. **The engine is busy-clawd's own**, in a folder of its own. It is MIT. Our
+   change makes the character a parameter. A redraw of 163 pictures by hand
+   would be larger and would look different from the page.
+2. **The usage mood goes away.** The grumpy and furious faces show the worst
    usage meter of all accounts, not the open session. The usage pill shows the
    same two warnings.
-2. **"CI failed", "PR merged" and "context full" show only at rest.** While the
-   session works, the screen belongs to the work.
-3. **The two small boxes have no text line and no minis.** They are 51×36 px
+3. **"PR merged" and "CI failed" show only at rest.** While the session works,
+   the screen belongs to the work.
+4. **The two small boxes have no text line and no minis.** They are 51×36 px
    (header, rail hidden) and 40×28 px (lean column). A coloured dot in the
    corner replaces the text line.
-4. **A subagent's bar takes a step each time its transcript grows.** That is
-   about two steps for each tool call. A count of calls would need a full read
-   of the file, and the largest one is 24 MB.
 5. **The words are short.** The box has 154 px for text. "Running a command
    12s" and "2 others wait" need 184 px together, so the act says "Running".
 
-## Acts
+## The order
 
-`act` is the word for one scene. The client picks the act from the pane's row
-in `/api/state` (`w`) and from the session's work (see "Data").
+The first rule that is true wins. When it is over, the critter looks down the
+list again. Rules 1 to 10 are the page's.
 
-| Act | What you see | What sets it off | Text line |
-|---|---|---|---|
-| Think | Thought bubble, eyes up | `working`, and no tool runs | Thinking |
-| Read | A marked line moves down the page | A read tool | Reading |
-| Edit | A red line is struck, green text is typed | An edit tool | Editing |
-| Run | A command is typed, its output rolls | Any other tool | Running |
-| Browse | A page loads and scrolls | A web tool | Browsing |
-| Watch subagents | One bar on the screen for each subagent | `Agent` runs, or the pane is at rest while subagents work | 6 subagents |
-| Ask you | Turns to you and waves; the screen shows the choice | `needs-input` | Asks: Bash |
-| API error | The screen breaks up and shows the code; the critter slumps | `api_error` | API 529 |
-| Finish | Last key, green tick, one jump, then rest | `done` | Finished |
-| Idle | Sits back; the screen shows the time since the last turn | `idle` | Idle |
+1. The critter still turns up. The arrival plays to its end.
+   - **Claude asks you something** comes directly after this rule. It is
+     periscope's own: the page hides the critter then.
+2. The conversation is being compacted.
+3. You are out of usage. If subagents still work, it watches them first.
+4. Claude's safeguards stopped it, until you write or another model goes on.
+5. It cannot get through to Claude.
+6. Claude does something itself. What began last wins: a tool, writing or
+   thinking. After it, back to a tool that still runs.
+7. Claude only waits for its subagents, also after the response ended.
+8. Claude is between two things: it thinks.
+9. The response just ended. It celebrates an answer. After an interruption or
+   an error it sits on for 30 seconds. After your "no" it only stands.
+10. Nothing at all: small idles, then sleep after five minutes. "PR merged" and
+    "CI failed" on this pane play only here.
 
-The subagents and the messages add these acts:
+Alongside, as on the page:
 
-| Act | What you see | What sets it off |
-|---|---|---|
-| Subagents start | The box widens and minis come up, each with a hat colour | New ids in `subagents` |
-| A subagent finishes | Its bar fills; the mini smiles, hops twice and ducks away; the others close the gap | Its id leaves `subagents` |
-| Message, plane | A paper plane flies to the mini; the mini reads and nods | A new `SendMessage` to a visible mini |
-| Message, call | The mini's face is on the screen, the critter's face on the laptop | Every second message, and each message to a mini behind "+N" |
-| Message to a finished subagent | The plane dives behind the floor; the mini comes up with the page and starts work | A new `SendMessage` to an id that is not in `subagents` |
-| Message, nod | Only a nod | The message waited 6 s for a free hand |
-| Message to a nested subagent | The plane goes to the mini that carries the tiny one; the tiny one swings its feet | The receiver has a parent |
+- Minis come, work and go by themselves. Messages and letters play over the
+  work.
+- Idles and silly thinks give way to everything.
+- A failed command comes before your message. A reminder comes before both.
+- The critter finishes its movement, then goes to the latest thing. It skips
+  what flashed past. A screen stays 1.5 s or more.
+- The conversation is a pile of paper on the floor. It grows as the context
+  fills.
 
-A report from a subagent needs no act of its own. The mini leaves, and the
-critter thinks.
+When you select another pane, a new critter arrives, as when a session opens.
+Nothing old plays.
 
-### Which act wins
+### Panes without session files
 
-The first line that is true wins:
-
-1. `needs-input`: Ask you.
-2. `api_error`: API error.
-3. A message that waits: its act, then back to this list.
-4. A tool runs: the act of its group.
-5. `working`: Think.
-6. Subagents work: Watch subagents.
-7. `done`: Finish, once for each `completed_at`.
-8. PR merged, context full or CI failed on this pane: today's scene for it, with
-   the words "Merged", "Context 92%" or "CI failed".
-9. Idle. While the state is still `done`, the words stay "Finished".
-
-The minis are not an act. They stay in the scene as long as their subagents
-work, whatever the critter does.
-
-### Tool groups
-
-| Group | Tools |
-|---|---|
-| Edit | `Edit`, `Write`, `NotebookEdit` |
-| Browse | `WebSearch`, `WebFetch`, MCP servers `claude-in-chrome` and `playwright` |
-| Watch subagents | `Agent`, `Task` |
-| Read | `Read`, `Grep`, `Glob`, `LSP`, `ToolSearch`, `Skill`, and an MCP tool whose name starts with `get`, `list`, `read`, `search`, `fetch`, `find` or `query` |
-| Run | `Bash` and each tool that is in no other group |
-
-A tool that Claude adds later lands in Run. That is correct enough: something
-runs.
-
-### Time rules
-
-- An act stays for 1.2 s or more, so that fast tools do not flicker. Ask you
-  and API error do not wait.
-- When you select another pane, the scene changes at once. The screen switches
-  off and on, and the old minis are gone.
-- The time in the text line comes from the server: the tool's start, the last
-  turn (`turn_at`), `needs_since` or `completed_at`. It reads `3s`, `12m` or
-  `1h 12m`.
-- The first answer for a session only records its messages. Old messages do not
-  play again after a reload or a change of pane.
-
-### Panes without this data
-
-- Codex and Antigravity panes get the state acts only. `working` shows Run with
-  the word "Working".
+- Codex and Antigravity panes give only the state. `working` shows the
+  terminal with the word "Working".
 - A Claude pane without a transcript gets the same.
 - A shell, an unknown state or no selected pane: the critter rests, and the
   left side of the text line is empty.
 
 ## Text line
 
-Left: the act and its time. "Asks: Bash" takes the tool from
-`pending_permission`; without one it says "Asks you". A long tool name ends in
-"…". Without a time stamp from the server, there is no time.
+Left: the act and its time.
+
+| Act | Text |
+|---|---|
+| Claude asks you | Asks: Bash |
+| Compaction | Compacting |
+| Out of usage | Out of usage |
+| Safeguards | Stopped |
+| Cannot get through | API 529 |
+| Read, edit, run, browse, use the computer | Reading, Editing, Running, Browsing, Clicking |
+| Write an answer or a message | Writing |
+| Think | Thinking |
+| Wait for subagents | 6 subagents |
+| Response ended | Finished |
+| Interrupted | Stopped |
+| Nothing | Idle |
+| At rest, on this pane | Merged, CI failed |
+
+"Asks: Bash" takes the tool from `pending_permission`; without one it says
+"Asks you". A long tool name ends in "…". The time comes from the server and
+reads `3s`, `12m` or `1h 12m`. Without a time stamp there is no time.
 
 Right: the first item of today's duty list (`dutyItems`) that is about another
 pane, in the colour of its state.
@@ -156,66 +133,22 @@ pane, in the colour of its state.
 
 ## Box size
 
-- The rail box stays 170×120 px (34×24 units at 5×).
-- It widens to the left, to 58 units (290 px), only while minis are in the
-  scene. That fits the default rail of 320 px.
-- Four minis fit. The rest is "+2".
-- A rail that is too narrow crops the minis' side, never the critter. The bars
-  and "6 subagents" still tell the story.
+- The rail box stays 170×120 px.
+- It widens to the left, to 290 px, only while minis are in the scene. That
+  fits the default rail of 320 px.
+- A rail that is too narrow crops the minis' side, never the critter.
 - The boxes of the header and the lean column keep their size and crop the
   minis. A box of 100 px or less shows the dot and not the text line; the wide
   lean column shows the text line.
-
-## Critters
-
-One component draws every critter at every size: at the desk, as a mini, as a
-tiny one, and as a face in a call. It is today's `Critter.jsx`.
-
-- Each critter types, waves and throws with its own limb: arm, tail or
-  tentacle. `limbGlyphs` and `cheerGlyphs` already draw them.
-- A mini is the same critter at half size with a coloured hat. A tiny one is a
-  quarter size. `anchors.hat` and `hatHides` place the hat.
-- The thought bubble is smaller for a critter with ears, horns or an antenna.
-- Two sprites need a change in `docs/specs/assets/critters/`, then a run of
-  `build_critters.py`:
-  - Nox: a role on the pupils, so that they can look at the screen.
-  - Octocat: an outline of `#6e7781` on the tentacle. Its `#24292f` limb does
-    not show on the dark wall. The tentacle style of `limbGlyphs` ignores an
-    outline today.
-
-### Clawd
-
-Clawd becomes a sprite file like the other eight. The special cases for Clawd
-(`BODY`, `LEGS`, `EYES`, `gridCells`, `ClawdSprite`) go away. The dock, the
-Settings preview and the banners then change together.
-
-Measures, in busy-clawd pixels. One pixel is half a scene unit:
-
-| Part | Drawing |
-|---|---|
-| Body | 24×16, `#d97757` |
-| Eyes | 2×4, `#1f1e1d`; gap 14 when it faces you, 12 and 3 to the right at the screen |
-| Arms | Stubs 5×4 on both sides; hands 4×4, `#bf5f3e` |
-| Legs | Four, 2 wide, at x 2, 6, 16 and 20 |
-| Smile | Three 2×2 dots |
-| Shut eye | 4×1 |
-| Wave | The right stub rises 7 and swings ±2 |
-
-The crossed eyes of the API error are ours. busy-clawd has no such face.
-
-busy-clawd is MIT, copyright 2026 samyin999. Its license text goes into the
-repo with the drawing. Its README says that the license does not cover the
-Clawd character, which belongs to Anthropic. Periscope already ships a Clawd,
-so this does not change.
 
 ## Data
 
 ### What the page has already
 
 `/api/state` gives `state`, `needs_since`, `completed_at`, `api_error`,
-`api_error_code`, `pending_permission`, `context_pct` and the PR fields. It gets
-one new field for each pane: `session_id`, which `build_window_view` already
-looks up.
+`api_error_code`, `pending_permission`, `context_pct`, the PR fields and
+`walls`. Each pane gets one new field, `session_id`, which `build_window_view`
+already looks up.
 
 ### New: `GET /api/pane/work?session_id=<uuid>`
 
@@ -225,33 +158,52 @@ tabs, and it does not know which pane each tab shows.
 
 ```json
 {
-  "turn_at": 1798592073.2,
-  "tool": {"id": "toolu_01…", "name": "Bash", "started_at": 1798592070.1},
-  "messages": [{"id": "toolu_02…", "to": "a1b2…"}],
-  "subagents": [{"id": "a1b2…", "parent": null, "size": 635119}]
+  "work": {
+    "events": [
+      {"at": 1798592060.0, "is": "asked", "by": "person"},
+      {"at": 1798592070.1, "is": "tool", "id": "toolu_01…", "name": "Bash"},
+      {"at": 1798592073.2, "is": "tool_over", "id": "toolu_01…", "failed": true}
+    ],
+    "subagents": [{"id": "a1b2…", "parent": null}],
+    "background": [{"id": "b3c4…", "kind": "command"}]
+  }
 }
 ```
 
-- `tool`: a call of the newest assistant message that has no result yet. If
-  several run, the newest one. `null` if none runs.
-- `messages`: the `SendMessage` calls of the last 60 s before the newest row,
-  whose `to` is a subagent of this session.
-- `subagents`: the ones at work now. `size` is the size of the transcript; when
-  it grows, the bar takes a step.
+`events` holds the last response from its first row, in time order:
+
+| `is` | Other fields | Row |
+|---|---|---|
+| `asked` | `by`: `person`, `session`, `agent`, `note` or `schedule`; `meanwhile` | A prompt, or one that arrived while Claude worked |
+| `tool` | `id`, `name` | A `tool_use` block |
+| `tool_over` | `id`, `failed`, `denied` | Its `tool_result` |
+| `text` | | A text block of an answer |
+| `sent` | `to`: a subagent's id, or `null` for another session | A message that arrived |
+| `background` | `id`, `kind`: `command` or `watch` | A command or a monitor that goes on |
+| `news` | `id` | A note about a monitor that goes on |
+| `over` | `id`, `how`: `completed`, `failed` or `stopped` | A note that something in the background ended |
+| `retry` | | A request that failed and that Claude Code repeats |
+| `error` | `why`: Claude Code's own word | The error that ended a response |
+| `ended` | `how`: `answer`, `aborted` or `error` | The end of a response |
+| `compacted` | | The end of a compaction |
+
+- `subagents`: the ones at work now.
+- `background`: the commands and monitors that still run.
 - `{"work": null}` when the session has no transcript.
 
-A new function, `turns.session_work`, builds the answer:
+`turns.session_work` builds the answer:
 
-- It reads the end of the transcript with `_events_from_end` and
-  `_is_turn_event`. Other row types repeat `tool_use` blocks, so only `user`
-  and `assistant` rows count.
+- It reads the end of the transcript with `_events_from_end`. Other row types
+  repeat `tool_use` blocks, so only the rows above count.
 - It keeps the last answer until the file's size or time changes, as
-  `_cached_session_read` does.
+  `_cached_session_read` does. A read of the last 1 MB takes about 4 ms.
 - It reads `<session>/subagents/agent-*.meta.json`. A subagent works when
   `finished` is not true **and** its transcript changed in the last hour. It
   checks the time first, so that old files cost no read.
-- It starts no process: no `tmux`, no `ps`.
-- It returns names and ids only. It never returns a command, a path or a text.
+- It starts no process: no `tmux`, no `ps`. For that reason it does not give
+  the live state, which stays with `/api/state`.
+- It returns names, ids and times only. It never returns a command, a path or
+  a text.
 
 `session_id` must be a UUID, because it becomes part of a file pattern. FastAPI
 refuses other values with 422.
@@ -267,48 +219,37 @@ leaves; it comes back when its file changes.
 
 | File | Role |
 |---|---|
-| `chrome/critterAct.js` (new) | Pure. From `w`, the work and the clock: the act, its words, its time. Holds the order, the tool groups and the message rules. |
-| `chrome/CritterScene.jsx` (new) | Draws one act as a still frame: room, critter, minis, screen. |
-| `chrome/critterPlay.js` (new) | Moves the drawn parts with `element.animate`. One act at a time. |
-| `chrome/paneWork.js` (new) | The one-second poll and its signal. |
+| `critter/engine/` (new) | busy-clawd's engine with our changes, its `LICENSE` and a `README.md`. Decides the motion (`mind.ts`), its timing (`motion.ts`) and its drawing (`scenes.ts`). |
+| `critter/news.js` (new) | Pure. Turns the server's events and the pane's row into the engine's news. |
+| `critter/paneWork.js` (new) | The one-second poll and its signal. |
+| `critter/CritterScene.jsx` (new) | One canvas: 30 frames a second, none when the page is hidden or nothing moves. |
 | `chrome/Tamagotchi.jsx` | The button: text line, click, pet, tooltip. |
-| `chrome/Critter.jsx`, `critters.js` | Draw a critter. Lose what only pastimes used. |
 | `chrome/clawdDuty.js` | Keeps `dutyItems` and the merge watch. Loses the desk and wall helpers. |
-| `notify/tamaSnapshot.js` | Maps a banner kind to an act and draws its still frame. |
+| `notify/tamaSnapshot.js` | Maps a banner kind to an act and draws its still picture. |
 
-Each act has a still frame that tells the story without motion. Reduced motion,
-the banners and the tests all use that frame. The player only adds the way to
-and from it.
+`build_critters.py` writes the engine's `critters.json` from the same SVG files
+as today's sprites, so each critter has one source.
 
-**The player ends an act before it starts the next one.** The prototype first
-started the new act at once, and the old act then left its bubble or its
-crossed eyes in the new scene. A stopped act must also stop each animation that
-it waits for.
+The engine has a still picture for each act. Reduced motion, Settings and the
+banners all use it, so there is one way to draw a critter.
 
-Motion rules, from the prototype:
-
-- The hand and the screen share one beat: a key press puts one character on the
-  screen.
-- The eyes lead, then the body follows.
-- The body squashes before a jump and after a landing.
-- The screen switches off and on between two scenes.
-- At rest, only breath, blink and cursor move.
+busy-clawd is MIT, copyright 2026 samyin999. Its README says that the license
+does not cover the Clawd character, which belongs to Anthropic. Periscope
+already ships a Clawd, so this does not change.
 
 ## What goes away
 
-- `TamaPastimes.jsx`, `TamaDishes.jsx`, and the parts of `TamaDuty.jsx` that
-  drew the bubble.
+- `TamaPastimes.jsx`, `TamaDishes.jsx` and `TamaDuty.jsx`.
 - `tamagotchi.js`: schedule, seasons, holidays, headlines and mood.
-- In `critters.js` and `Critter.jsx`: worn and held props, stride, friend
-  colours, mood layers. Hats stay for the minis.
+- In `critters.js` and `Critter.jsx`: props, stride, friend colours, mood
+  layers and the old limb code.
 - The `tama-` rules and keyframes in `styles.css` that no scene uses.
 - The day log: `getClawdDay`, `noteClawdDay`, the `clawd_merged` and
   `clawd_furious` prefs, and `first_of_day` in `store.update_ui`. Old values in
   `state.json` stay there and nothing reads them.
-- `wall_spans`: only the walled nap used it. It goes from `usage.py`,
-  `store.py`, `routes/state.py`, `poll.js` and `store.js`. `walls` stays.
-
-The critter list in Settings does not change.
+- `wall_spans`: only the walled nap used it. `walls` stays, for rule 3.
+- Ember and Volt leave `CRITTERS` in `build_critters.py` and `TAMA_CRITTERS` in
+  `routes/prefs.py`. Their SVG files stay. A user who picked one gets Clawd.
 
 ## Docs to change
 
@@ -326,61 +267,47 @@ The critter list in Settings does not change.
 | The answer is for another session | Not used; the pane shows "Working" |
 | A torn or unknown transcript row | Skipped, as in `_events_from_end` |
 | A `meta.json` that is torn or missing | That subagent is skipped in this answer |
-| A `SendMessage` to a name that is no subagent | Not in `messages` |
+| The engine throws in a frame | The scene stops on its last picture and logs the error once |
 
 ## Tests
 
-Server, in `tests/test_turns.py` and `tests/routes/test_pane.py`:
-
-- a tool that runs; one that ended; two in parallel where the newer one ended
-- a repeated `tool_use` in another row type does not count
-- `SendMessage` to a subagent, and to an unknown name
-- subagents: at work, finished, finished and then woken, nested, silent for
-  more than an hour
-- no transcript; an id that is not a UUID
+Server, in `tests/test_turns.py` and `tests/routes/test_pane.py`: each event of
+the table; a repeated `tool_use` in another row type that does not count;
+subagents at work, finished, woken, nested and silent for more than an hour; no
+transcript; an id that is not a UUID.
 
 Client, with vitest:
 
-- `critterAct`: each row of the tables above, the order, the 1.2 s rule, the
-  first answer that plays no message, every second message as a call
-- `CritterScene`: each critter in each act draws without an error, and no
-  still frame has a leftover part of another act
-- `critterPlay`: an act that is stopped ends before the next one starts
-- the text line: its words for each duty kind, and no text line in a small box
-- `tamaSnapshot`: each banner kind still gives an image
+- Clawd against the original: a stored checksum of each story's frames.
+- The six others: every story, no error, and no Clawd in it.
+- The order: random events against the ten rules, written out separately.
+- The pace: arrival first, tools that flash past, 30 seconds, five minutes.
+- `news.js`: each event, two events in one second, the first answer that plays
+  nothing old, an answer for another session.
+- The text line: its words for each duty kind, and no text line in a small box.
+- `tamaSnapshot`: each banner kind still gives an image.
 
-By eye, on the dev server (port 17375): each act at real size with Clawd, Nox
-and Octocat; reduced motion; a 180 px rail; the narrow dock; the two small
-boxes. Then one real session with subagents and messages.
+By eye, on the dev server (port 17375): all seven critters at real size;
+reduced motion; a 180 px rail; the narrow dock; the two small boxes. Then one
+real session with subagents, messages, a background command and an
+interruption.
 
 `bin/check` stays at zero, and `static/dist` is rebuilt and committed.
 
-## Order of work
-
-1. `session_work`, its route and `session_id` in the state.
-2. Clawd as a sprite, the Nox and Octocat changes, the license text.
-3. `critterAct` and `paneWork`.
-4. `CritterScene` and `critterPlay`, act by act.
-5. The text line, the box sizes and the banners.
-6. Remove the old scenes, their data and their tests. Change the docs.
-
 ## Assumptions that remain
 
-- Claude Code keeps writing `finished` and `parentAgentId` in `meta.json`. These
-  files are not documented. If the key goes away, a finished mini stays for up
-  to an hour.
-- `SendMessage` keeps the subagent's id in `to`. In 60 days, 104 of 108 calls
+- Claude Code keeps the format of its session files. They are not documented.
+  If it changes, a motion can stop, or a finished mini can stay for up to an
+  hour.
+- `SendMessage` keeps the subagent's id in `to`. In 30 days, 105 of 109 calls
   did.
-- `element.animate` works in the macOS app's webview. The browser prototype
-  proves it only for Chromium. Step 4 checks this first.
-
-Checked on live sessions: a running command, a subagent that starts, one that
-finishes, one that a message wakes, a report, and a transcript that grows at
-each call and at each result.
+- The canvas behaves in the macOS app's webview. The prototype proves it only
+  for Chromium.
 
 ## Left out
 
-- Messages between panes: one `send_to` in 60 days.
-- A "writing" act: the reply is not in the transcript until it is complete.
-- `/compact`, and the reference's five computers, wardrobe and swarm.
+- Costumes and their schedule, the drawings for a text terminal, and
+  busy-clawd's own settings.
+- A message from your phone: no session file of the last 14 days has one.
 - Tool acts for Codex and Antigravity: their data is not checked.
+- A later version of busy-clawd does not arrive by itself. The folder is a copy.
