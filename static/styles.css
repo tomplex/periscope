@@ -515,7 +515,9 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
   position: absolute; inset: auto 0 0; box-sizing: border-box; height: 18px; padding: 0 8px;
   display: flex; justify-content: space-between; gap: 8px;
   border-top: 1px solid var(--line); background: var(--bg-1);
-  font: 11px/17px var(--sans); color: var(--fg-1); white-space: nowrap;
+  /* Not var(--sans): in the macOS app each repaint of a web font's text costs about 0.2 MB, and the
+     time changes every second (docs/tauri-shell.md). */
+  font: 11px/17px system-ui, sans-serif; letter-spacing: -0.3px; color: var(--fg-1); white-space: nowrap;
 }
 .tama-act { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tama-time { color: var(--fg-3); font-variant-numeric: tabular-nums; }
