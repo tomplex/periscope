@@ -549,6 +549,8 @@ def _work_from(transcript: Path) -> _Work:
                 is_responding = True
             elif what == "ended":
                 is_responding = False
+                if work.events and work.events[-1]["is"] == "error":
+                    event["how"] = "error"  # an API error that Claude gave up on
             work.events.append({"at": at, **event})
     return work
 
@@ -585,7 +587,8 @@ def _subagents_at_work(transcript: Path, since: float) -> list[dict]:
         if (session / "workflows" / f"{run.name}.json").exists():  # written when the run is over
             continue
         at_work, done = {}, set()
-        for row in _events_from_end(run / "journal.jsonl"):
+        journal = run / "journal.jsonl"
+        for row in _events_from_end(journal) if journal.exists() else ():  # a run that starts has none yet
             subagent_id = row.get("agentId")
             if row.get("type") == "result":
                 done.add(subagent_id)

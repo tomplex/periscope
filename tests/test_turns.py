@@ -542,6 +542,8 @@ def test_session_work_an_api_error_does_not_end_the_response(session):
         {"is": "error", "why": "server_error"},
         {"is": "tool", "id": "t1", "name": "Read"},
     ]
+    assert _events(session(_asks(), error, _ENDED))[-1] == {"is": "ended", "how": "error"}
+    assert _events(session(_asks(), error, _call("Read"), _ENDED))[-1] == {"is": "ended", "how": "answer"}
 
 
 def test_session_work_says_where_a_message_went(session):
@@ -627,6 +629,7 @@ def test_session_work_lists_a_workflows_subagents_until_the_run_is_over(session,
         transcript = run / f"agent-{id}.jsonl"
         transcript.write_text("{}\n")
         os.utime(transcript, (_epoch(2026, 12, 29, 12) - age_s,) * 2)
+    (run.parent / "wf_2").mkdir()  # a run that starts: its journal comes later
     assert session(_asks())["subagents"] == [{"id": "a1", "parent": None, "run": "wf_1"}]
 
     (session.subagents.parent / "workflows").mkdir()
