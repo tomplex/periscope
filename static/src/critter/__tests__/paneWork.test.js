@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { alerts, railSelection, windows } from "../../store.js";
+import { mergeParties } from "../../chrome/clawdWatch.js";
+import { alerts, railSelection, stateSeq, walls, windows } from "../../store.js";
 import { paneLook, startPaneLooks } from "../paneWork";
 
 let stop;
@@ -29,6 +30,9 @@ afterEach(() => {
   alerts.value = null;
   railSelection.value = null;
   windows.value = null;
+  walls.value = null;
+  stateSeq.value = 0;
+  mergeParties.value = [];
 });
 
 test("looks at the open pane at once and then every second", async () => {
@@ -63,6 +67,26 @@ test("a failed look keeps the last answer, but not the one of another pane", asy
   railSelection.value = "pane:2";
   await passes(0);
   expect(seen()).toEqual(["2 s2", null]);
+});
+
+test("a look has the walls, the state that it is of, and the merge or the red CI of its own pane", async () => {
+  walls.value = { until: 60 };
+  stateSeq.value = 4;
+  mergeParties.value = [{ key: "1#9", pid: 1, pr: 9, at: 0 }, { key: "3#8", pid: 3, pr: 8, at: 0 }];
+  windows.value = [claude(1, "s1"), { ...claude(2, "s2"), state: "idle", pr: 7, ci: "✗", pr_state: "open" }];
+  let answer;
+  answers.s1 = new Promise((resolve) => { answer = resolve; });
+  stop = startPaneLooks();
+  await passes(0);
+  stateSeq.value = 5;
+  answer({ events: [] });
+  await passes(0);
+  expect(paneLook.value).toMatchObject({ walls: { until: 60 }, stateSeq: 4, rest: { is: "merged", key: "1#9" } });
+  expect(mergeParties.value.map(({ isSeen }) => !!isSeen)).toEqual([true, false]);
+  answers.s2 = { events: [] };
+  railSelection.value = "pane:2";
+  await passes(0);
+  expect(paneLook.value.rest).toEqual({ is: "ci", key: "ci 7" });
 });
 
 test("asks the server only for a Claude pane on a visible page", async () => {

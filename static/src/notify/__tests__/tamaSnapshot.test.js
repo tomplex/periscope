@@ -27,6 +27,15 @@ describe("snapshotForKind", () => {
     expect(painted.length).toBeGreaterThan(5);
   });
 
+  it("tells a question, an end, a failure and no usage apart", () => {
+    const of = (kind) => {
+      const { painted } = stubCanvas();
+      snapshotForKind(kind);
+      return JSON.stringify(painted);
+    };
+    expect(new Set(["question", "done", "ci_failed", "usage"].map(of)).size).toBe(4);
+  });
+
   it("shows the picked critter", () => {
     const of = (tama_critter) => {
       prefsSignal.value = { ...prefsSignal.value, ui: { tama_critter } };

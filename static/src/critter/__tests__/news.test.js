@@ -136,7 +136,14 @@ test("a request that fails is tried again, and one that failed for good ends onc
   expect(lastOf(look([asked()]), rests, ...quiet.slice(1))).toEqual([]);
   // The same state again says nothing new about the pane.
   expect(lastOf(look([asked()]), ...Array(20).fill({ ...rests, stateSeq: 1 }))).toEqual([]);
-  expect(kinds(lastOf(look([asked()]), rests, ...quiet))).toEqual(["ends", "endedAt"]);
+  expect(lastOf(look([asked()]), rests, ...quiet)).toEqual([{ is: "ends", how: "error" }, { is: "endedAt", at: 0 }]);
+});
+
+test.each([
+  ["overloaded", "noAnswer"], ["server_error", "noAnswer"], ["rate_limit", "noUsage"], ["billing_error", "noUsage"],
+  ["authentication_failed", "noEntry"], ["something_new", "other"],
+])("the API error %s means %s", (why, means) => {
+  expect(lastOf(look([asked()]), look([asked(), { at: 2, is: "error", why }]))).toEqual([{ is: "failed", why: means }]);
 });
 
 test("the end of a response that a queued prompt hid is told first", () => {

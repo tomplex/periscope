@@ -112,6 +112,27 @@ test("a question of Claude comes before all but the arrival", () => {
   expect(p.scenes.at(-1)).toBe("command");
 });
 
+test("a question of Claude does not look like a thought", () => {
+  const drawnIn = (state) => {
+    Math.random.mockImplementation(seeded(3));
+    const p = new Pane().open();
+    p.says({ state }, asked).lasts(4);
+    return JSON.stringify(p.critter.parts({ room: 0, isStill: true }));
+  };
+  expect(drawnIn("working")).toBe(drawnIn("working"));
+  expect(drawnIn("needs-input")).not.toBe(drawnIn("working"));
+});
+
+test("a try that gets no answer for eight seconds is an API error", () => {
+  const p = new Pane().open();
+  p.says(works, asked).lasts(2);
+  p.says(works, { is: "retry" }).lasts(6);
+  expect(p.text()).toMatch(/^Thinking/);
+  p.lasts(4);
+  expect(p.text()).toMatch(/^API error/);
+  expect(p.scenes.at(-1)).toBe("stuck");
+});
+
 test("after an interruption it sits there for half a minute", () => {
   const p = new Pane().open();
   p.says(works, asked, { is: "tool", id: "a", name: "Edit" }).lasts(4);
@@ -284,6 +305,15 @@ test("a pet on a mini is for the mini, and everywhere else for the critter", () 
   expect(isFor([2, 2])).toEqual([false, true]); // the empty place
   expect(isFor([his + 60, 2])).toEqual([false, true]);
   expect(isFor(null)).toEqual([false, true]); // from the keyboard
+});
+
+test("one subagent, and a compaction", () => {
+  const p = new Pane().open();
+  p.work = { ...p.work, subagents: [{ id: "s1", parent: null }] };
+  p.says({ state: "idle" }, asked, { is: "ended", how: "answer" }).lasts(3);
+  expect(p.text()).toMatch(/^1 subagent /);
+  p.says({ state: "working", spinner: "Compacting" }).lasts(3);
+  expect(p.text()).toBe("Compacting");
 });
 
 test("what other panes want, in few words", () => {
