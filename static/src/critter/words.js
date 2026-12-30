@@ -10,7 +10,8 @@ function lasted(sec) {
 }
 
 function actAndStart(act, { pane, work, rest }, { isResting, wasCutShort }) {
-  const last = work?.events.findLast(({ is }) => is !== "retry")?.at;
+  // A prompt that came while Claude worked has the time at which it was sent, which can be long before.
+  const last = work?.events.findLast(({ is, meanwhile }) => is !== "retry" && !meanwhile)?.at;
   // The pane's own time is 0 until its first end, and of the end before until the next state.
   const over = Math.max(pane.completed_at || 0, work?.events.findLast(({ is }) => is === "ended")?.at ?? last ?? 0);
   if (!pane.agent) return [];

@@ -77,6 +77,13 @@ test("a response from its prompt to its end", () => {
   expect(p.scenes).toEqual(["idle", "ponder", "read", "command", "reply", "done", "idle"]);
 });
 
+test("the time of a thought does not count from a prompt that waited", () => {
+  const p = new Pane().open();
+  p.says(works, asked, { is: "tool", id: "a", name: "Bash" }).lasts(30);
+  p.says(works, { is: "tool_over", id: "a" }, { ...asked, meanwhile: true, at: T + 2 }).lasts(3);
+  expect(p.text()).toBe("Thinking 2s");
+});
+
 test("a question of Claude comes before all but the arrival", () => {
   const p = new Pane().says({ state: "needs-input", needs_since: T, pending_permission: { tool: "Bash" } }, asked, { is: "tool", id: "a", name: "Bash" }).open(0);
   expect(p.critter.live().arriving).toBeDefined();

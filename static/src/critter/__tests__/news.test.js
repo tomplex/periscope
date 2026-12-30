@@ -141,9 +141,10 @@ test("the end of a response that a queued prompt hid is told first", () => {
   expect(kinds(lastOf(look([asked()]), look([asked(9)])))).toEqual(["ends", "endedAt", ...BEGINS]);
 });
 
-test("a prompt older than what was told is no new one: the server reads only the end of a long response", () => {
-  const start = [asked(), tool(2, "a"), over(3, "a"), tool(4, "b")];
-  expect(lastOf(look(start), look([asked(3), over(3, "a"), tool(4, "b")]))).toEqual([]);
+test("a prompt that waited until a tool was over is older than that tool, and still news", () => {
+  const start = [asked(), tool(7, "a")];
+  const news = lastOf(look(start), look([...start, over(60, "a"), asked(5, { meanwhile: true })]));
+  expect(kinds(news)).toEqual(["toolOver", "asks", "asked", "page"]);
 });
 
 test("without its transcript a session has nobody at work and nothing in the background", () => {

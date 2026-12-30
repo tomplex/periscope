@@ -27,7 +27,6 @@ const REPLACES = new Set(["asked", "tool", "text", "error", "ended"]);
 export function newsTeller() {
   let before = null;
   let told = new Set();
-  let newest = 0; // when the last event was that is told
   const running = new Set();
   let isResponding = false;
   let isAsking = false; // a request is out, and nothing of its answer is told yet
@@ -118,9 +117,7 @@ export function newsTeller() {
 
   const tellEvents = (work) => {
     const { events } = work;
-    // The server reads the end of the file. When a long response began before that, its oldest event
-    // there counts as the prompt, and that is another one each time.
-    const fresh = events.filter((one) => !told.has(keyOf(one)) && !(one.is === "asked" && one.at < newest));
+    const fresh = events.filter((one) => !told.has(keyOf(one)));
     const started = new Set();
     const isLate = [];
     fresh.forEach((one, i) => {
@@ -131,7 +128,6 @@ export function newsTeller() {
       else TELL[one.is]?.(one, work);
     });
     told = new Set(events.map(keyOf));
-    newest = Math.max(newest, ...events.map(({ at }) => at));
     for (const key of isLate) told.delete(key);
     return fresh;
   };
