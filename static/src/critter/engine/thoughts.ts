@@ -1,4 +1,5 @@
-import type { Act } from '../types'
+import { art, asks } from './critter'
+import type { Act } from './types'
 import { during, isIn } from './idles'
 import { BLUE, dressed, ease, GRAY, half, INK, LEFT, LINE, paint, PALE, pick, put, r, stub, times, within } from './pixels'
 import type { Look } from './pixels'
@@ -19,6 +20,7 @@ const arc = (t: number, from: number, to: number): number => (t <= from || t >= 
 
 /** Where his thought rises from: near the middle of his head, or beside a hat that is in the way there, and whatever he holds beside that. */
 const risesFrom = (x: number): number => {
+  if (art !== undefined) return x + 22
   const { hat, held } = dressed
   const [left] = paint.head
   const over = (from: number, to: number): number => Math.max(hat?.over(from - hat.x, to - hat.x) ?? 0, held?.(from - left, to - left) ?? 0)
@@ -39,7 +41,9 @@ const DOTS = [1, 2, 3, 2] as const
 /** How many dots there are in it by now. */
 const dotsAt = (t: number): number => pick(DOTS, Math.floor(t / 8))
 const dot = (x: number, y: number, i: number): void => r(x + 11 + i * 5, y - 16, 3, 3, INK)
-const loop = (x: number, y: number, t: number): void => times(dotsAt(t), i => dot(x, y, i))
+/** Claude asks you something: a question mark in place of the dots. This is periscope's own; busy-clawd hides him then. */
+const QUESTION = [[1, 0, 3, 1], [0, 1, 1, 1], [4, 1, 1, 2], [2, 3, 2, 1], [2, 4, 1, 1], [2, 6, 1, 1]] as const
+const loop = (x: number, y: number, t: number): void => (asks ? QUESTION.forEach(([a, b, w, h]) => r(x + 16 + a, y - 18 + b, w, h, INK)) : times(dotsAt(t), i => dot(x, y, i)))
 /** How many there are `t` into something that takes all three: those there were when it began, and the others soon after, one by one. */
 const gathered = (t: number, plain: number): number => Math.min(3, dotsAt(plain - Math.floor(t)) + Math.floor(t / 3))
 /** How much lower it is once it is flat. */
@@ -50,6 +54,9 @@ const FLATTER = 2
  * under it, its two small ones may have `gone` up into it, and it may be a little `flat`, both from 0 to 1.
  */
 const bubble = (x: number, y: number, size: number, dots: () => void, color: string = PALE, gone = 0, flat = 0): void => {
+  // Over his ears, for as far as there is room.
+  const lift = art === undefined ? 0 : Math.max(0, Math.min(y - 20, dressed.hat?.over(4, 32) ?? 0))
+  y -= lift
   const top = y - 20
   if (size > 0.45) {
     const across = Math.round(12 * ease(size, 0, 1)) * 2
@@ -60,7 +67,10 @@ const bubble = (x: number, y: number, size: number, dots: () => void, color: str
     r(left + 2, top + 10 - tall, across - 4, tall - less, color)
   }
   trail(x, y, size, color, gone)
-  if (size >= 1) dots()
+  if (size < 1) return
+  paint.drop -= lift
+  dots()
+  paint.drop += lift
 }
 export const thought = (x: number, y: number, t: number, size: number): void => bubble(x, y, size, () => loop(x, y, t))
 

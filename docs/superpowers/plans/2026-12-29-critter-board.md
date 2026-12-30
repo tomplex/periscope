@@ -74,38 +74,38 @@ The page has 163 pictures. All of them play in the prototype, with all seven cri
 
 ## Task 2: Server, the session's events
 
-- [ ] Tests first, in `tests/test_turns.py`, one for each event below, from short made-up files.
-- [ ] `periscope/turns.py`: `session_work(session_id) -> dict | None`. It reuses `_events_from_end`, `_is_turn_event` and `_cached_session_read`. It gives:
+- [x] Tests first, in `tests/test_turns.py`, one for each event below, from short made-up files.
+- [x] `periscope/turns.py`: `session_work(session_id) -> dict | None`. It reuses `_events_from_end`, `_is_turn_event` and `_cached_session_read`. It gives:
   - the response: when it began, who asked (you, another session, a subagent, a background note), when and how it ended
   - tools: name, start, end, failed or not
   - messages to subagents, letters to and from other sessions
   - subagents: parent, at work, finished, failed or stopped
   - background commands and monitors: running, news, how they ended
   - failed requests, sign-in errors, and what you write meanwhile
-- [ ] It returns names, ids and times only. It never returns a command, a path or a text.
-- [ ] `periscope/routes/pane.py`: `GET /api/pane/work?session_id=<UUID>` answers `{"work": {…}}` or `{"work": null}`. A bad id gives 422.
-- [ ] `periscope/window_view.py`: add `session_id` to each pane's view.
-- [ ] Check on the dev server with this live session. The fork count on `/api/healthz` must not rise because of the poll.
+- [x] It returns names, ids and times only. It never returns a command, a path or a text.
+- [x] `periscope/routes/pane.py`: `GET /api/pane/work?session_id=<UUID>` answers `{"work": {…}}` or `{"work": null}`. A bad id gives 422.
+- [x] `periscope/window_view.py`: add `session_id` to each pane's view.
+- [x] Check on the dev server with this live session. The fork count on `/api/healthz` must not rise because of the poll.
 
 ## Task 3: The 14 triggers that are not proved
 
-- [ ] Make one real example of each in a test session, where that is possible: `/compact`, a reminder, plan mode, a workflow, computer use, a long answer.
-- [ ] Read what the session file and the screen show. Save the screen as a test case in `tests/test_panes.py`.
-- [ ] If a sign exists, add it to task 2's answer with a test. If not, that motion stays without a trigger, and I tell you which.
-- [ ] I do not provoke the safeguards. That motion waits for a real example.
+- [x] Make one real example of each in a test session, where that is possible: `/compact`, a reminder, plan mode, a workflow, computer use, a long answer.
+- [x] Read what the session file and the screen show. Save the screen as a test case in `tests/test_panes.py`.
+- [x] If a sign exists, add it to task 2's answer with a test. If not, that motion stays without a trigger, and I tell you which.
+- [x] I do not provoke the safeguards. That motion waits for a real example.
 
 ## Task 4: The engine
 
-- [ ] New folder `static/src/critter/engine/`: the busy-clawd files at commit `aba7a39`, with `LICENSE` and a short `README.md` (source, commit, what we changed).
-- [ ] Apply the prototype's changes. They are saved as `fork.txt` in the artifact.
-- [ ] Leave out the costumes, the terminal drawing and the settings.
-- [ ] `build_critters.py` also writes the engine's `critters.json`, so each critter still has one source.
-- [ ] Tests, from the prototype:
+- [x] New folder `static/src/critter/engine/`: the busy-clawd files at commit `aba7a39`, with `LICENSE` and a short `README.md` (source, commit, what we changed).
+- [x] Apply the prototype's changes. They are saved as `fork.txt` in the artifact.
+- [x] Leave out the costumes, the terminal drawing and the settings.
+- [x] `build_critters.py` also writes the engine's `critters.json`, so each critter still has one source.
+- [x] Tests, from the prototype:
   - Clawd: a stored checksum of each story's frames, from the original engine
   - the other six: every story, no error, and no Clawd in it
   - the order: random events against the ten rules, written out separately
   - the pace: arrival first, tools that flash past, 30 seconds, five minutes
-- [ ] Measure the bundle. The whole engine is 102 KB compressed, on top of 170 KB now. The costumes are the largest part and stay out.
+- [x] Measure the bundle: 172 KB, 71 KB compressed, on top of 170 KB compressed now. With the costumes it was 93 KB.
 
 ## Task 5: From events to news
 

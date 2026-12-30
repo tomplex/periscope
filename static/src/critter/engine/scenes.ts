@@ -1,6 +1,7 @@
+import { armOf, art, faced, skin } from './critter'
 import { arrive } from './arrivals'
 import { atTheBar } from './bar'
-import type { Act, Cut, Look, ScreenAct } from '../types'
+import type { Act, Cut, Look, ScreenAct } from './types'
 import { callDrops, compacting, facing, gaveOut, goesOff, goodnight, leftOn, nightcap, NOTICED, ROUND, shield, SHIELD_IS_UP, signal, signalRest, TRY, trying } from './cases'
 import type { LeftOn, Press } from './cases'
 import { BESIDE_HIM, FALLS, lettingGo } from './held'
@@ -23,7 +24,7 @@ import type { Swarm } from './swarm'
 import type { Clock } from './spent'
 import { atLock, beside, blueprint, isTryingKey, padlock, redLine } from './trials'
 import type { Trying } from './trials'
-import { dress, sew } from './wardrobe'
+import { dress } from './wardrobe'
 import { attendsTo, holdNote, standsWith, stick } from './note'
 import type { Note } from './note'
 import { looksAt, phone } from './phone'
@@ -89,7 +90,7 @@ export type Helper = { look?: number; wears?: Look; id: number; age: number; pla
 const HATS = [GOLD, GREEN, BLUE, RED, '#ee8fb4', MINT, '#a89af0', PALE] as const
 const hatOf = (id: number): string => pick(HATS, id)
 /** What an agent is told by: its color, and what its mini has on. */
-const knownBy = ({ helpers }: Crew, id: number): Known => ({ color: hatOf(id), worn: worn(helpers.find(one => one.id === id)?.wears) })
+const knownBy = ({ helpers }: Crew, id: number): Known => ({ color: hatOf(id), worn: worn() })
 /** Whether its work has already come to nothing. When several do at once, some only get to it a moment later. */
 const isCut = ({ cut, leaving = -1, reads }: Pick<Helper, 'cut' | 'leaving' | 'reads'>): boolean => cut !== undefined && leaving >= 0 && reads === undefined
 
@@ -287,17 +288,20 @@ const SCREENS: Record<ScreenAct, Screen> = {
       const desk = y + Math.floor(h / 2) + 2
       const { color, worn: on } = knownBy(crew, id)
       r(left, y + 1, tile, h - 2, '#33443c')
-      r(middle - 6, top, 12, desk + 5 - top, CLAY)
+      if (art === undefined) r(middle - 6, top, 12, desk + 5 - top, CLAY)
+      else within(left, y + 1, left + tile, desk + 5, () => skin(middle - 6, top, 12, desk + 5 - top, 0.5, on === undefined))
       if (on === undefined) ownHat(middle - 6, top, color)
       within(left, y + 1, left + tile, desk + 5, () => on?.body(middle - 6, top, desk + 5))
       on?.face(middle - 4, top + 2)
-      if (isBlinking === true) {
-        r(middle - 4, top + 3, 2, 1, INK)
-        r(middle + 2, top + 3, 2, 1, INK)
-      } else {
-        r(middle - 4, top + 2, 1, 2, INK)
-        r(middle + 3, top + 2, 1, 2, INK)
-      }
+      faced(middle, 0.5, () => {
+        if (isBlinking === true) {
+          r(middle - 4, top + 3, 2, 1, INK)
+          r(middle + 2, top + 3, 2, 1, INK)
+        } else {
+          r(middle - 4, top + 2, 1, 2, INK)
+          r(middle + 3, top + 2, 1, 2, INK)
+        }
+      })
       r(middle - 5, desk, 10, 5, PALE)
       r(middle - 1, desk + 2, 2, 1, CLAY)
       r(middle - 7, desk + 5, 14, 1, GRAY)
@@ -792,15 +796,16 @@ const helperAt = (left: number, helper: Helper, { color, worn: on }: Known, tiny
     return paint.parts.slice(length).map((_, i) => length + i)
   }
   const [leftAt, rightAt] = [top + (isDone ? 2 : 4), top + (isDone || holds ? 2 : 4)]
-  r(0, leftAt, 2, 2, CLAY)
+  r(0, leftAt, 2, 2, armOf(false))
   on?.arm(0, leftAt, false)
   const arm = pieces(() => {
-    r(12, rightAt, 2, 2, CLAY)
+    r(12, rightAt, 2, 2, armOf(true))
     on?.arm(13, rightAt, true)
   })
   on?.side(0, leftAt + 2, top + 5, false)
   on?.side(13, rightAt + 2, top + 5, true)
-  r(1, top, 12, 46 - top, CLAY)
+  if (art === undefined) r(1, top, 12, 46 - top, CLAY)
+  else skin(1, top, 12, 46 - top, 0.5, on === undefined)
   if (on === undefined) ownHat(1, top, color)
   else on.body(1, top, 46)
   const grip = Math.round(isDown ? 43 : holds ? holdsAt(reads) : 41)
@@ -812,7 +817,7 @@ const helperAt = (left: number, helper: Helper, { color, worn: on }: Known, tiny
   Object.assign(clicked, { arm: [...arm, ...hold], sew: (by: number) => on?.side(13, rightAt + 2 - by, top + 5, true), face: on?.face })
   if (clicked.mini?.(id) === true) return
   on?.face(4, top + 2 + (isDone || isNodding ? 0 : ey))
-  miniEyes().forEach(q => {
+  faced(7, 0.5, () => miniEyes().forEach(q => {
     // A smile that small would only be a smudge, drawn coarsely.
     if (isDone && !paint.isCoarse) {
       r(q - 1, top + 3, 1, 1, INK)
@@ -820,7 +825,7 @@ const helperAt = (left: number, helper: Helper, { color, worn: on }: Known, tiny
       r(q + 1, top + 3, 1, 1, INK)
     } else if (isBlinking === true || isNodding) r(q - 1, top + 3, 2, 1, INK)
     else r(q, top + 2 + ey, 1, 2, INK)
-  })
+  }))
 }
 /** Whether he only sits there with his hands still, and looks at his screen or thinks. */
 export const isSitting = (scene: Scene): boolean => scene === 'think' || scene === 'pause' || scene === 'lost' || scene === 'shielded'
@@ -907,7 +912,7 @@ export const frame = (scene: Scene, t: number, computer: number, shown?: Shown, 
   paint.origin = his + LEFT
   if (between.trying !== undefined) beside(between.trying)
   paint.drop = down
-  dress(between.outfit, between.cap)
+  dress()
   const { note } = between
   const [notes, noteAt] = [attendsTo(note), isAtComputer(scene) ? 10 : 8]
   if (note !== undefined) stick(note, noteAt)
@@ -1082,7 +1087,6 @@ export const frame = (scene: Scene, t: number, computer: number, shown?: Shown, 
   paint.lean = 0
   // Over a letter that takes him long.
   if (staged?.thought !== undefined) thoughtAt(hisBeat ?? 0, staged.thought.t, staged.thought.size)
-  sew()
   if (note !== undefined) holdNote(note, noteAt)
   if (between.leftOn !== undefined) leftOn(between.leftOn)
   if (between.phone !== undefined) phone(between.phone.t, between.phone.gone)

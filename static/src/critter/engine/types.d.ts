@@ -158,36 +158,3 @@ export type Visit = 'gone' | 'here' | 'leaving'
 export type Material = 'auto' | 'blocks' | 'quarters'
 /** Which try at drawing him this is, and whether he is away because the last one failed. */
 export type Stage = { take: number; isOff: boolean }
-
-declare module 'claude-code' {
-  interface PluginState {
-    'busy-clawd': {
-      crew: Doing
-      stage: Stage
-      outfit: Picked | null
-      favourites: readonly Everyone[] | null
-      unkept: Unkept | null
-      /** The same for everything else that is picked, by its key in the store: what was done to it, the oldest first. */
-      waiting: { readonly [key: string]: readonly unknown[] }
-      window: Shown
-      isHere: boolean
-      company: number | null
-      movement: Movement | null
-      /** Whether he is there in a terminal's fullscreen layout. */
-      fullscreen: Fullscreen | null
-      classic: Classic | null
-      visit: Visit
-      style: Material | null
-      /** What was ticked or unticked of all he can do, as `Chosen` in `repertoire.ts`. */
-      choices: { readonly [what: string]: boolean } | null
-      dials: Dials | null
-      places: Places | null
-      here: Here | null
-      schedule: Held | null
-      /** Changes whenever there is something else of what people made themselves. Without anything of that it stays empty. */
-      own: string
-      rings: string
-      draft: Draft | null
-    }
-  }
-}

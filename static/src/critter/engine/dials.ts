@@ -1,4 +1,4 @@
-import type { Dials } from '../types'
+import type { Dials } from './types'
 
 /**
  * His size, how often he does things, how soon and for how long: every number that people like to have their own way, with the few

@@ -52,6 +52,7 @@ ROOT = Path(__file__).parent
 SRC = ROOT / "docs" / "specs" / "assets" / "critters"
 OUT_JS = ROOT / "static" / "src" / "chrome" / "critterSprites.js"
 OUT_CSS = ROOT / "static" / "critters.css"
+OUT_ART = ROOT / "static" / "src" / "critter" / "engine" / "critters.json"
 
 # Display order in Settings, after Clawd. A new critter is an SVG plus a line here and in
 # periscope/routes/prefs.py's TAMA_CRITTERS (tests/routes/test_prefs.py keeps the two in step).
@@ -625,11 +626,126 @@ def render() -> tuple[str, str]:
     return "\n".join(js), "\n".join(css)
 
 
+# ---- The art of busy-clawd's engine (static/src/critter/engine/critter.ts) ----
+
+# Who the engine plays besides Clawd, whom it draws itself.
+PLAYED = ["agy", "codex", "faradaysie", "nox", "octocat", "scope"]
+# What is on a face and turns with it, by its colour; the calm mood layer is always on it.
+FACE_COLORS = {
+    "codex": {"#121629"},
+    "faradaysie": {"#fcb0d7"},
+    "nox": {"#c6e05a", "#f2a7c3", "#5c626b", "#8f9397"},
+    "octocat": {"#f4c7ad"},
+}
+INK = "#1f1e1d"  # the engine's own, for the eyes of someone small
+OUTLINED_HAND = "#7d8590"  # a dark critter's hand needs to show on dark screens
+
+
+def shade(color: str) -> str:
+    # half up: Python's round() goes to even
+    return "#" + "".join(f"{math.floor(int(color[i : i + 2], 16) * 0.78 + 0.5):02x}" for i in (1, 3, 5))
+
+
+def art_of(cid: str) -> dict:
+    """A critter as flat cells in sprite units: its body, feet, tail and eyes, and where its arms begin."""
+    doc = ET.fromstring(re.sub(r"<metadata>.*?</metadata>", "", (SRC / f"{cid}.svg").read_text(), flags=re.S))
+    outer = next(c for c in doc if tag(c) == "g")
+    cells, eyes, glints, lids = [], [], [], []
+
+    def walk(el: ET.Element, inherited: dict, classes: frozenset) -> None:
+        style = {**inherited, **paint(el)}
+        cls = el.get("class")
+        if cls:
+            classes = classes | {cls}
+        if classes & {*FACES, HOLD_ARMS, "mood-grumpy", "mood-furious"}:
+            return
+        if tag(el) == "g":
+            for c in el:
+                walk(c, style, classes)
+            return
+        if tag(el) != "rect":
+            return
+        anims = {a.get("attributeName"): [num(v) for v in a.get("values", "").split(";")] for a in el}
+        x, y, w, h = rect_geom(el)
+        if cid == "scope" and x == 1:
+            return  # its one side arm: the engine draws both
+        fill = style["fill"]
+        cell = {"x": x, "y": y, "w": w, "h": h, "fill": fill}
+        heights = anims.get("height")
+        if heights and heights[0] == 0:
+            lids.append({**cell, "h": max(heights)})
+        elif heights or "x" in anims:
+            eyes.append(cell)
+        elif "mood-calm" in classes and any(inside([x, y, w, h], [e["x"], e["y"], e["w"], e["h"]]) for e in eyes):
+            glints.append(cell)
+        else:
+            if "opacity" in style:
+                cell["fill"] += f"{math.floor(float(style['opacity']) * 255 + 0.5):02x}"
+            if "stroke" in style:
+                cell["line"] = style["stroke"]
+            if HAT_HIDES in classes:
+                cell["ears"] = 1
+            elif "mood-calm" in classes or fill in FACE_COLORS.get(cid, ()):
+                cell["face"] = 1
+            cells.append((cell, classes))
+
+    for c in outer:
+        walk(c, {}, frozenset())
+    tail = [c for c, classes in cells if HOLD_REST in classes]
+    legs = [c for c, classes in cells if classes & {LEGS, LEGS_KEPT}]
+    # Clawd's feet are two of these units high, and what is over them belongs to the body.
+    low = max(c["y"] + c["h"] for c, classes in cells if HOLD_REST not in classes) - 2
+    body = [c for c, _ in cells if c not in tail and not (c in legs and c["y"] >= low)]
+    solid = [c for c in body if not c.get("face") and not c.get("ears") and c not in legs]
+    cx = (min(c["x"] for c in solid) + max(c["x"] + c["w"] for c in solid)) / 2
+    outline = next((c["line"] for c in body if "line" in c), None)
+
+    def arm(side: int) -> dict:
+        """Where the body is widest at the height of the arms, and its colour there."""
+        out, fill = 0.0, ""
+        for c in solid:
+            is_there = c["y"] < low - 2 and c["y"] + c["h"] > low - 4 and len(c["fill"]) == 7
+            if not is_there or (outline and c["fill"] != doc.get("data-limb-color")):
+                continue
+            reach = c["x"] + c["w"] - cx if side > 0 else cx - c["x"]
+            if reach >= out:
+                out, fill = reach, c["fill"]
+        return {"out": clean((out - 6) * 2), "fill": fill}
+
+    arms = [arm(-1), arm(1)]
+    eye_ink = doc.get("data-ink") or eyes[0]["fill"]
+    feet = [c for c in legs if c["y"] + c["h"] > low]
+    art = {
+        "cx": clean(cx),
+        "low": clean(low),
+        "body": [{**c, "h": clean(min(c["h"], low - c["y"]))} if c in legs else c for c in body],
+        "tail": tail,
+        "feet": [[c for c in feet if c["x"] + c["w"] / 2 < cx], [c for c in feet if c["x"] + c["w"] / 2 >= cx]],
+        "eyes": eyes,
+        "glints": glints,
+        "ink": eye_ink,
+        "small": eye_ink if cid == "codex" else INK,  # its visor is darker than the engine's ink
+        "roam": 1 if lids else 3,
+        "arms": arms,
+        "hand": OUTLINED_HAND if outline else shade(arms[1]["fill"]),
+    }
+    if outline:
+        art["line"] = outline
+    if lids:
+        art["lid"] = {k: lids[0][k] for k in ("w", "h", "fill")} | {"at": [[c["x"], c["y"]] for c in lids]}
+    return art
+
+
+def render_art() -> str:
+    return json.dumps({cid: art_of(cid) for cid in PLAYED}, separators=(",", ":")) + "\n"
+
+
 def main() -> int:
     js, css = render()
+    OUT_ART.write_text(render_art())
     OUT_JS.write_text(js)
     OUT_CSS.write_text(css)
-    print(f"wrote {OUT_JS.relative_to(ROOT)} and {OUT_CSS.relative_to(ROOT)}")
+    print(f"wrote {OUT_JS.relative_to(ROOT)}, {OUT_CSS.relative_to(ROOT)} and {OUT_ART.relative_to(ROOT)}")
     return 0
 
 

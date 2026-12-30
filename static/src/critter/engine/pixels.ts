@@ -1,3 +1,5 @@
+import { armOf, art, foot, outOf, ownEyes, skin, tail } from './critter'
+
 /** One flat rectangle: x, y, width, height, color, in his own small pixels. */
 export type Part = readonly [number, number, number, number, string]
 
@@ -17,7 +19,9 @@ export const MOST_HELPERS = 5
 export const HEIGHT = 48
 
 export const CLAY = '#d97757'
-export const HAND = '#bf5f3e'
+export const CLAWD_HAND = '#bf5f3e'
+export let HAND = CLAWD_HAND
+export const setHand = (color: string): void => void (HAND = color)
 export const INK = '#1f1e1d'
 export const PAPER = '#f4f1ea'
 export const LINE = '#9aa8a0'
@@ -241,13 +245,16 @@ export type View = readonly [left: number, right: number, low: number, high?: nu
 export type Worn = { x: number; y: number; draw: (x: number, y: number) => void; tall: number; over: (from: number, to: number) => number; isOnEars: boolean }
 export const body = (x: number, y: number, h = 16): void => {
   const dip = Math.round(paint.dip)
-  r(x + paint.lean, y + dip, 24, h - dip, CLAY)
+  if (art === undefined) r(x + paint.lean, y + dip, 24, h - dip, CLAY)
+  else skin(Math.round(x + paint.lean), Math.round(y + dip), 24, Math.round(h - dip))
   paint.head = [Math.round(x + paint.lean), Math.round(y + dip)]
   dressed.body?.(Math.round(x + paint.lean), Math.round(y + dip), Math.round(h - dip))
 }
 export const stub = (x: number, y: number, isRight = false): void => {
   const up = paint.shrug + paint.raised[isRight ? 1 : 0]
-  r(x + paint.lean, y - up, 5, 4, CLAY)
+  if (isRight) tail(Math.round(x + paint.lean - 23), Math.round(y - 8))
+  if (art?.line !== undefined) r(x + paint.lean + outOf(isRight) - 1, y - up - 1, 7, 6, art.line)
+  r(x + paint.lean + outOf(isRight), y - up, 5, 4, armOf(isRight))
   const at = [Math.round(x + paint.lean), Math.round(y - up)] as const
   paint.arms = isRight ? [paint.arms[0], at] : [at, paint.arms[1]]
   if (dressed.arm === undefined) return
@@ -255,7 +262,7 @@ export const stub = (x: number, y: number, isRight = false): void => {
   dressed.arm(at[0], at[1], isRight)
   dressed.sleeve = paint.parts.length - length
 }
-export const legs = (x: number, y: number): void => [2, 6, 16, 20].forEach(q => r(x + q, y - 1, 2, 5, CLAY))
+export const legs = (x: number, y: number): void => [2, 6, 16, 20].forEach((q, i) => foot(i, x + q, y - 1, 2, 5))
 export const hand = (x: number, y: number): void => r(x, y - paint.shrug, 4, 4, HAND)
 export const keys = (x: number, y: number, n: number, gap: number): void => times(n, i => r(x + i * gap, y, gap > 3 ? 2 : 1, 1, GRAY))
 /** How far each eye reaches from where it is counted from, to its left and its right. */
@@ -276,6 +283,7 @@ export const eyes = (ahead: number, high: number, look: Look, apart = 12): void 
   if (clicked.him?.(ahead, high, apart) === true) return
   // What is on his face stays where it is as he smiles or blinks.
   dressed.face?.(...inView(ahead, high, 'open', apart))
+  if (art !== undefined) return ownEyes(ahead, high, look, apart)
   const [left, y, gap] = inView(ahead, high, look === 'open' && paint.isBlinking ? 'shut' : look, apart)
   ;[left, left + gap].forEach((x, i) => {
     if ((look === 'open' && !paint.isBlinking) || (look === 'peek' && i === 1)) return r(x, y, 2, 4, INK)

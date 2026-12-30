@@ -1,0 +1,38 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { playedBy } from "../engine/critter";
+import critters from "../engine/critters.json";
+import { CLAY } from "../engine/pixels";
+import clawdFrames from "./clawdFrames.json";
+import { checksum, film, S, seeded } from "./stories";
+
+beforeEach(() => {
+  vi.spyOn(Math, "random").mockImplementation(seeded());
+  vi.spyOn(Date, "now").mockReturnValue(1.8e12);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  playedBy("clawd");
+});
+
+test.each(Object.keys(clawdFrames))("Clawd is busy-clawd's, frame for frame: %s", (id) => {
+  expect(checksum(film(id))).toBe(clawdFrames[id]);
+});
+
+test("every story has a checksum", () => {
+  expect(Object.keys(S)).toEqual(Object.keys(clawdFrames));
+});
+
+describe.each(Object.keys(critters))("%s plays every story", (id) => {
+  beforeEach(() => playedBy(id));
+  test("without Clawd's body in it, and every rectangle in its place", () => {
+    for (const story of Object.keys(S)) {
+      for (const parts of film(story, 5)) {
+        for (const [x, y, w, h, colour] of parts ?? []) {
+          // Screens, a mug and a strip of paper are orange too, but none of them is as large as he or a mini.
+          const isClawd = colour === CLAY && w >= 6 && h >= 4;
+          if (isClawd || !(w > 0 && h > 0 && Number.isFinite(x + y))) throw new Error(`${story}: ${[x, y, w, h, colour]}`);
+        }
+      }
+    }
+  });
+});

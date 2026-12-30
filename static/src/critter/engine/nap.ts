@@ -1,3 +1,4 @@
+import { art, foot, skin, armOf } from './critter'
 import { isIn } from './idles'
 import { FALLS } from './held'
 import { CLAY, dressed, ease, eyes, GRAY, HAND, hand, HEIGHT, INK, paint, PALE, PAPER, put, r, stub, times, WIDTH, within } from './pixels'
@@ -181,7 +182,7 @@ const reaches = (p: number, [x, , w]: Box, up: number, down: number, far: number
 /** His legs fold up under him as he comes down to what he stands on. */
 const legsTo = ([x, y, , h]: Box, ground: number): void => {
   const long = ground - y - h + 1
-  if (long > 1) [2, 6, 16, 20].forEach(q => r(x + q, y + h - 1, 2, long, CLAY))
+  if (long > 1) [2, 6, 16, 20].forEach((q, i) => (art === undefined ? r(x + q, y + h - 1, 2, long, CLAY) : foot(i, x + q, y + h - 1, 2, long)))
 }
 export const ON_LAPTOP: Bed = {
   up: [12, 27, 24, 17],
@@ -280,7 +281,7 @@ export const OVER_LID: Bed = {
     if (p < FLOPS) return
     const long = Math.round(6 * Math.min(1, p))
     ;[x + 1, x + w - 6].forEach((q, i) => {
-      r(q, LID, 5, long, CLAY)
+      r(q, LID, 5, long, armOf(i === 1))
       within(q, LID, q + 5, LID + long, () => dressed.hang?.(q, LID, i === 1))
     })
   },
@@ -305,12 +306,13 @@ const BOX: Bed = {
 const lying = ([x, y, w, h]: Box, lean: number, p: number): void => {
   const [all, down] = [h - COLLAR, Math.max(0, Math.min(1, p))]
   Object.assign(paint, { wider: w - 24, sunk: [y + h - Math.max(1, Math.round(all + (1 - all) * down)), down] })
-  if (lean > 0) {
+  if (art !== undefined) skin(Math.round(x), Math.round(y), Math.round(w), Math.round(h))
+  else if (lean > 0) {
     r(x + lean, y, w - lean, 2, CLAY)
     r(x + lean / 2, y + 2, w - lean / 2, 3, CLAY)
     r(x, y + 5, w, h - 5, CLAY)
   } else r(x, y, w, h, CLAY)
-  paint.head = [x, y]
+  paint.head = art === undefined ? [x, y] : [Math.round(x), Math.round(y)]
   dressed.body?.(x, y, h)
   paint.sunk = undefined
 }

@@ -1,3 +1,4 @@
+import { crown } from './critter'
 import { ACROSS } from './cells'
 import { him, isIn } from './idles'
 import { dressed, ease, eyes, GOLD, half, HAND, HEIGHT, paint, put, r, within } from './pixels'
@@ -72,7 +73,7 @@ export const stick = (note: Note, at: number): void => {
     const high = half(SIZE * Math.min(1, on) - 4 * up)
     const left = x + at + Math.round(paint.wider / 2)
     // It goes round with his front.
-    within(x, y - HEIGHT, x + 24 + paint.wider, y + HEIGHT, () => paper(left + paint.turned, y - (paint.isCoarse ? 0 : 1), high, up > 0.3))
+    within(x, y - HEIGHT, x + 24 + paint.wider, y + HEIGHT, () => paper(left + paint.turned, y - crown() - (paint.isCoarse ? 0 : 1), high, up > 0.3))
   }
   dressed.body = (x, y, h) => {
     body?.(x, y, h)
@@ -90,7 +91,7 @@ export const holdNote = (note: Note, at: number): void => {
   const off = offBy(note)
   if (off <= 0) return
   const [x, top] = paint.head
-  const [a, b] = [x + at, half(top - 1 + (HELD + 1) * off + downBy(note))]
+  const [a, b] = [x + at, half(top - 1 - crown() * (1 - off) + (HELD + 1) * off + downBy(note))]
   paper(a, b, SIZE, false)
   ;[a - 3, a + SIZE - 1].forEach(q => r(q, b + 3, 4, 4, HAND))
 }

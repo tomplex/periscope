@@ -1,3 +1,4 @@
+import { art, crown, foot, outOf, turnedEyes } from './critter'
 import { BESIDE_HIM, FALLS, lettingGo } from './held'
 import { BLUE, body, CLAY, dressed, ease, edge, eyes, GOLD, GRAY, GREEN, HAND, hand, INK, legs, LINE, paint, PALE, PAPER, pick, put, r, RED, stub, times, within } from './pixels'
 import type { Look } from './pixels'
@@ -54,14 +55,15 @@ export const him = ({ look = 'open', ex = 0, ey = 0, left = 0, right = 0, squash
   ;([2, 6, 16, 20] as const).forEach((q, i) => {
     const x = 12 + dx * into + q + Math.round((slid[i] ?? 0) * into)
     const up = Math.round((feet[i] ?? 0) * into)
-    r(x, 43, 2, 5 - up, CLAY)
+    if (art === undefined) r(x, 43, 2, 5 - up, CLAY)
+    else foot(i, x, 43, 2, 5 - up)
     shoe?.(x, up)
   })
   const lies = flat * into
   /** Somewhere on him as he stands, on its way to where it is as he lies there. */
   const to = (stands: number, down: number): number => stands + (down - stands) * lies
   const top = Math.round(to(28 + give, 40))
-  if (lies > 0.5) [41, 45].forEach(y => r(36 + at, y, (lies - 0.5) * 12, 2, CLAY))
+  if (lies > 0.5) [41, 45].forEach(y => r(36 + at, y, (lies - 0.5) * 12, 2, art?.hand ?? CLAY))
   stub(8 + at, to(36 - left * into + give, 44))
   // This one is under him then.
   stub(to(35, 29) + at, to(36 - right * into + give, 44), true)
@@ -104,6 +106,7 @@ const note = (x: number, y: number, isWhole: boolean): void => {
 /** What shows of his face once it has gone `paint.turned` pixels round to one side. His own left side is at `x`, and his left eye would be at `left`. */
 export const turnedFace = (x: number, left: number, y: number, gap: number): void => {
   const { turned } = paint
+  if (art !== undefined) return turnedEyes(left, y, gap)
   within(x, 0, x + 24, 48, () => dressed.face?.(left + turned, y, gap))
   const [from, to] = dressed.view ?? [0, 24]
   ;[left, left + gap].forEach(eye => {
@@ -217,8 +220,8 @@ const moonwalk = (t: number, free: number): void => {
   const gone = Math.acos(2 * paint.into - 1) / Math.PI
   const isBehind = gone > 0 && high <= 10
   const wear = (): void => {
-    if (dressed.hat !== undefined || high >= 30) return
-    fedora(12 + Math.round((dx + lean) * paint.into), 28 + Math.round(squash * paint.into - high + (isBehind ? high + 9 : high - 30) * gone))
+    if ((dressed.hat !== undefined && art === undefined) || high >= 30) return
+    fedora(12 + Math.round((dx + lean) * paint.into), 28 - crown() + Math.round(squash * paint.into - high + (isBehind ? high + 9 : high - 30) * gone))
   }
   if (isBehind) wear()
   // Round once at each end if he has gone anywhere, and only a glance the other way if not.
@@ -505,11 +508,12 @@ export const IDLES: readonly Pastime[] = [
       const nod = isIn(t, 9, 74) ? Math.max(0, wave(t - 9, 7)) * 1.4 : 0
       const y = 27 + Math.round(nod * paint.into) + 23 * (1 - on)
       const headphones = (): void => {
-        r(12, y - 1, 24, 2, GRAY)
-        r(10, y, 2, 4, GRAY)
-        r(36, y, 2, 4, GRAY)
-        r(9, y + 3, 4, 6, PALE)
-        r(35, y + 3, 4, 6, PALE)
+        const [up, out] = [y - crown(), Math.max(0, outOf(true))]
+        r(12, up - 1, 24, 2, GRAY)
+        r(10 - out, up, 2 + out, 4, GRAY)
+        r(36, up, 2 + out, 4, GRAY)
+        r(9 - out, up + 3, 4, 6, PALE)
+        r(35 + out, up + 3, 4, 6, PALE)
       }
       // With something on his ears he only nods along.
       const { hat } = dressed

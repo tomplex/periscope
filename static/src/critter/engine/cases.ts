@@ -1,13 +1,14 @@
-import type { Shell } from '../types'
+import { armOf, art, crown, faced, skin } from './critter'
+import type { Shell } from './types'
 import type { JobKind } from './aside'
 import { DOWN } from './cells'
-import { nightcapOn } from './costumes'
+import { nightcapOn } from './wardrobe'
 import { BESIDE_HIM, lettingGo } from './held'
 import { during, him, isIn, mug } from './idles'
 import { miniLegs, ownHat } from './minis'
 import type { Worn } from './minis'
 import { BLUE, body, CLAY, clicked, drawnBy, dressed, ease, eyes, GOLD, GRAY, HAND, half, hand, INK, LINE, miniEyes, paint, PALE, PAPER, pick, put, r, RED, stub, times, within } from './pixels'
-import type { Look, Part } from './pixels'
+import type { Look } from './pixels'
 
 /**
  * The times something is out of the ordinary: he can't get through to Claude, Claude's safeguards stop a response, the usage has
@@ -176,7 +177,7 @@ export const goesOff = (x: number, y: number, w: number, h: number, u: number): 
  */
 export const nightcap = (y: number, on: number): void => {
   if (on <= 0 || dressed.hasNightcap === true) return
-  nightcapOn(12, y - Math.round(34 * (1 - ease(on, 0, 1))))
+  nightcapOn(12, y - crown() - Math.round(34 * (1 - ease(on, 0, 1))))
   dressed.over?.()
 }
 /** One quiet round: a sip of cocoa, and later he nods off for a moment and catches himself. */
@@ -254,11 +255,12 @@ export const gaveOut = (u: number, hasFailed: boolean, hat: string, isBlinking: 
     [0, top + 4 - 3 * shrug],
     [12, top + 4 - (isReaching ? 3 : 3 * shrug)],
   ].forEach(([x = 0, y = 0]) => {
-    r(x + nudge, y, 2, 2, CLAY)
+    r(x + nudge, y, 2, 2, armOf(x > 0))
     worn?.arm((x > 0 ? 13 : 0) + nudge, Math.round(y), x > 0)
     worn?.side((x > 0 ? 13 : 0) + nudge, Math.round(y) + 2, top + 5, x > 0)
   })
-  r(1 + nudge, top, 12, 46 - top, CLAY)
+  if (art === undefined) r(1 + nudge, top, 12, 46 - top, CLAY)
+  else skin(Math.round(1 + nudge), Math.round(top), 12, Math.round(46 - top), 0.5, worn === undefined)
   if (worn === undefined) ownHat(1 + nudge, top, hat)
   worn?.body(1 + nudge, top, 46)
   if (u < 11) {
@@ -269,7 +271,7 @@ export const gaveOut = (u: number, hasFailed: boolean, hat: string, isBlinking: 
   // At its laptop, and then at him.
   const ex = u < 11 ? 1 : 0
   worn?.face(3 + ex + nudge, top + 2)
-  miniEyes().map(q => (paint.isCoarse ? q - ex : q - 1)).forEach(q => (shrug > 0.5 || isBlinking ? r(q + ex - (ex > 0 ? 1 : 0) + nudge, top + 3, 2, 1, INK) : r(q + ex + nudge, top + 2, 1, 2, INK)))
+  faced(7 + nudge, 0.5, () => miniEyes().map(q => (paint.isCoarse ? q - ex : q - 1)).forEach(q => (shrug > 0.5 || isBlinking ? r(q + ex - (ex > 0 ? 1 : 0) + nudge, top + 3, 2, 1, INK) : r(q + ex + nudge, top + 2, 1, 2, INK))))
 }
 /** In a narrow window it is only a picture on his screen, and there the call drops. */
 export const callDrops = (x: number, y: number, w: number, h: number, hasFailed: boolean): void => {
@@ -365,12 +367,13 @@ const monitor = ({ t, over, how, news }: LeftOn): void => {
   const isSad = over !== undefined && !isGlad
   // Glad he hops and has his arms up, and sad he sinks down with his eyes shut.
   const up = isSad ? -1 : hopAt(news ?? (isGlad ? (over ?? 0) - 1 : 0))
-  ;[1, 3, 6, 8].forEach(x => dots(x, Math.max(1, 2 + up), 1, isSad ? 1 : 2, CLAY))
-  dots(1, 7 + up, 8, 5, CLAY)
-  dots(0, (isGlad ? 6 : 5) + up, 1, 1, CLAY)
-  dots(9, isGlad ? 6 + up : isTyping && Math.floor(p / 2) % 2 === 0 ? 5 : 4 + up, 1, 1, isGlad ? CLAY : HAND)
+  ;[1, 3, 6, 8].forEach((x, i) => (art === undefined || i % 3 === 0) && dots(x, Math.max(1, 2 + up), 1, isSad ? 1 : 2, art?.hand ?? CLAY))
+  if (art === undefined) dots(1, 7 + up, 8, 5, CLAY)
+  else skin(55.5 + DOT, 38.5 - (7 + up) * DOT, 8 * DOT, 5 * DOT, DOT / 3)
+  dots(0, (isGlad ? 6 : 5) + up, 1, 1, armOf(false))
+  dots(9, isGlad ? 6 + up : isTyping && Math.floor(p / 2) % 2 === 0 ? 5 : 4 + up, 1, 1, isGlad ? armOf(true) : HAND)
   const isShut = isSad || (!isGlad && isShutAt(p))
-  ;(isGlad ? [2, 6] : [3, 7]).forEach(x => dots(x, (isShut ? 5 : 6) + up, 1, isShut ? 1 : 2, INK))
+  faced(55.5 + 5 * DOT, DOT / 3, () => (isGlad ? [2, 6] : [3, 7]).forEach(x => dots(x, (isShut ? 5 : 6) + up, 1, isShut ? 1 : 2, INK)))
   if (over !== undefined) return outcome(72, 28, over, how)
   dots(11, 1, 7, 1, PALE)
   dots(12, 6, 6, 5, GRAY)
@@ -394,11 +397,12 @@ const coarseMonitor = ({ t, over, how, news }: LeftOn): void => {
   const { p } = lineAt(t)
   const isGlad = news !== undefined || (over !== undefined && how === 'completed')
   const isTyping = over === undefined && isIn(p, ...TYPES) && Math.floor(p / 3) % 2 === 0
-  r(58, 24, 12, 12, CLAY)
+  if (art === undefined) r(58, 24, 12, 12, CLAY)
+  else skin(58, 24, 12, 12, 0.5, true)
   ;[60, 66].forEach(x => r(x, 28, 2, 4, BLACK))
-  ;[58, 62, 64, 68].forEach(x => r(x, 36, 2, 4, CLAY))
-  r(56, isGlad ? 28 : 32, 2, 4, CLAY)
-  r(70, isGlad || isTyping ? 28 : 32, 2, 4, CLAY)
+  ;[58, 62, 64, 68].forEach((x, i) => (art === undefined || i % 3 === 0) && r(x, 36, 2, 4, art?.hand ?? CLAY))
+  r(56, isGlad ? 28 : 32, 2, 4, armOf(false))
+  r(70, isGlad || isTyping ? 28 : 32, 2, 4, armOf(true))
   if (over === undefined) {
     r(76, 28, 4, 8, GRAY)
     return r(74, 36, 6, 4, PALE)

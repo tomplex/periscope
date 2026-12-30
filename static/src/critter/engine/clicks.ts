@@ -1,11 +1,11 @@
-import type { ClientPointerEvent } from 'claude-code'
+import { ARM, faced, SKIN } from './critter'
 
 import { IDLES } from './idles'
 import { FRAMES_PER_TICK, hasMoment, isAtNote, isAway, isNapping, timeOf, wake } from './motion'
 import type { Live } from './motion'
 import { LIES } from './nap'
-import { CLAY, clicked, dressed, eyes, HAND, HEIGHT, INK, LEFT, LINE, miniEyes, paint, put } from './pixels'
-import { frame, HELPER_WIDTH, isScreenAct, MOST_HELPERS, PER_COLUMN, PER_ROW } from './scenes'
+import { clicked, dressed, eyes, HAND, HEIGHT, INK, LEFT, LINE, miniEyes, paint, put } from './pixels'
+import { frame, HELPER_WIDTH, isScreenAct, MOST_HELPERS } from './scenes'
 import type { Idle, Part, Scene } from './scenes'
 import { isNoticing } from './trying'
 
@@ -75,7 +75,7 @@ const poseAt = (idle?: Idle): { pieces: Part[]; eyes?: string } => {
     if (y + 4 + paint.drop <= HEIGHT) pose.eyes = `${left} ${y}`
     return false
   }
-  pose.pieces = frame('idle', 0, 0, undefined, { helpers: [], room: MOST_HELPERS }, 0, idle).filter(([, , , , color]) => color === CLAY || color === HAND)
+  pose.pieces = frame('idle', 0, 0, undefined, { helpers: [], room: MOST_HELPERS }, 0, idle).filter(([, , , , color]) => color === SKIN || color === ARM || color === HAND)
   delete clicked.him
 
   return pose
@@ -141,19 +141,12 @@ const greetMini = (live: Live, helper: Live['helpers'][number]): void => {
   minis.set(helper.id, { ...mini, hello: { age: 0, lasts: WAVE, isWaving: true, at, isStopping: true } })
 }
 
-/**
- * Takes a press to whoever is under it in the picture `draw` answers. Only what is painted counts. The right button on him
- * asks for his wardrobe, whatever he is doing, and leaves him to it.
- */
-export const press = (live: Live, room: number, event: ClientPointerEvent, draw: () => readonly Part[], open: () => void = () => undefined): void => {
-  if (event.type !== 'down' || (event.button !== 'left' && event.button !== 'right')) return
+/** Takes a press at `x` and `y` to whoever is under it in the picture `draw` answers. Only what is painted counts. */
+export const press = (live: Live, room: number, [x, y]: readonly [number, number], draw: () => readonly Part[]): void => {
   const parts = draw()
-  const x = (event.fine?.x ?? event.x + 0.5) * PER_COLUMN
-  const y = (event.fine?.y ?? event.y + 0.5) * PER_ROW
   if (!parts.some(([left, top, w, h]) => x >= left && x < left + w && y >= top && y < top + h)) return
   // Wherever he has wandered off to, no mini is there.
   const his = isAway(live) ? 0 : room * HELPER_WIDTH
-  if (event.button === 'right') return x >= his ? open() : undefined
   if (x >= his) return greetHim(live, parts, his)
   // The nearest to him comes first, wherever each has walked to.
   const helper = live.helpers.find(({ place, isHidden }) => isHidden !== true && x >= his - (place + 1) * HELPER_WIDTH)
@@ -246,7 +239,7 @@ export const typing = (live: Live): Live['helpers'] =>
 // ---- How it looks ----
 
 const half = (n: number): number => Math.round(n * 2) / 2
-const isMiniBody = ([, , w, , color]: Part): boolean => w === 12 && color === CLAY
+const isMiniBody = ([, , w, , color]: Part): boolean => w === 12 && color === SKIN
 /** Lifts the last piece drawn of this size and color: the right arm, whoever's it is, and with it what he has on it, which comes next. */
 const lift = (w: number, h: number, color: string, by: number): void => {
   const at = paint.parts.findLastIndex(part => part[2] === w && part[3] === h && part[4] === color)
@@ -270,10 +263,10 @@ const drawHim = (hello: Hello, isStill: boolean, left: number, y: number, gap: n
 
     return frames >= 0
   }
-  lift(5, 4, CLAY, Math.round(armOf(hello)))
+  lift(5, 4, ARM, Math.round(armOf(hello)))
   // What floated over him goes a row at a time from the top, rather than all at once.
   paint.parts.push(...zs.slice(age))
-  const body = paint.parts.findLast(([, , w, , color]) => w === 24 && color === CLAY)
+  const body = paint.parts.findLast(([, , w, , color]) => w === 24 && color === SKIN)
   const turn = turnOf(hello)
   if (body === undefined || turn === 0) return false
   // Straight ahead is the same place on him wherever he is, and however he leans.
@@ -290,14 +283,14 @@ const drawMini = (hello: Hello, isStill: boolean): boolean => {
   const top = (paint.parts.findLast(isMiniBody)?.[1] ?? 0) - paint.drop
   const turn = isStill ? 0 : turnOf(hello)
   const smile = (by: number): void =>
-    miniEyes().forEach(eye => {
+    faced(7, 0.5, () => miniEyes().forEach(eye => {
       // That small, a smile would only be a smudge.
       if (paint.isCoarse) return put(eye, top + 2, 1, 2, INK)
       const q = eye - by
       put(q - 1, top + 3, 1, 1, INK)
       put(q, top + 2, 1, 1, INK)
       put(q + 1, top + 3, 1, 1, INK)
-    })
+    }))
   if (isStill && frames >= 0) {
     clicked.face?.(4, top + 2)
     smile(0)
@@ -313,7 +306,7 @@ const drawMini = (hello: Hello, isStill: boolean): boolean => {
   if (turn === 0 || letGo?.isAll === true) return false
   clicked.face?.(half(4 - turn), top + 2)
   if (turn === 1) smile(1)
-  else miniEyes().forEach(q => put(half(q - turn), top + 2, 1, 2, INK))
+  else faced(7, 0.5, () => miniEyes().forEach(q => put(half(q - turn), top + 2, 1, 2, INK)))
 
   return true
 }

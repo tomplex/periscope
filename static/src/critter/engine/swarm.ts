@@ -1,4 +1,4 @@
-import type { Doing } from '../types'
+import type { Doing } from './types'
 import { drawnBy, ease, GREEN, half, INK, MOST_PARTS, paint, PAPER, pick, put, r, within } from './pixels'
 import type { Kind, Turn } from './repertoire'
 import { TIME_WIDE, timeAt } from './spent'

@@ -1,4 +1,4 @@
-import type { Doing } from '../types'
+import type { Doing } from './types'
 import type { Page, Scene, Shown } from './scenes'
 import { isAtNote, seatOf } from './motion'
 import type { Live } from './motion'

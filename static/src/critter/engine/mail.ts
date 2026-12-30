@@ -1,6 +1,7 @@
+import { armOf, art, faced, foot, skin } from './critter'
 import { ownHat } from './minis'
 import type { Worn } from './minis'
-import { CLAY, ease, edge, GRAY, hand, HAND, HEIGHT, HELPER_WIDTH, INK, INSET, LEFT, LINE, paint, PALE, PAPER, put, r, times, WIDTH, within } from './pixels'
+import { CLAY, ease, edge, GRAY, hand, HAND, HEIGHT, HELPER_WIDTH, INK, INSET, LEFT, LINE, paint, PAPER, put, r, times, WIDTH, within } from './pixels'
 import type { Look } from './pixels'
 import type { Kind, Turn } from './repertoire'
 
@@ -116,12 +117,15 @@ export const hisFace = (x: number, y: number, { t }: Reading, frame: string): vo
     const slide = Math.round(12 * (1 - ease(t, 0.5, 2.5)))
     if (paint.isCoarse) {
       r(x, y, 14, 11, frame)
-      r(x + 1 + slide, y + 3, 12 - slide, 8, CLAY)
+      r(x + 1 + slide, y + 3, 12 - slide, 8, art?.hand ?? CLAY)
       return [3, 9].forEach(q => r(x + q + slide, y + 7, 2, 2, frame))
     }
-    r(x + 2 + slide, y + 4, 10, 7, CLAY)
-    r(x + 4 + slide, y + 6, 1, 2, INK)
-    r(x + 9 + slide, y + 6, 1, 2, INK)
+    if (art === undefined) r(x + 2 + slide, y + 4, 10, 7, CLAY)
+    else skin(x + 2 + slide, y + 4, 10, 7, 0.42)
+    faced(x + 7 + slide, 0.42, () => {
+      r(x + 4 + slide, y + 6, 1, 2, INK)
+      r(x + 9 + slide, y + 6, 1, 2, INK)
+    })
   })
 }
 
@@ -268,18 +272,19 @@ type Other = { x: number; down?: number; ex?: number; ey?: number; look?: Look; 
 const other = ([gx, gy, , gh]: Glass, { x, down = 0, ex = 0, ey = 0, look = 'open', step = -1, wave = 0, busy = 0 }: Other): void => {
   const left = Math.round(gx + x)
   const top = Math.round(gy + gh - SMALL.high + down)
-  ;[1, 4, 10, 13].forEach((q, i) => r(left + q, top + SMALL.body, 2, 3 - (step === i % 2 ? 1 : 0), CLAY))
-  if (busy < 1) r(left - 3, top + 5, 3, 3, CLAY)
-  if (busy < 2) r(left + SMALL.wide, top + 5 - wave, 3, 3, CLAY)
-  r(left, top, SMALL.wide, SMALL.body, CLAY)
-  ;[3, 12].forEach(q => {
+  ;[1, 4, 10, 13].forEach((q, i) => (art === undefined ? r(left + q, top + SMALL.body, 2, 3 - (step === i % 2 ? 1 : 0), CLAY) : foot(i, left + 8 + [-10, 0, 0, 8][i]! * 0.67, top + SMALL.body, 2, 3 - (step === i % 2 ? 1 : 0), 0.67)))
+  if (busy < 1) r(left - 3, top + 5, 3, 3, armOf(false))
+  if (busy < 2) r(left + SMALL.wide, top + 5 - wave, 3, 3, armOf(true))
+  if (art === undefined) r(left, top, SMALL.wide, SMALL.body, CLAY)
+  else skin(left, top, SMALL.wide, SMALL.body, 0.67)
+  faced(left + 8, 0.67, () => [3, 12].forEach(q => {
     const at = left + q + ex
     if (look === 'open') return r(at, top + 3 + ey, 1, 3, INK)
     if (look === 'shut') return r(at - 1, top + 4, 3, 1, INK)
     r(at - 1, top + 4, 1, 1, INK)
     r(at, top + 3, 1, 1, INK)
     r(at + 1, top + 4, 1, 1, INK)
-  })
+  }))
 }
 const stepping = (u: number, ...walks: Spot[]): number => (walks.some(([from, to]) => isIn(u, from, to)) ? Math.floor(u / 1.2) % 2 : -1)
 /** What he reads, small, under his eyes and between his stubs. `open` is how far he has unfolded it, from 0 to 1. */
@@ -524,7 +529,7 @@ const lapOf = ({ middle, eyes: high }: Place): Spot => [middle - 8, high + 5]
 /** The other one's stub, past the frame, on the corner of what he holds. Only that comes out of the screen. */
 const reach = ([gx, , gw]: Glass, x: number, at: number, y: number): void =>
   within(-LEFT, 0, gx + gw, HEIGHT, () => {
-    r(at, y, Math.max(0, gx + x - at), 3, CLAY)
+    r(at, y, Math.max(0, gx + x - at), 3, armOf(false))
     r(at, y, 3, 3, HAND)
   })
 /** Where he stands to reach out: right up to the frame, or as near as the letter lets him. */
@@ -648,11 +653,12 @@ const leansOut = ({ u, read, g, away }: Moment, place: Place): Staged => {
 export type Known = { color: string; worn: Worn | undefined }
 /** Someone's picture on a screen. */
 const portrait = (x: number, floor: number, { color, worn }: Known, isShut: boolean): void => {
-  r(x - 6, floor - 8, 12, 8, CLAY)
+  if (art === undefined) r(x - 6, floor - 8, 12, 8, CLAY)
+  else skin(x - 6, floor - 8, 12, 8, 0.5, worn === undefined)
   if (worn === undefined) ownHat(x - 6, floor - 8, color)
   worn?.body(x - 6, floor - 8, floor)
   worn?.face(x - 4, floor - 6)
-  ;[x - 4, x + 3].forEach(q => r(q, floor - (isShut ? 5 : 6), 1, isShut ? 1 : 2, INK))
+  faced(x, 0.5, () => [x - 4, x + 3].forEach(q => r(q, floor - (isShut ? 5 : 6), 1, isShut ? 1 : 2, INK)))
 }
 /** The helper is on, or the one before still on its way out, and what he types to it fills a bubble that then goes off to the left. */
 const calls = ({ to = 0, was, isSeen }: Show, u: number, away: number, { glass }: Place, known: (id: number) => Known): Staged => {

@@ -1,4 +1,4 @@
-import type { Act, Dials, Doing, Mail, OwnWork } from '../types'
+import type { Act, Dials, Doing, Mail, OwnWork } from './types'
 import { addsTheirs, endsOne, forgetsAll, goesByList, NOTHING_ASIDE, startsOne, stateOf } from './aside'
 import type { Aside } from './aside'
 import type { Waits } from './clock'

@@ -1,4 +1,5 @@
-import type { Look } from '../types'
+import { armOf, art, faced, foot, skin } from './critter'
+import type { Look } from './types'
 import { FALLS, HIS_HAND, lettingGo } from './held'
 import { during, him, isIn } from './idles'
 import { ownHat, worn } from './minis'
@@ -59,25 +60,26 @@ const beer: Glass = (x, y) => {
 type Guest = { x: number; look: Look; hat: string; ex: number; isShut: boolean; isHappy: boolean; lift: number }
 /** A mini on its feet, with nothing in front of it. Its right arm goes up with its glass. */
 const guest = ({ x, look, hat, ex, isShut, isHappy, lift }: Guest): void => {
-  const on = worn(look)
+  const on = worn()
   const top = 33
   const hem = top + 9
-  ;[2, 4, 9, 11].forEach(q => r(x + q, hem - 1, 1, 3, CLAY))
+  ;[2, 4, 9, 11].forEach((q, i) => (art === undefined ? r(x + q, hem - 1, 1, 3, CLAY) : foot(i, x + 7 + [-5, 0, 0, 4][i]!, hem - 1, 1, 3, 0.5)))
   ;([[0, 0, 0], [12, 13, lift]] as const).forEach(([dx, sleeve, up]) => {
-    r(x + dx, top + 4 - up, 2, 2, CLAY)
+    r(x + dx, top + 4 - up, 2, 2, armOf(dx > 0))
     on?.arm(x + sleeve, top + 4 - Math.round(up), dx > 0)
     on?.side(x + sleeve, top + 6 - Math.round(up), top + 5, dx > 0)
   })
-  r(x + 1, top, 12, hem - top, CLAY)
+  if (art === undefined) r(x + 1, top, 12, hem - top, CLAY)
+  else skin(x + 1, top, 12, hem - top, 0.5, on === undefined)
   if (on === undefined) ownHat(x + 1, top, hat)
   else on.body(x + 1, top, hem)
   on?.face(x + 3 + ex, top + 2)
-  ;[3, 10].forEach(q => {
+  faced(x + 7, 0.5, () => [3, 10].forEach(q => {
     const eye = x + q + ex
     if (isHappy) [-1, 0, 1].forEach(dx => r(eye + dx, top + 2 + Math.abs(dx), 1, 1, INK))
     else if (isShut) r(eye - (ex > 0 ? 1 : 0), top + 3, 2, 1, INK)
     else r(eye, top + 2, 1, 2, INK)
-  })
+  }))
 }
 /** Who sips when, and never two at once. After that they all have a long quiet while, in which nothing needs to be drawn. */
 const ROUND = 240

@@ -15,6 +15,7 @@ def test_committed_output_is_fresh():
     js, css = build_critters.render()
     assert build_critters.OUT_JS.read_text() == js, "re-run: uv run build_critters.py"
     assert build_critters.OUT_CSS.read_text() == css, "re-run: uv run build_critters.py"
+    assert build_critters.OUT_ART.read_text() == build_critters.render_art(), "re-run: uv run build_critters.py"
 
 
 def test_every_sprite_shuts_its_eyes():

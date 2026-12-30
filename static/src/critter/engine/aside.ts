@@ -1,4 +1,4 @@
-import type { Shell } from '../types'
+import type { Shell } from './types'
 import { without } from './clock'
 import type { Waits } from './clock'
 

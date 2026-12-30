@@ -1,4 +1,4 @@
-import type { Act } from '../types'
+import type { Act } from './types'
 
 /** The desktop app's own tool for writing to another session. */
 export const TO_SESSION = 'mcp__ccd_session_mgmt__send_message'

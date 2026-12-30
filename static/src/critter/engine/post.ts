@@ -1,4 +1,4 @@
-import type { Mail } from '../types'
+import type { Mail } from './types'
 import { isLookingUp } from './clicks'
 import { ARRIVES, changesHands, COMES, fliesFor, isLetter, isThrown, landsAt, lastsFor, LEAST_READ, LETTER, MESSAGE, messageOf, opens, opensAt, READING_STILL, READS, stillAt, thrownFrom } from './mail'
 import type { Reading, Show } from './mail'

@@ -1,4 +1,5 @@
-import type { Cut } from '../types'
+import { armOf, art, faced, skin } from './critter'
+import type { Cut } from './types'
 import { CLAY, INK, put, times, within } from './pixels'
 
 /**
@@ -34,15 +35,16 @@ export const tinyAt = ({ id, age, seat, drop = 0, leaving, cut, isBlinking }: Ti
   within(x - 1, 0, x + 7, EDGE, () => {
     put(x + 2, top - 2, 2, 1, color)
     put(x + 1, top - 1, 4, 1, color)
-    put(x, top, 6, 5, CLAY)
+    if (art === undefined) put(x, top, 6, 5, CLAY)
+    else skin(x, top, 6, 5, 0.25, true)
     const arm = top + (isCut ? 1 : 2.5)
     // Only half a pixel of each shows, or two next to each other would hold hands.
-    put(x - 0.5, arm, 0.5, 1, CLAY)
-    put(x + 6, arm, 0.5, 1, CLAY)
-    ;[1, 4].forEach(q => (isBlinking === true || !isBusy ? put(x + q - 0.5, top + 2, 1.5, 0.5, INK) : put(x + q, top + 1.5, 1, 1.5, INK)))
+    put(x - 0.5, arm, 0.5, 1, armOf(false))
+    put(x + 6, arm, 0.5, 1, armOf(true))
+    faced(x + 3, 0.25, () => [1, 4].forEach(q => (isBlinking === true || !isBusy ? put(x + q - 0.5, top + 2, 1.5, 0.5, INK) : put(x + q, top + 1.5, 1, 1.5, INK))))
   })
   // Its feet are in front of the laptop, one a little further up than the other as they swing.
   if (drop > 0) return
   const swings = isBusy ? Math.floor(t / 9) % 3 : 0
-  times(2, i => put(x + 1 + i * 3, Math.min(top + 5, EDGE), 1, 1.5 - (swings === i + 1 ? 0.5 : 0), CLAY))
+  times(2, i => put(x + 1 + i * 3, Math.min(top + 5, EDGE), 1, 1.5 - (swings === i + 1 ? 0.5 : 0), art?.hand ?? CLAY))
 }

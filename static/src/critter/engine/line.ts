@@ -1,4 +1,4 @@
-import type { Spent } from '../types'
+import type { Spent } from './types'
 import { without } from './clock'
 import type { Waits } from './clock'
 
