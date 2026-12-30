@@ -3,6 +3,34 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.15.0 — 2026-12-30
+
+The critter no longer keeps a daily schedule. It now shows what the open
+session does.
+
+- **The critter acts out the open session.** Select a Claude pane, and the
+  critter shows what Claude does there now: it reads, edits, runs commands,
+  browses, writes, thinks, compacts the conversation, or asks you something.
+  Small critters come in for the subagents and leave when they are done. Your
+  messages and failed commands play over the work. A pile of paper on the
+  floor grows as the context fills. With nothing to do, the critter rests, and
+  after five minutes it sleeps. For a Codex or Antigravity pane it shows only
+  the state of the pane, not each step.
+- **A line that says it in words.** The left side names the act and its time:
+  "Running 12s", "Asks: Bash", "6 subagents". The right side says what other
+  panes want, such as "2 others wait". As before, a click opens the pane that
+  wants you, and pets the critter when none does. The small critter in the
+  header and in the narrow lean column has no room for the line. It shows a
+  colored mark when something wants you.
+- **New animation.** The motions come from busy-clawd, an open-source project
+  by samyin999, and all six critters play them. Clawd has the look from that
+  project, and the other critters have arms and hands. The pictures in native
+  notifications and in Settings use the same drawings.
+- **What is gone.** Ember, Volt and Nox are retired. If you picked one of them,
+  you now have Clawd. Meals, pastimes, hats and holidays are gone with the
+  daily schedule. The critter also no longer gets angry about your usage. The
+  usage pill still shows those warnings.
+
 ## v0.14.0 — 2026-12-26
 
 A macOS menu bar extra, the new isometric periscope mark and stroke icon set,
