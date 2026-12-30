@@ -191,6 +191,31 @@ test("a command in the background runs for as long as the server lists it, and s
   expect(p.critter.live().doing.shell).toBe("failed");
 });
 
+test("the critter stays at rest when a look comes before it left its desk", () => {
+  const p = new Pane().open();
+  p.says(works, asked).lasts(3);
+  p.says({ state: "idle" }, { is: "text" }, { is: "ended", how: "answer" }).lasts(20);
+  p.rest = { is: "ci", key: "ci 2" };
+  p.lasts(6);
+  expect(p.text()).toBe("CI failed");
+  p.now += 1000;
+  p.critter.hears(p.look());
+  p.now += 300;
+  p.critter.hears(p.look());
+  expect(p.critter.live().doing.act).toBe("idle");
+  p.lasts(3);
+  expect(p.text()).toBe("CI failed");
+  expect(p.scenes.slice(-2)).toEqual(["command", "idle"]);
+});
+
+test("a pane that rests when you open it says so at once", () => {
+  const p = new Pane();
+  p.says({ state: "idle" }, asked, { is: "text" }, { is: "ended", how: "answer" });
+  p.now += 60_000;
+  expect(p.open().text()).toBe("Idle 1m");
+  expect(new Pane().open().text()).toMatch(/^Idle/);
+});
+
 test("subagents have minis, and are waited for once the response is over", () => {
   const p = new Pane().open();
   p.says(works, asked, { is: "tool", id: "a", name: "Agent" });

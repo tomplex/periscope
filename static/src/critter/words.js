@@ -16,12 +16,12 @@ function actAndStart(act, { pane, work, rest }, { isResting, wasCutShort }) {
   const over = Math.max(pane.completed_at || 0, work?.events.findLast(({ is }) => is === "ended")?.at ?? last ?? 0);
   if (!pane.agent) return [];
   if (act === "asks") return [pane.pending_permission?.tool ? `Asks: ${pane.pending_permission.tool}` : "Asks you", pane.needs_since];
-  if (isResting) return rest ? [REST[rest.is]] : ["Idle", over];
+  if (isResting || (act === "idle" && !wasCutShort)) return rest ? [REST[rest.is]] : ["Idle", over];
   if (act === "compact") return ["Compacting"];
   if (act === "spent") return ["Out of usage"];
   if (act === "stuck" || act === "lost") return [pane.api_error_code ? `API ${pane.api_error_code}` : "API error", last];
   if (act === "done") return ["Finished", over];
-  if (act === "pause" || act === "shielded" || act === "idle") return [wasCutShort ? "Stopped" : "Finished", over];
+  if (act === "pause" || act === "idle") return [wasCutShort ? "Stopped" : "Finished", over];
   if (work === null) return ["Working"];
   if (act === "team") return [`${work.subagents.length} subagent${work.subagents.length === 1 ? "" : "s"}`, last];
   const isOver = (id) => work.events.some((one) => one.is === "tool_over" && one.id === id);

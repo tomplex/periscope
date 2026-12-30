@@ -44,7 +44,8 @@ export function openSession(look, arrives) {
   const acts = () => {
     const doing = doingOf(mind);
     const isFree = live !== null && !isBusy(mind) && !isAsking() && doing.act !== "spent";
-    isResting = isFree && (restAct !== null || (isIdle(live.scene) && isIdle(live.wanted)));
+    // Once at rest it stays so while it gets up from its desk after a failed CI.
+    isResting = isFree && (restAct !== null || (isIdle(live.wanted) && (isResting || isIdle(live.scene))));
     if (!isResting) restAct = null;
     return {
       ...doing,
