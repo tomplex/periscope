@@ -279,8 +279,8 @@ Six colours the user gives a pane, to group sessions by their own meaning: Rose
   - `fg-0`: titles and the selected or active label
   - `fg-1`: body text
   - `fg-2`: controls at rest
-  - `fg-3`: metadata, narrator status and section labels
-  - `fg-4`: the faintest hints and timestamps
+  - `fg-3`: metadata, timestamps, narrator status and section labels
+  - `fg-4`: separators, carets and grips, never text (3.9:1 at best)
 - **Rules** (`line-soft`, `line`, `line-strong`): translucent greys at 16%, 30% and 45%.
   - `line-soft`: dividers inside a surface
   - `line`: edges between surfaces
