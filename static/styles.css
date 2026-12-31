@@ -1498,7 +1498,7 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
 /* Settings → Notifications (overlays/NotifySettings.jsx): a checkbox per
    banner, inline with its label. ID-qualified to outrank #settings-form
    label / input, which would make every checkbox a full-width block. */
-#settings-form :is(.notify-option, .tile-field-option) { display: flex; align-items: center; gap: 6px; margin-bottom: 0.35em; }
+#settings-form :is(.notify-option, .tile-field-option) { display: flex; align-items: center; gap: 6px; min-height: 24px; margin: 0; }
 #settings-form :is(.notify-option, .tile-field-option) input { display: inline-block; width: auto; margin: 0; }
 
 .settings-overrides-empty {
@@ -2364,6 +2364,9 @@ a.pane-pill:hover { background: var(--bg-3); color: var(--fg-1); }
 .pane-pill-pr, .pane-pill-linear { font-family: var(--mono); }
 .pane-pill-pr { color: var(--fg-1); }
 /* Linked-PR lifecycle: a landed PR reads violet (merged), a dropped one dims
+/* 24px to click. */
+a.pane-pill { position: relative; }
+a.pane-pill::after { content: ""; position: absolute; inset: -5px 0; }
    (closed) — so neither masquerades as live open work. Shared by every PR
    badge surface (pill, detail header, review queue). */
 .pane-pill-pr.is-merged, .header-pr.is-merged, .rq-pr-link.is-merged { color: var(--worktree); }
