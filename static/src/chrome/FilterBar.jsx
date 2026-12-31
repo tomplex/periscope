@@ -9,6 +9,7 @@
 // openDropdown/closeDropdown, but Escape goes through the LIFO useEscape hook
 // instead of the old pushEscape/popEscape registry.
 import { useCallback, useRef, useState } from "preact/hooks";
+import { useMenuKeys } from "../hooks/useMenuKeys.js";
 import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { currentFilter } from "../store.js";
 import { track } from "../track.js";
@@ -32,6 +33,7 @@ export function FilterBar() {
 
   const close = useCallback(() => setOpen(false), []);
   usePopoverDismiss(ddRef, open, close);
+  useMenuKeys(ddRef, open, close);
 
   function pick(key) {
     currentFilter.value = key;

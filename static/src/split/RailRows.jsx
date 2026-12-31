@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { accountLabel, multiAccount } from "../accounts.js";
 import { doubleClickWait } from "../doubleClick.js";
 import { useEscape } from "../hooks/useEscape.js";
+import { useMenuKeys } from "../hooks/useMenuKeys.js";
 import { ageTitle, blipReason, unknownReason } from "../notify/copy.js";
 import { getTabColourName } from "../prefs.js";
 import { profileLabel } from "../profiles.js";
@@ -86,8 +87,8 @@ export function RenameInput({ label, onCommit, onDone }) {
       ref={inputRef}
       type="text"
       class="rail-rename-input"
-      // Uncontrolled (defaultValue): the rail re-renders every poll
       aria-label={`New name for ${label}`}
+      // Uncontrolled (defaultValue): the rail re-renders every poll
       // (~3s) and a `value=` binding would overwrite the user's
       // in-flight keystrokes each tick.
       defaultValue={label}
@@ -444,6 +445,8 @@ export function TrackRow({
   // Close the menu on any outside click or Escape while it's open.
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   useEscape(closeMenu, menuOpen);
+  const menuRef = useRef(null);
+  useMenuKeys(menuRef, menuOpen, closeMenu);
   useEffect(() => {
     if (!menuOpen) return;
     const onDoc = (e) => { if (!e.target.closest(".track-menu")) setMenuOpen(false); };
@@ -481,7 +484,7 @@ export function TrackRow({
         onClick={(e) => { e.stopPropagation(); onNewTab(); }}
       >+</button>
       {!isCatchall && (
-        <span class="track-menu">
+        <span class="track-menu" ref={menuRef}>
           <button
             type="button"
             class="rail-track-menu-btn"
