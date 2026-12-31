@@ -107,7 +107,6 @@ button, input, textarea, select { font-family: inherit; }
 
 /* Single sticky parent so the two rows stack without computing offsets. */
 .periscope-header {
-  --header-gutter: 20px;
   position: sticky;
   top: 0;
   z-index: 10;
@@ -115,15 +114,11 @@ button, input, textarea, select { font-family: inherit; }
   border-bottom: 1px solid var(--line-soft);
   backdrop-filter: blur(8px);
 }
-.unified-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 44px;
-  padding: 5px 12px;
-  flex-wrap: wrap;
-}
+.topbar { display: flex; align-items: center; flex-wrap: wrap; }
+/* One row down to 1280px, with every meter live. What gives way, in order: the
+   length of the usage bars, the counts from their end (the sonar strip has them
+   too), then the meters' labels (their tooltips have them). */
+.unified-topbar { gap: 6px 10px; min-height: 44px; padding: 5px 12px; }
 .unified-group {
   display: flex;
   align-items: center;
@@ -131,20 +126,22 @@ button, input, textarea, select { font-family: inherit; }
   min-width: 0;
   flex-wrap: wrap;
 }
+.unified-left { flex: 1 1 auto; }
 .unified-right { margin-left: auto; }
-.unified-omni-btn {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 3px 9px;
+.unified-topbar .usage:not(.is-expanded) .usage-item-bar { width: clamp(24px, calc((100vw - 1540px) / 3), 80px); }
+@media (max-width: 1430px) {
+  .unified-topbar .usage:not(.is-expanded) .usage-item-label { display: none; }
 }
+.filter-btn.unified-omni-btn { padding: 3px 9px; }
 .header-critter-fallback .tama {
   width: 51px; height: 36px; border-width: 2px; border-radius: 7px; margin: 0;
 }
 
-.spawn-defaults-pill {
+.res-pill.spawn-defaults-pill {
   display: inline-flex; align-items: center; gap: 5px;
   font-family: var(--mono); font-size: 11px;
 }
-.spawn-defaults-pill.is-pinned {
+.res-pill.spawn-defaults-pill.is-pinned {
   color: var(--accent);
   border-color: color-mix(in oklch, var(--accent) 45%, transparent);
   background: color-mix(in oklch, var(--accent) 12%, transparent);
@@ -164,13 +161,6 @@ button, input, textarea, select { font-family: inherit; }
 .spawn-agent-model { flex-wrap: wrap; row-gap: 3px; max-width: 380px; }
 .spawn-acct-note { font-size: 10px; color: var(--fg-3); }
 
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  padding: 12px var(--header-gutter) 10px;
-  background: linear-gradient(to bottom, oklch(0.25 0.008 250), transparent);
-}
 
 .brand {
   display: inline-flex;
@@ -241,9 +231,6 @@ button, input, textarea, select { font-family: inherit; }
   display: flex;
   flex-wrap: wrap;
   gap: 6px 16px;
-  /* Takes the slack, so the spawn pins land at the bar's far right, above
-     the counts at the end of the filters row. */
-  flex: 1;
   min-width: 0;
   cursor: pointer;
 }
@@ -478,10 +465,11 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
   gap: 14px;
   font-size: 11.5px;
   color: var(--fg-3);
-  margin-left: auto;
+  flex: 1 1 auto;
 }
 .meta b { color: var(--fg-1); font-weight: 500; }
-#counts { white-space: nowrap; }
+/* Takes only the room that the rest of the row leaves. */
+#counts { flex: 1 1 0; width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .count-unknown { color: var(--fg-2); }
 .conn-cue {
   font-size: 11px;
@@ -2240,7 +2228,6 @@ body.col-resizing iframe { pointer-events: none; }
   font-size: 11px; text-transform: uppercase; letter-spacing: .5px;
   color: var(--fg-3);
   border-bottom: 1px solid var(--line-soft);
-  min-height: 24px;
 }
 .rail-head .rail-add {
   margin-left: auto; background: transparent; border: 1px solid var(--line);
@@ -2253,6 +2240,7 @@ body.col-resizing iframe { pointer-events: none; }
    native <button> styling while preserving .rail-row's 2px left border. */
 .rail-row.section-header {
   width: 100%;
+  min-height: 24px;
   background: none;
   border: 0;
   border-left: 2px solid transparent;
@@ -2877,7 +2865,6 @@ a.pane-pill:hover { background: var(--bg-3); color: var(--fg-1); }
 /* At-rest pinned flag on line 1: a gold star, hidden on hover, where the ★
    toggle shows instead. Keeps the "pinned" signal without reserving width. */
 .pane-pin-flag { font-size: 10px; color: var(--pin-gold); flex: 0 0 auto; }
-/* 24px to click, in a line that keeps its height. */
 .pane-row:is(:hover, :focus-within, .is-menu-open) .pane-pin-flag { display: none; }
 
 /* The end of a pane row's first line: the hover actions, the PR chip and the
@@ -2888,8 +2875,9 @@ a.pane-pill:hover { background: var(--bg-3); color: var(--fg-1); }
    while the pane menu is open on this pane they join the line and the name
    shortens to fit: a button laid over the name hid the one thing that says
    which card this is. */
-.pane-actions { position: absolute; width: 0; overflow: hidden; display: flex; align-items: center; gap: 1px; }
+.pane-actions { position: absolute; width: 0; overflow: hidden; display: flex; align-items: center; }
 .pane-row:is(:hover, :focus-within, .is-menu-open) .pane-actions { position: static; width: auto; overflow: visible; }
+/* 24px to click, in a line that keeps its height. */
 #rail .pane-actions button {
   display: inline-flex; align-items: center; justify-content: center;
   width: 24px; height: 24px; margin: -3px 0; padding: 0;
@@ -3666,7 +3654,7 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: -3
   background: none;
   border: none;
   padding: 0;
-  margin: 0;
+  margin: -4px -4px -4px 0;
   cursor: pointer;
   color: var(--fg-3);
   font-size: 13px;
@@ -4619,8 +4607,6 @@ body[data-layout="lean"] :is(.detail-pane-body, .detail-archived-body) { grid-ar
   color: var(--fg-3);
 }
 .blip-col-group {
-/* Wider to the window's edge (the box is turned by 180°), so that a click near it misses the tiles. */
-.blip-col:not(.is-wide) button.blip-col-label { margin-left: -7px; padding-right: 7px; }
   display: grid; grid-template-columns: 12px 19px; justify-content: center; column-gap: 5px;
   padding: 8px 0; border-top: 1px solid var(--line-soft);
 }
@@ -4633,6 +4619,8 @@ body[data-layout="lean"] :is(.detail-pane-body, .detail-archived-body) { grid-ar
 .blip-col-label.is-track { color: var(--effort); }
 /* Next's label collapses its group, with the rail's Next. */
 button.blip-col-label { padding: 0; background: none; border: 0; border-radius: var(--r-sm); font-family: inherit; text-align: start; cursor: pointer; }
+/* Wider to the window's edge (the box is turned by 180°), so that a click near it misses the tiles. */
+.blip-col:not(.is-wide) button.blip-col-label { margin-left: -7px; padding-right: 7px; }
 button.blip-col-label:hover { color: var(--fg-0); }
 button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* 19px tiles 24px apart: WCAG 2.5.8's spacing exception. */
@@ -4662,57 +4650,7 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 /* --room: the width right of the column; the topbar's menus inside take it too. */
 .blip-col-pop { --room: calc(100vw - var(--blip-col-w) - 12px); bottom: 8px; width: max-content; max-width: min(620px, var(--room)); padding: 8px 10px; }
 .blip-col-pop[hidden] { display: none; }
-.blip-col-pop .periscope-header.is-unified {
-  display: block;
-}
-.unified-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 44px;
-  padding: 5px 12px;
-  flex-wrap: wrap;
-}
-.unified-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-.unified-right { margin-left: auto; }
-.unified-omni-btn {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 3px 9px;
-}
-.header-critter-fallback .tama {
-  width: 51px; height: 36px; border-width: 2px; border-radius: 7px; margin: 0;
-}
-
-.spawn-defaults-pill {
-  display: inline-flex; align-items: center; gap: 5px;
-  font-family: var(--mono); font-size: 11px;
-}
-.spawn-defaults-pill.is-pinned {
-  color: var(--accent);
-  border-color: color-mix(in oklch, var(--accent) 45%, transparent);
-  background: color-mix(in oklch, var(--accent) 12%, transparent);
-}
-.tb-dd-menu.spawn-defaults-menu {
-  left: auto; right: 0; min-width: 260px; padding: 8px 10px; gap: 6px;
-}
-.spawn-defaults-head {
-  font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
-  color: var(--fg-3);
-}
-/* In the popover, rows breathe slightly more than the cramped old topbar. */
-.spawn-defaults-menu .spawn-pins { gap: 6px; }
-.spawn-defaults-menu .spawn-acct-btn { padding: 3px 7px; font-size: 11px; }
-
-.topbar { background: none; padding: 0 0 8px; gap: 8px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); }
-/* The header's .usage takes the bar's slack; a popover sized to its content has none. */
-.blip-col-pop .usage { flex: none; }
+.blip-col-pop .topbar { background: none; padding: 0 0 8px; gap: 8px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); }
 /* The popover sits at the window's foot, so the topbar's menus open upward,
    from the popover's left edge (a pill can sit anywhere in it), and stay on
    screen: 100% is the popover's height, so the menu stops at the window's top. */
