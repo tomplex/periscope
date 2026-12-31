@@ -3,7 +3,7 @@ import render from "preact-render-to-string";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Mermaid } from "../../split/Mermaid.jsx";
 import { renderMarkdown } from "../../split/markdown.jsx";
-import { closeLightbox, isBackdropClose, LightboxHost, lightbox, nextFocus, openLightbox } from "../Lightbox.jsx";
+import { closeLightbox, isBackdropClose, LightboxHost, lightbox, openLightbox } from "../Lightbox.jsx";
 
 afterEach(() => { lightbox.value = null; });
 
@@ -35,40 +35,13 @@ describe("lightbox", () => {
     expect(html).toContain('<img src="https://example.com/a.png" alt="chart"');
     expect(html).toContain('aria-label="close"');
     // The scroller takes focus on open, so the arrow keys scroll a big diagram.
-    expect(html).toContain('class="lightbox-body" tabindex="-1"');
+    expect(html).toContain('class="lightbox-body" tabindex="0"');
     closeLightbox();
     expect(lightbox.value).toBeNull();
   });
   it("gives a diagram an empty host that its effect fills by re-rendering its source", () => {
     openLightbox({ kind: "svg", code: "flowchart LR\n  a --> b" });
     expect(render(<LightboxHost />)).toContain('class="lightbox-svg"');
-  });
-});
-
-describe("closeLightbox", () => {
-  it("refocuses what opened it without scrolling, if it's still in the document", () => {
-    // preventScroll: `from` can be a stop section (tabIndex -1); a plain
-    // focus() would scroll the page back to it.
-    const from = { focus: (opts) => { from.calledWith = opts; }, isConnected: true };
-    lightbox.value = { kind: "img", src: "x", alt: "", from };
-    closeLightbox();
-    expect(from.calledWith).toEqual({ preventScroll: true });
-    expect(lightbox.value).toBeNull();
-  });
-  it("skips focus for an opener that's left the document", () => {
-    const from = { focus: () => { throw new Error("must not be called"); }, isConnected: false };
-    lightbox.value = { kind: "img", src: "x", alt: "", from };
-    closeLightbox();
-    expect(lightbox.value).toBeNull();
-  });
-});
-
-describe("nextFocus", () => {
-  it("cycles between the scroller and the close button both ways", () => {
-    const body = { name: "body" };
-    const close = { name: "close" };
-    expect(nextFocus(close, body, close)).toBe(body);
-    expect(nextFocus(body, body, close)).toBe(close);
   });
 });
 

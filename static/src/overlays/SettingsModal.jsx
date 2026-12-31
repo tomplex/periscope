@@ -11,6 +11,7 @@ import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../chrome/Icons.jsx";
 import { useEscape } from "../hooks/useEscape.js";
+import { useModalFocus } from "../hooks/useModalFocus.js";
 import { idleCloseLine, verdictWords } from "../idleClose.js";
 import { getBlipTileFields, setBlipTileField, setLayout } from "../prefs.js";
 import { LEAN } from "../split/panels.js";
@@ -92,8 +93,8 @@ export function SettingsModal() {
   const [editorsAvailable, setEditorsAvailable] = useState([]);
   const [roots, setRoots] = useState("");   // textarea text, one root per line
   const [version, setVersion] = useState(null);
-  const prevFocusRef = useRef(null);
   const cardRef = useRef(null);
+  useModalFocus(cardRef, open.value);
 
   useEffect(() => {
     const btn = document.getElementById("settings-btn");
@@ -102,17 +103,10 @@ export function SettingsModal() {
   }, []);
 
   useEffect(() => {
-    if (!open.value) {
-      const prev = prevFocusRef.current;
-      prevFocusRef.current = null;
-      if (prev && typeof prev.focus === "function" && prev.isConnected) prev.focus();
-      return;
-    }
-    prevFocusRef.current = document.activeElement;
+    if (!open.value) return;
     setError("");
     setLoading(true);
     setVersion(null);  // a failed load must not show the last open's version
-    requestAnimationFrame(() => cardRef.current?.focus());
     (async () => {
       const { data: body, error: err } = await modalRequest("load settings", "/api/settings");
       setLoading(false);
@@ -276,13 +270,13 @@ export function SettingsModal() {
                 <div id="settings-overrides-list">
                   {overrides.length === 0 ? (
                     <div class="settings-overrides-empty">(none yet)</div>
-                          aria-label={`Worktree layout for ${o.repo}`}
                   ) : (
                     overrides.map((o, i) => (
                       <div key={o.repo} class="settings-overrides-row" data-repo={o.repo}>
                         <span class="settings-overrides-repo">{o.repo}</span>
                         <select
                           class="settings-overrides-layout"
+                          aria-label={`Worktree layout for ${o.repo}`}
                           value={o.layout}
                           onChange={(e) => {
                             const v = e.currentTarget.value;

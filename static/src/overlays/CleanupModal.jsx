@@ -14,6 +14,7 @@ import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../chrome/Icons.jsx";
 import { useEscape } from "../hooks/useEscape.js";
+import { useModalFocus } from "../hooks/useModalFocus.js";
 import { track } from "../track.js";
 import { modalRequest } from "./modalRequest.js";
 
@@ -60,6 +61,8 @@ const close = closeCleanupModal;
 
 export function CleanupModal() {
   useEscape(close, open.value);
+  const cardRef = useRef(null);
+  useModalFocus(cardRef, open.value);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [candidates, setCandidates] = useState([]);
@@ -149,7 +152,7 @@ export function CleanupModal() {
       class="cleanup-modal-overlay"
       onClick={(e) => { if (e.target.id === "cleanup-modal") close(); }}
     >
-      <div class="cleanup-modal-card" role="dialog" aria-modal="true" aria-labelledby="cleanup-modal-title">
+      <div class="cleanup-modal-card" role="dialog" aria-modal="true" aria-labelledby="cleanup-modal-title" tabIndex={-1} ref={cardRef}>
         <header class="cleanup-modal-head">
           <h2 id="cleanup-modal-title"><Icon name="cleanup" size={16} /> cleanup</h2>
           <button type="button" id="cleanup-modal-close" aria-label="Close cleanup" title="close" onClick={close}>×</button>

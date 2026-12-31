@@ -1,40 +1,20 @@
 // Keyboard shortcuts cheat-sheet overlay, toggled with `?` (or the ⋯ menu).
 // Lists every global and rail shortcut in Sonar Screen keycaps (.ps-kbd).
 import { signal } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
+import { useRef } from "preact/hooks";
 import { useEscape } from "../hooks/useEscape.js";
+import { useModalFocus } from "../hooks/useModalFocus.js";
 import { track } from "../track.js";
 
 export const shortcutsModalOpen = signal(false);
 
-// Captured synchronously when opening so opening from a ⋯ dropdown captures
-// the clicked item before the dropdown closes and hides itself.
-let opener = null;
-
 export function openShortcutsModal() {
-  if (!shortcutsModalOpen.peek()) {
-    opener = typeof document !== "undefined" ? document.activeElement : null;
-  }
   shortcutsModalOpen.value = true;
   track("overlay.open", { which: "shortcuts" });
 }
 
 export function closeShortcutsModal() {
   shortcutsModalOpen.value = false;
-}
-
-// Pure Tab trap: the dialog has two focusable stops (the scrollable card and
-// the close button); Tab / Shift+Tab always cycles between them.
-export function nextShortcutsFocus(active, card, closeBtn) {
-  return active === closeBtn ? card : closeBtn;
-}
-
-// Pure focus-restoration target on close: refocuses `prev` when still visible,
-// or falls back to the ⋯ menu toggle when `prev` lives inside a now-hidden menu.
-export function restoreFocusTarget(prev) {
-  if (!prev?.isConnected) return null;
-  if (!prev.closest?.("[hidden]")) return prev;
-  return prev.closest?.(".tb-dd, .blip-col-more")?.querySelector?.("button[aria-expanded]") || null;
 }
 
 export const SHORTCUT_SECTIONS = [
@@ -78,25 +58,9 @@ export function ShortcutsModal() {
   const open = shortcutsModalOpen.value;
   useEscape(closeShortcutsModal, open);
   const cardRef = useRef(null);
-  const closeBtnRef = useRef(null);
-
-  useEffect(() => {
-    if (open) {
-      const id = requestAnimationFrame(() => cardRef.current?.focus());
-      return () => cancelAnimationFrame(id);
-    }
-    const target = restoreFocusTarget(opener);
-    opener = null;
-    target?.focus?.({ preventScroll: true });
-  }, [open]);
+  useModalFocus(cardRef, open);
 
   if (!open) return null;
-
-  const onKeyDown = (e) => {
-    if (e.key !== "Tab") return;
-    e.preventDefault();
-    nextShortcutsFocus(document.activeElement, cardRef.current, closeBtnRef.current)?.focus();
-  };
 
   return (
     <div
@@ -112,14 +76,12 @@ export function ShortcutsModal() {
         aria-labelledby="shortcuts-modal-title"
         tabIndex={-1}
         ref={cardRef}
-        onKeyDown={onKeyDown}
       >
         <header class="shortcuts-modal-head">
           <h2 id="shortcuts-modal-title">Keyboard shortcuts</h2>
           <button
             type="button"
             id="shortcuts-modal-close"
-            ref={closeBtnRef}
             aria-label="Close keyboard shortcuts"
             title="close"
             onClick={closeShortcutsModal}

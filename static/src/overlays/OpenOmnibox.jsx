@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../chrome/Icons.jsx";
 import { resumeSession } from "../history/resumeSession.js";
 import { useEscape } from "../hooks/useEscape.js";
+import { useModalFocus } from "../hooks/useModalFocus.js";
 import { classifyPalette, completePath, parsePathRef } from "../open/classify.js";
 import { refreshClosedPanes } from "../poll.js";
 import { setLastSelected, setUI } from "../prefs.js";
@@ -148,21 +149,16 @@ export function OpenOmnibox() {
     };
   }, []);
 
-  const prevFocusRef = useRef(null);
+  const cardRef = useRef(null);
+  useModalFocus(cardRef, open.value);
   useEffect(() => {
-    if (open.value) {
-      prevFocusRef.current = document.activeElement;
-      setQuery(""); setDrill(null); setSelectedJob(null); setError(""); setAgent(null);
-      refreshClosedPanes();
-      (async () => {
-        const data = await apiCall("open catalog", "/api/open/catalog");
-        if (data) setCatalog(data);
-      })();
-      return;
-    }
-    const prev = prevFocusRef.current;
-    prevFocusRef.current = null;
-    if (prev && typeof prev.focus === "function" && prev.isConnected) prev.focus();
+    if (!open.value) return;
+    setQuery(""); setDrill(null); setSelectedJob(null); setError(""); setAgent(null);
+    refreshClosedPanes();
+    (async () => {
+      const data = await apiCall("open catalog", "/api/open/catalog");
+      if (data) setCatalog(data);
+    })();
   }, [open.value]);
 
   useEffect(() => {
@@ -279,7 +275,7 @@ export function OpenOmnibox() {
   return (
     <div id="open-omnibox" class="open-omnibox-overlay"
          onClick={(e) => { if (e.target.id === "open-omnibox") close(); }}>
-      <div class="open-omnibox-card" role="dialog" aria-modal="true" aria-label="Jump to pane or open">
+      <div class="open-omnibox-card" role="dialog" aria-modal="true" aria-label="Jump to pane or open" tabIndex={-1} ref={cardRef}>
         {!jobsView && (
           <div class="launcher-branches">
             {offered.map(([name, meta]) => (
