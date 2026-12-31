@@ -3,6 +3,36 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.16.0 — 2026-12-30
+
+The page is faster with long sessions, works from the keyboard, and is easier
+to read.
+
+- **Long sessions no longer slow the page.** The page used to load the whole
+  transcript of the open pane every two seconds, also behind the terminal. It
+  now loads only what is new, and builds a transcript when you open it. A
+  transcript opens with its last 150 messages, and a button at the top shows
+  the earlier ones. The fonts come from periscope itself, so the first view
+  does not wait for Google.
+- **The keyboard works in dialogs and menus.** `Tab` stays inside an open
+  dialog. When the dialog closes, you are back where you were. The arrow keys
+  work in the ⋯, filter and track menus. For screen readers, every field has a
+  name, and the page has a main area with a heading that names the open pane.
+- **The header fits on one row.** It stays on one row down to a window of
+  1280 pixels, and it has its side margins back. In a narrow window, the usage
+  bars are shorter and the names of the meters move to their tooltips.
+- **Text is easier to read.** Placeholders, times, hints, and links in your own
+  messages have more contrast. Merged reviews are a darker grey and no longer
+  half transparent. Reviews has buttons in the style of the app, and
+  checkboxes, lists and scrollbars are dark. In the high-contrast mode of your
+  system, the state marks and the usage bars now show.
+- **Small buttons are easier to click.** The state marks, the buttons on a
+  pane's row, the stars in Files and the ticket labels have a larger click
+  area. They look the same.
+- **The right column stays in view.** When you opened the transcript, the
+  column with links, notes, files and activity went behind it and left an empty
+  space.
+
 ## v0.15.0 — 2026-12-30
 
 The critter no longer keeps a daily schedule. It now shows what the open
