@@ -1388,7 +1388,7 @@ def _peek_msgs(mocker, msgs):
     mocker.patch("periscope.channels._resolve_window_by_pid", return_value=("ab12", "%9", {}))
     mocker.patch("periscope.turns.session_id_for_pane", return_value="sess-abc")
     mocker.patch("periscope.turns.jsonl_for_session", return_value="/x/sess-abc.jsonl")
-    mocker.patch("periscope.turns.messages_from_jsonl", return_value=msgs)
+    mocker.patch("history.search.messages_from_jsonl", return_value=msgs)
     return channels
 
 
@@ -1466,7 +1466,7 @@ def test_peek_no_session_refuses_without_transcript_read(mocker):
     mocker.patch("periscope.channels._resolve_window_by_pid", return_value=("ab12", "%9", {}))
     mocker.patch("periscope.turns.session_id_for_pane", return_value=None)
     jsonl = mocker.patch("periscope.turns.jsonl_for_session")
-    msgs = mocker.patch("periscope.turns.messages_from_jsonl")
+    msgs = mocker.patch("history.search.messages_from_jsonl")
 
     body = _body(channels._do_peek_tool("%1", {"handle": "ab12"}))
 

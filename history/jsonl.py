@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -113,26 +113,31 @@ def parse_jsonl(path: str | Path) -> Iterator[Event]:
     """Stream events from a JSONL file. Skips malformed lines and logs them.
     The session_id falls back to the filename stem if no event carries it."""
     p = Path(path)
+    with p.open("r", encoding="utf-8", errors="replace") as f:
+        yield from parse_rows(f, p)
+
+
+def parse_rows(rows: Iterable[str], p: Path) -> Iterator[Event]:
+    """Events from `rows`, which are lines of the JSONL file `p`."""
     fallback_sid = p.stem
     bad_lines = 0
     total_lines = 0
-    with p.open("r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            line = line.rstrip("\n")
-            if not line.strip():
-                continue
-            total_lines += 1
-            try:
-                raw = json.loads(line)
-            except json.JSONDecodeError:
-                bad_lines += 1
-                continue
-            if not isinstance(raw, dict):
-                bad_lines += 1
-                continue
-            ev = _classify(raw)
-            if ev.session_id is None:
-                ev.session_id = fallback_sid
-            yield ev
+    for line in rows:
+        line = line.rstrip("\n")
+        if not line.strip():
+            continue
+        total_lines += 1
+        try:
+            raw = json.loads(line)
+        except json.JSONDecodeError:
+            bad_lines += 1
+            continue
+        if not isinstance(raw, dict):
+            bad_lines += 1
+            continue
+        ev = _classify(raw)
+        if ev.session_id is None:
+            ev.session_id = fallback_sid
+        yield ev
     if total_lines and bad_lines / total_lines > 0.5:
         log.warning("history.jsonl: %s — %d/%d lines malformed, results may be incomplete", p, bad_lines, total_lines)

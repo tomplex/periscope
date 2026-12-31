@@ -2,7 +2,7 @@
 // stylesheet's --sans / --mono resolve to (main.jsx sets them from the pick)
 // and what xterm is handed; `face` is the name document.fonts.load() waits on
 // before the terminal re-measures its cell. Every webfont here is in
-// styles.css's Google Fonts import — a face downloads only once text uses it.
+// static/fonts/fonts.css — a face downloads only once text uses it.
 // The UI list is the whole list: mono-everywhere is a pick, not a stylesheet
 // edit. routes/prefs.py validates against these ids (a test keeps them in step).
 export const FONTS = [

@@ -18,7 +18,7 @@ import {
 } from "../../overlays/OpenOmnibox.jsx";
 import { closeSettingsModal, openSettingsModal, SettingsModal } from "../../overlays/SettingsModal.jsx";
 import { BlipColumn } from "../../split/BlipColumn.jsx";
-import { closedPanes, paneTranscript, transcriptSeen } from "../../store.js";
+import { closedPanes, paneTranscript } from "../../store.js";
 import { Header } from "../Header.jsx";
 import { Icon } from "../Icons.jsx";
 
@@ -38,7 +38,6 @@ afterEach(() => {
   closeOmnibox();
   closedPanes.value = null;
   paneTranscript.value = {};
-  transcriptSeen.value = {};
 });
 
 describe("<Icon>", () => {
@@ -174,7 +173,6 @@ describe("Control icon migration", () => {
   });
 
   it("renders an accessible stroke eye icon instead of emoji for Read operations in <Inspector>", () => {
-    transcriptSeen.value = { p1: true };
     paneTranscript.value = {
       p1: {
         messages: [

@@ -4,6 +4,7 @@ pane_session_hook producer that records the pane -> session mapping."""
 import json
 import os
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -995,3 +996,79 @@ def test_migrate_legacy_pane_sessions(fresh_activity_db, tmp_path, monkeypatch):
     assert rows == {"%10": "sid-10", "%11": "sid-11"}
     # Idempotent: second call sees no legacy dir, does nothing.
     assert activity.migrate_legacy_pane_sessions() == 0
+
+
+# ── get_turns_for_pane: only what follows `read_to` ──────────────────────
+
+
+@pytest.fixture
+def growing(tmp_path, monkeypatch):
+    """A pane whose transcript grows: add(*events) appends rows, turns_after(reply)
+    asks again as the page does."""
+    cwd = "/Users/tom/dev/grows"
+    path = _seed_projects(tmp_path, monkeypatch, cwd) / "sid-G.jsonl"
+    path.touch()
+    monkeypatch.setattr(turns, "tmux", lambda *a, **k: f"%5\t{cwd}")
+    monkeypatch.setattr(turns, "session_id_for_pane", lambda pid: path.stem)
+
+    def add(*events):
+        with path.open("a") as f:
+            f.write("".join(json.dumps(e) + "\n" for e in events))
+
+    def turns_after(reply=None):
+        held = (reply["session_id"], reply["read_to"]) if reply else ()
+        return turns.get_turns_for_pane("main", 0, *held)
+
+    return SimpleNamespace(path=path, add=add, turns_after=turns_after)
+
+
+def _texts(reply):
+    return [m["text"] for m in reply["messages"]]
+
+
+def test_turns_after_a_reply_are_only_the_new_ones(growing):
+    growing.add(_prompt("one"), _said(_text("two")))
+    first = growing.turns_after()
+    assert (_texts(first), first["is_whole"]) == (["one", "two"], True)
+
+    growing.add(_prompt("three"))
+    second = growing.turns_after(first)
+    assert (_texts(second), second["is_whole"]) == (["three"], False)
+
+    third = growing.turns_after(second)
+    assert (third["messages"], third["results"], third["read_to"]) == ([], {}, second["read_to"])
+
+
+def test_turns_after_a_reply_bring_the_result_of_a_tool_that_ran(growing):
+    """The page holds the tool call already, so the result comes on its own."""
+    growing.add(_prompt("go"), _TOOL_USE)
+    first = growing.turns_after()
+    assert first["messages"][1]["tool_uses"][0]["result"] is None
+
+    growing.add(_result("t1", "ok"), _call("Bash", "t2"), _result("t2", "fine"))
+    second = growing.turns_after(first)
+    assert second["results"] == {"t1": "ok"}  # t2 has its result in its own message
+    assert [t["result"] for m in second["messages"] for t in m["tool_uses"]] == ["fine"]
+
+
+def test_turns_wait_for_the_end_of_a_row(growing):
+    growing.add(_prompt("one"))
+    first = growing.turns_after()
+    row = json.dumps(_prompt("née\u2028")).encode()
+    with growing.path.open("ab") as f:
+        f.write(row[:-9])
+    assert growing.turns_after(first)["read_to"] == first["read_to"]
+    with growing.path.open("ab") as f:
+        f.write(row[-9:] + b"\n")
+    assert _texts(growing.turns_after(first)) == ["née\u2028"]
+
+
+def test_turns_are_whole_again_when_the_session_changed_or_its_file_got_shorter(growing):
+    growing.add(_prompt("one"), _prompt("two"))
+    first = growing.turns_after()
+    other = growing.turns_after({**first, "session_id": "sid-before-clear"})
+    assert (_texts(other), other["is_whole"]) == (["one", "two"], True)
+
+    growing.path.write_text(json.dumps(_prompt("one")) + "\n")
+    shorter = growing.turns_after(first)
+    assert (_texts(shorter), shorter["is_whole"]) == (["one"], True)
