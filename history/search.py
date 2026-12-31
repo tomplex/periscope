@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 from .db import connect
+from .jsonl import Event, parse_jsonl
 
 log = logging.getLogger(__name__)
 
@@ -252,12 +253,14 @@ def messages_from_jsonl(jsonl_path: str) -> list[dict]:
       - ev.type == "system" and ev.raw.get("subtype") != "compact_boundary"
       - the event carries no user_text, assistant_text, tool_uses, or tool_results
     """
-    from .jsonl import parse_jsonl
+    return messages_from_events(list(parse_jsonl(jsonl_path)))[0]
 
-    events = list(parse_jsonl(jsonl_path))
 
-    # Pass 1: tool_use_id -> result content (full-file; a result can pair with
-    # a tool_use emitted in an earlier event).
+def messages_from_events(events: list[Event]) -> tuple[list[dict], dict[str, str]]:
+    """The messages of `events` (see messages_from_jsonl), and the tool results
+    by tool_use id: some can belong to a tool_use before `events`."""
+    # Pass 1: tool_use_id -> result content (a result can pair with a tool_use
+    # emitted in an earlier event).
     results: dict[str, str] = {}
     for ev in events:
         for tr in ev.tool_results:
@@ -312,7 +315,7 @@ def messages_from_jsonl(jsonl_path: str) -> list[dict]:
                     "tool_uses": tool_uses,
                 }
             )
-    return messages
+    return messages, results
 
 
 # Housekeeping tools with zero retrieval value in a past-session transcript.

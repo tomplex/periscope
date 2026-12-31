@@ -11,7 +11,7 @@ import time
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from periscope import config
@@ -150,13 +150,15 @@ def pane_work(session_id: uuid.UUID):  # a UUID, because it becomes a file patte
 
 
 @router.get("/api/pane/turns")
-def pane_turns(session: str, index: int):
-    """Structured turn transcript for a Claude pane. Full message list per call
-    (the client reconciles by uuid). Resolves the pane's SPECIFIC Claude session
-    (not just newest-in-cwd — many panes share a cwd). Returns {turns: null} when
-    the pane has no live transcript. Session/index are query params so
-    slash-bearing session names don't collide with path routing (invariant 6)."""
-    out = get_turns_for_pane(session, index)
+def pane_turns(session: str, index: int, held_session: str = "", read_to: int = Query(0, ge=0)):
+    """Structured turn transcript for a Claude pane. The page polls it, so it
+    sends back the `session_id` and `read_to` of the last reply and gets only
+    what is new (get_turns_for_pane): a long transcript is several MB. Resolves
+    the pane's SPECIFIC Claude session (not just newest-in-cwd — many panes share
+    a cwd). Returns {turns: null} when the pane has no live transcript.
+    Session/index are query params so slash-bearing session names don't collide
+    with path routing (invariant 6)."""
+    out = get_turns_for_pane(session, index, held_session, read_to)
     return out if out is not None else {"turns": None}
 
 

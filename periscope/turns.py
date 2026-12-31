@@ -24,7 +24,8 @@ from typing import NamedTuple, TypeVar
 
 import periscope.activity as activity
 import periscope.session_status as session_status
-from history.search import messages_from_jsonl
+from history.jsonl import parse_rows
+from history.search import messages_from_events
 from periscope.tmux import tmux
 
 
@@ -700,13 +701,32 @@ def channel_messages_from_jsonl(path: str) -> list[dict]:
     return out
 
 
-def get_turns_for_pane(session: str, index: int) -> dict | None:
+def _rows_after(transcript: Path, read_to: int) -> tuple[list[str], int, int]:
+    """The whole rows of `transcript` after byte `read_to`, where they start and
+    where they end. They start at 0 when no row starts at `read_to`: Claude Code
+    can take its last rows back."""
+    with open(transcript, "rb") as f:
+        if read_to:
+            f.seek(read_to - 1)
+            if f.read(1) != b"\n":
+                read_to = 0
+        f.seek(read_to)
+        new = f.read()
+    new = new[: new.rfind(b"\n") + 1]  # the rest of the last row is still to come
+    return new.decode("utf-8", errors="replace").split("\n"), read_to, read_to + len(new)
+
+
+def get_turns_for_pane(session: str, index: int, held_session: str = "", read_to: int = 0) -> dict | None:
     """Resolve a pane (session:index) to its transcript messages.
 
     Uses the pane's recorded session id to read exactly that session's JSONL —
     correct even when several panes share a cwd. Falls back to the newest
-    matching JSONL in the pane's cwd when no session id is recorded. Returns
-    {session_id, jsonl_path, messages} or None."""
+    matching JSONL in the pane's cwd when no session id is recorded.
+
+    A caller that holds the messages of `held_session` up to byte `read_to` gets
+    only what follows: the new `messages`, and `results` by tool_use id for the
+    tools that it holds without one. `is_whole` says that the messages are the
+    whole transcript instead. Returns None without a transcript."""
     target = f"{session}:{index}"
     try:
         meta = tmux("display-message", "-t", target, "-p", "#{pane_id}\t#{pane_current_path}").strip()
@@ -722,8 +742,14 @@ def get_turns_for_pane(session: str, index: int) -> dict | None:
         jsonl = activity.live_transcript_for(cwd)
     if jsonl is None:
         return None
+    rows, start, end = _rows_after(jsonl, read_to if held_session == jsonl.stem else 0)
+    messages, results = messages_from_events(list(parse_rows(rows, jsonl)))
+    paired = {t["id"] for m in messages for t in m.get("tool_uses", [])}
     return {
         "session_id": jsonl.stem,
         "jsonl_path": str(jsonl),
-        "messages": messages_from_jsonl(str(jsonl)),
+        "messages": messages,
+        "results": {i: result for i, result in results.items() if start and i not in paired},
+        "read_to": end,
+        "is_whole": start == 0,
     }
