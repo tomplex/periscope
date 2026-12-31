@@ -290,6 +290,7 @@ function NotesEditor({ pid, onRefresh, idPrefix }) {
         ref={taRef}
         id={`${idPrefix}-notes`}
         class="modal-notes"
+        aria-label="Notes"
         placeholder={pid ? "Notes — saves on blur" : "Notes unavailable (no pid)"}
         disabled={!pid}
         defaultValue={ann?.notes || ""}
@@ -308,7 +309,7 @@ function NotesEditor({ pid, onRefresh, idPrefix }) {
           {tags.map((t, i) => (
             <span class="tag-chip" data-tag-i={i}>
               {t}
-              <button class="tag-chip-x" title="remove" onClick={() => removeTag(i)}>×</button>
+              <button class="tag-chip-x" title="remove" aria-label={`Remove tag ${t}`} onClick={() => removeTag(i)}>×</button>
             </span>
           ))}
         </div>
@@ -316,6 +317,7 @@ function NotesEditor({ pid, onRefresh, idPrefix }) {
           ref={tiRef}
           id={`${idPrefix}-tag-input`}
           class="modal-tag-input"
+          aria-label="Add a tag"
           type="text"
           placeholder="add tag, Enter or comma"
           disabled={!pid}
@@ -423,6 +425,7 @@ function FilesSection({ pid }) {
       <h4>Files</h4>
       <input
         class="files-filter"
+        aria-label="Filter files"
         type="text"
         placeholder="filter files — text or glob"
         value={query}

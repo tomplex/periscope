@@ -431,7 +431,7 @@ export function Palette({ value, onInput, placeholder, items, onPick, onBack, on
   let lastGroup = null;
   return (
     <>
-      <input class="open-omnibox-input" ref={inputRef} placeholder={placeholder}
+      <input class="open-omnibox-input" ref={inputRef} placeholder={placeholder} aria-label={placeholder}
              value={value} onInput={(e) => onInput(e.target.value)} onKeyDown={onKey} />
       <div class="open-omnibox-list" ref={listRef}>
         {n === 0 && <div class="open-omnibox-empty">{empty}</div>}

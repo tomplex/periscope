@@ -556,6 +556,7 @@ export function LauncherModal() {
                 type="text"
                 placeholder={bs.length > 1 ? `search ${bs.length} branches…` : "search branches…"}
                 value={branchQuery.value}
+                aria-label="Search branches"
                 onInput={(e) => { branchQuery.value = e.target.value; }}
                 onKeyDown={(e) => {
                   if (e.key === "Escape" && branchQuery.value) {
@@ -591,6 +592,7 @@ export function LauncherModal() {
                   placeholder="new-branch-name"
                   // Callback ref instead of the autoFocus attribute (Biome
                   // a11y/noAutofocus): focus the field the moment it mounts so
+                  aria-label="New branch name"
                   // the user can type the branch name without a second click.
                   ref={(el) => el?.focus()}
                   value={newBranchName.value}

@@ -87,6 +87,7 @@ export function RenameInput({ label, onCommit, onDone }) {
       type="text"
       class="rail-rename-input"
       // Uncontrolled (defaultValue): the rail re-renders every poll
+      aria-label={`New name for ${label}`}
       // (~3s) and a `value=` binding would overwrite the user's
       // in-flight keystrokes each tick.
       defaultValue={label}

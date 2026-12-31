@@ -78,14 +78,15 @@ function Row({ c, i, onDragState }) {
       }}
     >
       <span class="commands-grip" title="drag to reorder">⋮⋮</span>
-      <input class="commands-label" value={c.label} placeholder="label" onChange={update} />
+      <input class="commands-label" value={c.label} placeholder="label" aria-label="Command name" onChange={update} />
       <input
         class="commands-exec"
         value={c.exec || ""}
         placeholder="exec (empty = bare shell)"
         onChange={update}
+        aria-label={`Command line of ${c.label}`}
       />
-      <button class="commands-del" title="delete" onClick={del}>×</button>
+      <button class="commands-del" title="delete" aria-label={`Delete ${c.label}`} onClick={del}>×</button>
     </div>
   );
 }

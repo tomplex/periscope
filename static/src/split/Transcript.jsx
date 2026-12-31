@@ -315,6 +315,7 @@ function Composer({ target, composerRef }) {
       <textarea
         ref={inputRef}
         class="transcript-composer-input"
+        aria-label="Message Claude"
         placeholder="Message Claude…  (Enter to send · Shift+Enter for newline · paste screenshots)"
         value={text}
         rows={1}

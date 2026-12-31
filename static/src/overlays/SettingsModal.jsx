@@ -276,6 +276,7 @@ export function SettingsModal() {
                 <div id="settings-overrides-list">
                   {overrides.length === 0 ? (
                     <div class="settings-overrides-empty">(none yet)</div>
+                          aria-label={`Worktree layout for ${o.repo}`}
                   ) : (
                     overrides.map((o, i) => (
                       <div key={o.repo} class="settings-overrides-row" data-repo={o.repo}>
