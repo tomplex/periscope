@@ -2240,6 +2240,7 @@ body.col-resizing iframe { pointer-events: none; }
   font-size: 11px; text-transform: uppercase; letter-spacing: .5px;
   color: var(--fg-3);
   border-bottom: 1px solid var(--line-soft);
+  min-height: 24px;
 }
 .rail-head .rail-add {
   margin-left: auto; background: transparent; border: 1px solid var(--line);
@@ -2371,7 +2372,7 @@ body.col-resizing iframe { pointer-events: none; }
 .rail-track-menu-btn {
   appearance: none; -webkit-appearance: none;
   border: none; background: transparent; color: var(--fg-3); cursor: pointer;
-  font-size: 13px; line-height: 1; padding: 2px 6px; border-radius: 4px;
+  font-size: 13px; line-height: 1; width: 24px; height: 24px; margin: -3px 0; padding: 0; border-radius: 4px;
 }
 .rail-track-menu-btn:hover { background: var(--bg-2); color: var(--fg-1); }
 .track-menu-pop {
@@ -2876,6 +2877,7 @@ a.pane-pill:hover { background: var(--bg-3); color: var(--fg-1); }
 /* At-rest pinned flag on line 1: a gold star, hidden on hover, where the ★
    toggle shows instead. Keeps the "pinned" signal without reserving width. */
 .pane-pin-flag { font-size: 10px; color: var(--pin-gold); flex: 0 0 auto; }
+/* 24px to click, in a line that keeps its height. */
 .pane-row:is(:hover, :focus-within, .is-menu-open) .pane-pin-flag { display: none; }
 
 /* The end of a pane row's first line: the hover actions, the PR chip and the
@@ -2890,7 +2892,7 @@ a.pane-pill:hover { background: var(--bg-3); color: var(--fg-1); }
 .pane-row:is(:hover, :focus-within, .is-menu-open) .pane-actions { position: static; width: auto; overflow: visible; }
 #rail .pane-actions button {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; margin: 0; padding: 0;
+  width: 24px; height: 24px; margin: -3px 0; padding: 0;
   background: none; border: 0; border-radius: 3px; cursor: pointer;
   color: var(--fg-2); font: 400 13px/1 var(--sans);
   transition: background .12s, color .12s;
@@ -2919,7 +2921,7 @@ a.pane-pill:hover { background: var(--bg-3); color: var(--fg-1); }
 /* + in the track header: a new tab in this track (the launcher picks its
    branch). */
 #rail .rail-track-add {
-  flex: 0 0 auto; width: 18px; height: 18px; padding: 0;
+  flex: 0 0 auto; width: 24px; height: 24px; margin: -3px 0; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   background: none; border: 0; border-radius: var(--r-sm);
   color: var(--fg-2); font-size: 14px; line-height: 1; cursor: pointer;
@@ -2947,18 +2949,18 @@ a.pane-pill:hover { background: var(--bg-3); color: var(--fg-1); }
 }
 .sonar-row { display: flex; align-items: flex-start; gap: 8px; }
 .sonar-track {
-  flex: 0 0 84px; min-width: 0; height: 19px; padding: 0 4px; margin-left: -4px;
+  flex: 0 0 84px; min-width: 0; height: 24px; padding: 0 4px; margin-left: -4px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;
   background: none; border: 0; border-radius: var(--r-sm); cursor: pointer;
-  font: 600 10px/19px var(--sans); letter-spacing: .08em; text-transform: uppercase;
+  font: 600 10px/24px var(--sans); letter-spacing: .08em; text-transform: uppercase;
   color: var(--effort);
 }
 .sonar-track:hover { background: var(--bg-1); }
 /* The scoped track: "active" is Periscope Glass's job. */
 .sonar-track.is-active { background: color-mix(in oklch, var(--accent) 18%, transparent); color: var(--fg-0); }
 .sonar-track:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.sonar-blips { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; flex: 1; min-width: 0; padding-top: 3px; }
-.sonar-count { flex: 0 0 auto; font-size: 11px; line-height: 19px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.sonar-blips { display: flex; flex-wrap: wrap; align-items: center; flex: 1; min-width: 0; margin-left: -5px; }
+.sonar-count { flex: 0 0 auto; font-size: 11px; line-height: 24px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
 .sonar-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 10px; line-height: 13px; color: var(--fg-2); }
 .sonar-legend > span { display: inline-flex; align-items: center; gap: 3px; }
 
@@ -2967,10 +2969,11 @@ a.pane-pill:hover { background: var(--bg-3); color: var(--fg-1); }
   display: inline-flex; align-items: center; justify-content: center;
   background: none; border: 0; border-radius: 50%;
 }
-button.blip { cursor: pointer; }
-button.blip:hover { background: var(--bg-1-hi); }
-button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
-.blip.is-selected { box-shadow: 0 0 0 1px var(--accent); }
+/* 24px to click; the hover and the ring keep to the mark. */
+button.blip { width: 24px; height: 24px; padding: 5px; background-clip: content-box; cursor: pointer; }
+button.blip:hover { background-color: var(--bg-1-hi); }
+button.blip.is-selected { outline: 1px solid var(--accent); outline-offset: -5px; }
+button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .blip::after { content: ""; display: block; width: 8px; height: 8px; border-radius: 50%; }
 .blip-asks::after { background: var(--s-needs); animation: rail-pulse 1.6s ease-in-out infinite; }
 .blip-broken::after { width: 7px; height: 7px; border-radius: 1px; background: var(--s-danger); }
@@ -3057,13 +3060,13 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
   font: 500 13px/1.45 var(--sans); color: var(--fg-0);
 }
 .next-x, #rail :is(.next-head, .attn-pinned) .rail-more {
-  flex: 0 0 auto; width: 18px; height: 18px; padding: 0;
+  flex: 0 0 auto; width: 24px; height: 24px; margin: -3px 0; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   background: none; border: 0; border-radius: 3px;
   color: var(--fg-2); font-size: 13px; line-height: 1; cursor: pointer;
 }
-.next-x { margin-right: -4px; font-size: 14px; }
-.next-head > .rail-more:last-child, #rail .attn-pinned .rail-more { margin-right: -4px; }
+.next-x { margin-right: -7px; font-size: 14px; }
+#rail .next-head > .rail-more:last-child, #rail .attn-pinned .rail-more { margin-right: -7px; }
 .next-x:hover, #rail :is(.next-head, .attn-pinned) .rail-more:hover,
 #rail :is(.next-head, .attn-pinned) .rail-more[aria-expanded="true"] { background: var(--bg-2); color: var(--fg-0); }
 .next-x:focus-visible, #rail :is(.next-head, .attn-pinned) .rail-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -3658,7 +3661,8 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 /* Star toggle: ghost button at the row's right edge. Hidden until row hover so
    it doesn't visually clutter the column; always visible when active (pinned). */
 .files-pin {
-  flex: 0 0 18px;
+  flex: 0 0 24px;
+  height: 24px;
   background: none;
   border: none;
   padding: 0;
@@ -4615,6 +4619,8 @@ body[data-layout="lean"] :is(.detail-pane-body, .detail-archived-body) { grid-ar
   color: var(--fg-3);
 }
 .blip-col-group {
+/* Wider to the window's edge (the box is turned by 180°), so that a click near it misses the tiles. */
+.blip-col:not(.is-wide) button.blip-col-label { margin-left: -7px; padding-right: 7px; }
   display: grid; grid-template-columns: 12px 19px; justify-content: center; column-gap: 5px;
   padding: 8px 0; border-top: 1px solid var(--line-soft);
 }
