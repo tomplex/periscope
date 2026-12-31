@@ -1767,6 +1767,7 @@ body.col-resizing iframe { pointer-events: none; }
   padding: 6px 10px;
   font-size: 11px; text-transform: uppercase; letter-spacing: .5px;
   color: var(--fg-3);
+  grid-column: 2;   /* also when the terminal, column 1, is hidden for the transcript */
   border-bottom: 1px solid var(--line-soft);
 }
 .rail-empty { padding: 14px; font-size: 12px; color: var(--fg-3); }
