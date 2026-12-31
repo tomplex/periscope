@@ -2978,8 +2978,6 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: -3
 .turn-prose .md-ul, .turn-prose .md-ol { margin: 7px 0; padding-left: 20px; }
 .turn-prose .md-ul li, .turn-prose .md-ol li { margin: 2px 0; }
 .turn-prose .md-quote { border-left: 2px solid var(--line); padding-left: 11px; color: var(--fg-2); margin: 8px 0; }
-.turn-prose .md-link { color: var(--accent); text-decoration: none; }
-.turn-prose .md-link:hover { text-decoration: underline; }
 .turn-prose .md-hr { border: 0; border-top: 1px solid var(--line-soft); margin: 13px 0; }
 .turn-prose strong { color: var(--fg-0); font-weight: 650; }
 .md-icode { font-family: var(--mono); font-size: 0.86em; background: var(--bg-2); padding: 1px 5px; border-radius: 3px; color: var(--fg-0); }
@@ -3000,6 +2998,8 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: -3
 .turn-prose .md-table th, .turn-prose .md-table td {
   padding: 5px 11px; text-align: left; border-bottom: 1px solid var(--line-soft);
   border-right: 1px solid var(--line-soft); vertical-align: top;
+.md-link { color: var(--accent); text-decoration: none; }
+.md-link:hover { text-decoration: underline; }
 }
 .turn-prose .md-table th:last-child, .turn-prose .md-table td:last-child { border-right: 0; }
 .turn-prose .md-table tbody tr:last-child td { border-bottom: 0; }
@@ -3624,8 +3624,6 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: -3
 .md-doc .md-ul li, .md-doc .md-ol li { margin: 3px 0; }
 .md-doc .md-ul li::marker, .md-doc .md-ol li::marker { color: var(--fg-3); }
 .md-doc .md-quote { border-left: 3px solid var(--line); padding-left: 14px; color: var(--fg-2); margin: 12px 0; }
-.md-doc .md-link { color: var(--accent); text-decoration: none; }
-.md-doc .md-link:hover { text-decoration: underline; }
 .md-doc .md-hr { border: 0; border-top: 1px solid var(--line-soft); margin: 22px 0; }
 .md-doc strong { color: var(--fg-0); font-weight: 650; }
 .md-doc .md-code {
@@ -3965,8 +3963,6 @@ button.wt-file:hover .wt-file-range, button.wt-file:hover .wt-file-count { color
 .wt-comments { list-style: none; margin: 14px 0 0; padding: 0; font-size: var(--wt-fs-ui); }
 .wt-comments li { margin: 8px 0; padding: 2px 10px; border-left: 2px solid var(--s-needs); }
 .wt-comments li.is-resolved { border-left-color: var(--fg-4); }
-.wt-comment-body .md-link { color: var(--accent); text-decoration: none; } /* 6.4:1 on --bg-1 */
-.wt-comment-body .md-link:hover { text-decoration: underline; }
 .wt-comment-body .md-p { margin: 2px 0 0; } /* was the UA's 1em */
 .wt-comment-body .md-h { margin: 6px 0 2px; font-size: inherit; font-weight: 650; color: var(--fg-0); } /* not .md-doc: demoted h5/h6 would be the UA's 0.83em/0.67em */
 .wt-comment-ts, .wt-comment-state { margin-right: 8px; color: var(--fg-2); font-size: var(--wt-fs-meta); }
