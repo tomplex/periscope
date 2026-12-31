@@ -33,6 +33,7 @@ import { BrandMark } from "../chrome/BrandMark.jsx";
 import { BRAND_MARKS } from "../chrome/brandMarks.js";
 import { PIN_EFFORTS } from "../chrome/SpawnEffortPicker.jsx";
 import { useEscape } from "../hooks/useEscape.js";
+import { useModalFocus } from "../hooks/useModalFocus.js";
 import { MODELS } from "../models.js";
 import * as prefs from "../prefs.js";
 import { PROFILES, profileQuery, sendsProfile } from "../profiles.js";
@@ -453,15 +454,16 @@ export function TargetOptions({ t, cliModels: models }) {
 
 export function LauncherModal() {
   useEscape(close, target.value != null);
+  const cardRef = useRef(null);
   const launchRef = useRef(null);
+  // Launch takes the focus, so Enter starts the preselected target at once.
+  useModalFocus(cardRef, target.value != null, launchRef);
   const [submitting, setSubmitting] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  // Focus Launch on open, so Enter starts the preselected target at once.
   useEffect(() => {
     if (target.value != null) {
       setSubmitting(false);
       setCustomizeOpen(false);
-      launchRef.current?.focus();
     }
   }, [target.value]);
 
@@ -541,7 +543,7 @@ export function LauncherModal() {
       class="launcher-modal-overlay"
       onClick={(e) => { if (e.target.id === "launcher-modal") close(); }}
     >
-      <div class="launcher-modal-card" role="dialog" aria-modal="true" aria-labelledby="launcher-modal-title">
+      <div class="launcher-modal-card" role="dialog" aria-modal="true" aria-labelledby="launcher-modal-title" tabIndex={-1} ref={cardRef}>
         <header class="launcher-modal-head">
           <h2 id="launcher-modal-title">+ New pane</h2>
           <button type="button" id="launcher-close" aria-label="Close launcher" title="close" onClick={close}>×</button>
@@ -554,6 +556,7 @@ export function LauncherModal() {
               <input
                 class="launcher-branch-search"
                 type="text"
+                aria-label="Search branches"
                 placeholder={bs.length > 1 ? `search ${bs.length} branches…` : "search branches…"}
                 value={branchQuery.value}
                 onInput={(e) => { branchQuery.value = e.target.value; }}
@@ -589,6 +592,7 @@ export function LauncherModal() {
                   class="launcher-branch-input is-active"
                   type="text"
                   placeholder="new-branch-name"
+                  aria-label="New branch name"
                   // Callback ref instead of the autoFocus attribute (Biome
                   // a11y/noAutofocus): focus the field the moment it mounts so
                   // the user can type the branch name without a second click.

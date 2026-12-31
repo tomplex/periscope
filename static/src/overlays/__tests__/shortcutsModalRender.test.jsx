@@ -2,9 +2,7 @@ import render from "preact-render-to-string";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   closeShortcutsModal,
-  nextShortcutsFocus,
   openShortcutsModal,
-  restoreFocusTarget,
   ShortcutsModal,
   shortcutsModalOpen,
 } from "../ShortcutsModal.jsx";
@@ -55,35 +53,5 @@ describe("<ShortcutsModal>", () => {
     closeShortcutsModal();
     expect(shortcutsModalOpen.value).toBe(false);
     expect(render(<ShortcutsModal />)).toBe("");
-  });
-});
-
-describe("ShortcutsModal focus management", () => {
-  it("cycles Tab focus strictly between card and close button", () => {
-    const card = { id: "card" };
-    const closeBtn = { id: "close" };
-    expect(nextShortcutsFocus(card, card, closeBtn)).toBe(closeBtn);
-    expect(nextShortcutsFocus(closeBtn, card, closeBtn)).toBe(card);
-    expect(nextShortcutsFocus(null, card, closeBtn)).toBe(closeBtn);
-  });
-
-  it("restores focus to a visible opener, falls back to the ⋯ toggle when hidden inside a menu, and skips detached openers", () => {
-    const visible = { isConnected: true, closest: () => null };
-    expect(restoreFocusTarget(visible)).toBe(visible);
-
-    const toggle = { id: "more-dd-toggle" };
-    const hiddenItem = {
-      isConnected: true,
-      closest: (sel) => {
-        if (sel === "[hidden]") return { hidden: true };
-        if (sel === ".tb-dd, .blip-col-more") return { querySelector: (q) => (q === "button[aria-expanded]" ? toggle : null) };
-        return null;
-      },
-    };
-    expect(restoreFocusTarget(hiddenItem)).toBe(toggle);
-
-    const detached = { isConnected: false, closest: () => null };
-    expect(restoreFocusTarget(detached)).toBeNull();
-    expect(restoreFocusTarget(null)).toBeNull();
   });
 });

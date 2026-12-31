@@ -16,6 +16,7 @@
 import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { useEscape } from "../hooks/useEscape.js";
+import { useModalFocus } from "../hooks/useModalFocus.js";
 import * as prefs from "../prefs.js";
 import { track } from "../track.js";
 
@@ -78,20 +79,23 @@ function Row({ c, i, onDragState }) {
       }}
     >
       <span class="commands-grip" title="drag to reorder">⋮⋮</span>
-      <input class="commands-label" value={c.label} placeholder="label" onChange={update} />
+      <input class="commands-label" value={c.label} placeholder="label" aria-label="Command name" onChange={update} />
       <input
         class="commands-exec"
         value={c.exec || ""}
         placeholder="exec (empty = bare shell)"
+        aria-label={`Command line of ${c.label}`}
         onChange={update}
       />
-      <button class="commands-del" title="delete" onClick={del}>×</button>
+      <button class="commands-del" title="delete" aria-label={`Delete ${c.label}`} onClick={del}>×</button>
     </div>
   );
 }
 
 export function CommandsModal() {
   useEscape(close, open.value);
+  const cardRef = useRef(null);
+  useModalFocus(cardRef, open.value);
 
   // Register the opener so the #open-commands button (in <Header> or
   // <BlipColumn>) drives this modal. Wired by id, the same bridge <Grid> uses for header buttons.
@@ -136,7 +140,7 @@ export function CommandsModal() {
       class="commands-modal-overlay"
       onClick={(e) => { if (e.target.id === "commands-modal") close(); }}
     >
-      <div class="commands-modal-card" role="dialog" aria-modal="true" aria-labelledby="commands-modal-title">
+      <div class="commands-modal-card" role="dialog" aria-modal="true" aria-labelledby="commands-modal-title" tabIndex={-1} ref={cardRef}>
         <header class="commands-modal-head">
           <h2 id="commands-modal-title">New-window commands</h2>
           <button type="button" id="commands-modal-close" aria-label="Close commands" title="close" onClick={close}>×</button>

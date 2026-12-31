@@ -5,33 +5,21 @@
 import { signal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { useEscape } from "../hooks/useEscape.js";
+import { useModalFocus } from "../hooks/useModalFocus.js";
 import { renderDiagram } from "../split/mermaidRender.js";
 
-// { kind: "svg", code } | { kind: "img", src, alt }, plus `from`: the element
-// that opened it, refocused on close so keyboard users land where they were.
+// { kind: "svg", code } | { kind: "img", src, alt }.
 // A diagram carries its source, not its drawn SVG: copying the host's
 // innerHTML duplicated the SVG's ids, so the copy's arrowheads bound to the
 // original's <marker>s and vanished once that host was hidden.
 export const lightbox = signal(null);
 
 export function openLightbox(item) {
-  lightbox.value = { ...item, from: typeof document === "undefined" ? null : document.activeElement };
+  lightbox.value = item;
 }
 
 export function closeLightbox() {
-  const from = lightbox.value?.from;
   lightbox.value = null;
-  // Only if it's still on the page — a card or banner that opened this and
-  // was removed underneath it shouldn't yank focus onto a detached node.
-  // preventScroll: `from` can be a stop section (tabIndex -1), whose own
-  // scrollIntoView-on-focus would otherwise snap the page back to its top.
-  if (from?.isConnected) from.focus?.({ preventScroll: true });
-}
-
-// Pure Tab trap: the dialog has exactly two focusable stops (the scroller,
-// ✕); Tab always moves to the other one.
-export function nextFocus(active, body, close) {
-  return active === close ? body : close;
 }
 
 // Pure: closing on a backdrop click needs the whole gesture on the backdrop
@@ -44,17 +32,16 @@ export function isBackdropClose(mouseDown, mouseUp, click) {
 
 export function LightboxHost() {
   const item = lightbox.value;
+  const card = useRef(null);
   const body = useRef(null);
   const svgHost = useRef(null);
-  const closeBtn = useRef(null);
   const down = useRef(false); // mousedown landed on the backdrop itself, not a drag out of the content
   const up = useRef(false); // mouseup landed on the backdrop itself, not a drag in from the content
   useEscape(closeLightbox, !!item);
+  // The scroller, not ✕: arrow keys and Page Down then scroll a big diagram.
+  useModalFocus(card, !!item, body);
   useEffect(() => {
-    if (!item) return;
-    // The scroller, not ✕: arrow keys and Page Down then scroll a big diagram.
-    body.current?.focus();
-    if (item.kind !== "svg") return;
+    if (item?.kind !== "svg") return;
     let alive = true;
     renderDiagram(item.code)
       .then(({ svg: markup }) => {
@@ -82,17 +69,11 @@ export function LightboxHost() {
   const onBackdrop = (e) => {
     if (isBackdropClose(down.current, up.current, e.target === e.currentTarget)) closeLightbox();
   };
-  // aria-modal promises focus stays in here: Tab moves between the scroller and ✕.
-  const onKeyDown = (e) => {
-    if (e.key !== "Tab") return;
-    e.preventDefault();
-    nextFocus(document.activeElement, body.current, closeBtn.current)?.focus();
-  };
   return (
-    <div class="lightbox" role="dialog" aria-modal="true" aria-label={item.kind === "img" ? "image, full size" : "diagram, full size"}
-      onKeyDown={onKeyDown}>
-      <button type="button" class="lightbox-close" ref={closeBtn} aria-label="close" onClick={closeLightbox}>✕</button>
-      <div class="lightbox-body" ref={body} tabIndex={-1} onMouseDown={onMouseDown} onMouseUp={onMouseUp} onClick={onBackdrop}>
+    <div class="lightbox" role="dialog" aria-modal="true" aria-label={item.kind === "img" ? "image, full size" : "diagram, full size"} ref={card}>
+      <button type="button" class="lightbox-close" aria-label="close" onClick={closeLightbox}>✕</button>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region needs keyboard focus */}
+      <div class="lightbox-body" ref={body} tabIndex={0} onMouseDown={onMouseDown} onMouseUp={onMouseUp} onClick={onBackdrop}>
         {item.kind === "img" ? <img src={item.src} alt={item.alt} /> : <div class="lightbox-svg" ref={svgHost} />}
       </div>
     </div>

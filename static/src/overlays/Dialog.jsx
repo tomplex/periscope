@@ -115,13 +115,14 @@ function OneDialog({ req }) {
   const className = req.type === "prompt" ? "confirm-dialog prompt-dialog" : "confirm-dialog";
 
   return (
-    <dialog ref={ref} class={className} onClick={onDialogClick}>
-      <p class="confirm-dialog-msg">{messageLines(req.message)}</p>
+    <dialog ref={ref} class={className} aria-labelledby={`confirm-dialog-msg-${req.id}`} onClick={onDialogClick}>
+      <p class="confirm-dialog-msg" id={`confirm-dialog-msg-${req.id}`}>{messageLines(req.message)}</p>
       {req.type === "prompt" && (
         <input
           ref={inputRef}
           type="text"
           class="prompt-dialog-input"
+          aria-labelledby={`confirm-dialog-msg-${req.id}`}
           autocomplete="off"
           spellcheck={false}
           value={req.defaultValue}

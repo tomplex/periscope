@@ -3,6 +3,7 @@
 // strip; the critter is at the bottom of #rail. Preserves every modal-trigger DOM
 // id (#history-link, #cleanup-btn, #settings-btn, #open-commands, #counts).
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useMenuKeys } from "../hooks/useMenuKeys.js";
 import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { openShortcutsModal } from "../overlays/ShortcutsModal.jsx";
 import { unresolvedTotal } from "../review/walkthrough.js";
@@ -24,6 +25,7 @@ function Dropdown({ id, toggleClass, toggleLabel, ariaLabel, title, children }) 
   const ref = useRef(null);
   const close = useCallback(() => setOpen(false), []);
   usePopoverDismiss(ref, open, close);
+  useMenuKeys(ref, open, close);
   return (
     <div class="tb-dd" ref={ref}>
       <button
