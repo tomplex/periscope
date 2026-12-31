@@ -3319,6 +3319,7 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
 
 .transcript { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 28px 28px; }
 .transcript-empty { color: var(--fg-3); font-size: 13px; }
+.transcript-earlier { display: block; margin: 0 auto 18px; }
 
 /* Bottom composer — the input affordance for transcript mode (terminal hidden). */
 .transcript-composer {

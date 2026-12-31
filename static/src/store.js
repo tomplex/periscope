@@ -76,18 +76,10 @@ export const lastStateAt = signal(null);
 // poll-pause flags (replace state.editingTarget / state.dragging guards):
 export const editingTarget = signal(null);
 
-// Transcript-seen flag (split-view detail). Set once a Claude pane's first
-// poll returns real turns. Currently consumed by Inspector's FilesSection as a
-// "transcript data exists for this pid" gate. The detail-mode toggle itself
-// (Transcript/Terminal) is persisted via UI prefs (detail_mode_by_pid).
-export const transcriptSeen = signal({});   // { [pid]: true }
-
-// Shared transcript messages — written by useTranscriptPoll in
-// Transcript.jsx (the kept-mounted instance for each opened Claude pid),
-// read by both TranscriptView (own messages) and Inspector's Files section
-// (selected pane's messages). One poll per selected pid; no duplicate
-// fetches. Evicted alongside transcript-host pruning in Detail.jsx.
-export const paneTranscript = signal({});   // { [pid]: { messages, sessionId } }
+// Shared transcript messages of the Claude panes opened last — written by
+// useTranscriptPoll in Transcript.jsx, read by both TranscriptView (own
+// messages) and Inspector's Files section (selected pane's messages).
+export const paneTranscript = signal({});   // { [pid]: { messages, sessionId, readTo } }
 
 // File-preview TABS (browser-style). Each pane has its own set of open
 // file tabs and a currently-active tab. The Pane's own terminal/transcript

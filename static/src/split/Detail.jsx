@@ -32,7 +32,7 @@ import { ReviewsQueue } from "../review/ReviewsQueue.jsx";
 import { Walkthrough } from "../review/Walkthrough.jsx";
 import {
   accounts, activeTarget, closeFileTab, moveTargets, openFileTab, paneActiveTab,
-  paneTabs, paneTranscript, railSelection, reviews, setActiveTab,
+  paneTabs, railSelection, reviews, setActiveTab,
   tmuxLastSaveAt, tmuxRunning, windows,
 } from "../store.js";
 import { Terminal } from "../terminal/Terminal.jsx";
@@ -47,7 +47,7 @@ import { LEAN, sideHidden } from "./panels.js";
 import { movePaneAccount } from "./Rail.jsx";
 import { ResizeHandle } from "./ResizeHandle.jsx";
 import { SessionPickers } from "./SessionPickers.jsx";
-import { TranscriptView } from "./Transcript.jsx";
+import { TranscriptView, useTranscriptPoll } from "./Transcript.jsx";
 
 // Match the modal's /api/pane cadence so the two views feel identical.
 const DETAIL_POLL_MS = 1500;
@@ -716,25 +716,18 @@ export function Detail() {
 
   const paneW = isPane ? lookupWindow(sel.slice("pane:".length)) : null;
 
-  // Keep every opened Claude transcript mounted (CSS-hidden when not active) so
-  // scroll position + expanded segments survive pane switches. Pruned to pids still live in /api/state.
-  const openedTr = useRef(new Set());
-  if (isPane && paneW?.agent === "claude") openedTr.current.add(paneW.pid);
+  const isClaude = paneW?.agent === "claude";
+  useTranscriptPoll(isClaude ? paneW.target : null, paneW?.pid);
+
+  // A transcript is built when it first shows (not behind the terminal, nor
+  // behind a file tab). From then on it stays mounted, CSS-hidden, so that its
+  // draft, scroll position and open segments survive pane switches.
+  const paneTabActive = (paneActiveTab.value[paneW?.pid] || "pane") === "pane";
+  const shownPid = isClaude && paneTabActive && computeMode(paneW) === "transcript" ? paneW.pid : null;
+  const builtTr = useRef(new Set());
+  if (shownPid) builtTr.current.add(shownPid);
   const livePids = new Set(ws.map((x) => x.pid));
-  const selMode = computeMode(paneW);
-  for (const pid of [...openedTr.current]) {
-    const isSelected = isPane && paneW?.pid === pid;
-    if (!isSelected && !livePids.has(pid)) {
-      openedTr.current.delete(pid);
-      // Evict from the shared transcript store to bound memory across
-      // long sessions where many panes have been opened.
-      if (paneTranscript.value[pid]) {
-        const { [pid]: _drop, ...rest } = paneTranscript.value;
-        paneTranscript.value = rest;
-      }
-    }
-  }
-  const trPids = [...openedTr.current];
+  for (const pid of builtTr.current) if (!livePids.has(pid)) builtTr.current.delete(pid);
 
   const showingEmpty = !sel || (isPane && !paneW) || (isReview && reviews.value !== null && !reviewRow);
 
@@ -759,18 +752,12 @@ export function Detail() {
             sig={`${reviewRow.walkthrough?.head}|${reviewRow.walkthrough?.stale_by}|${reviewRow.unresolved}|${reviewRow.comments}`} />
         )
       ) : null}
-      {trPids.map((pid) => {
+      {[...builtTr.current].map((pid) => {
         const tw = lookupWindow(pid);
-        const isSelected = isPane && paneW?.pid === pid;
-        // Transcript host visibility is gated on the "pane" tab being
-        // active too — switching to a file preview tab must hide the
-        // transcript along with the terminal.
-        const paneTabActive = (paneActiveTab.value[pid] || "pane") === "pane";
-        const shown = isSelected && paneTabActive && selMode === "transcript";
         return (
           <div key={`tr:${pid}`} class="detail-transcript-host"
-               style={shown ? "display:flex" : "display:none"}>
-            <TranscriptView target={tw?.target} pid={pid} selected={isSelected}
+               style={pid === shownPid ? "display:flex" : "display:none"}>
+            <TranscriptView target={tw?.target} pid={pid}
                             state={tw?.state} waitingFor={tw?.waiting_for}
                             spinner={tw?.spinner} />
           </div>

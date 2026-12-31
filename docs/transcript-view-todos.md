@@ -12,9 +12,11 @@ Each item below is self-contained enough to pick up in a fresh session.
   per tool), `<Composer>` (Enter-sends, screenshot paste). Markdown →
   `static/src/split/markdown.jsx` (`renderMarkdown`, incl. GFM tables).
 - **Detail wiring:** `static/src/split/Detail.jsx` — `computeMode(w)` (Transcript
-  vs Terminal), the kept-mounted transcript hosts (one per opened pane), the
+  vs Terminal), the kept-mounted transcript hosts (one per shown transcript), the
   `--detail-header-h` ResizeObserver, the terminal scroll-to-bottom button.
-- **Mode/seen state:** `static/src/store.js` — `transcriptMode`, `transcriptSeen`.
+- **What the page keeps:** `static/src/split/transcriptPolicy.js` — how a poll's
+  reply extends the held transcript, how many panes keep one, which messages are
+  built.
 - **Server:** `history/search.py:messages_from_jsonl(path)` (parse + tool pairing
   + uuid + filters), `periscope/turns.py` (`get_turns_for_pane(session,index)`,
   `session_id_for_pane`, glob-for-`<sid>.jsonl`), route `GET /api/pane/turns` in

@@ -17,7 +17,7 @@ import { Icon } from "../chrome/Icons.jsx";
 import * as prefs from "../prefs.js";
 import { fileFilterMatch, filesTouched, partitionFilesByPriority } from "../split/filesTouched.js";
 import { linearTicket } from "../split/linearTicket.js";
-import { openFileTab, paneTranscript, transcriptSeen } from "../store.js";
+import { openFileTab, paneTranscript } from "../store.js";
 import { prUrl, relTime, shortestUniqueSuffix } from "../util.js";
 
 function alertDotColor(kind) {
@@ -370,9 +370,7 @@ function FilesSection({ pid }) {
   if (!pid) return null;
   // Touched files come from the transcript when it's loaded. Pins survive
   // independently — render the section if EITHER side has anything.
-  const seen = transcriptSeen.value[pid];
-  const entry = seen ? paneTranscript.value[pid] : null;
-  const touched = (entry?.messages) ? filesTouched(entry.messages) : [];
+  const touched = filesTouched(paneTranscript.value[pid]?.messages);
   const pinnedPaths = prefs.getPinnedFiles(pid);
   if (!touched.length && !pinnedPaths.length) return null;
 
