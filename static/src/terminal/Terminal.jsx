@@ -21,7 +21,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { mountTerminal, unmountTerminal } from "./terminalCore.js";
 
-export function Terminal({ target, agent, onPaste, class: className = "modal-xterm", id }) {
+export function Terminal({ target, agent, onPaste, class: className, id }) {
   const ref = useRef(null);
   useEffect(() => {
     mountTerminal(ref.current, target, { agent, onPaste });

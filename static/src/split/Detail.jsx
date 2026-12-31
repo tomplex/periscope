@@ -12,10 +12,8 @@
 // detail.js sameMount). `activeTarget` is set BEFORE any short-circuit so the
 // shared paste handler always targets the current selection.
 //
-// CSS contract preserved verbatim: detail-pane/-header/-body, detail-xterm,
-// detail-side, detail-empty,
-// hsep, header-pr/-linear/-ci/-git/-api-error, side-section/-label/-pending/
-// -prompt/-mono. No class renamed.
+// CSS contract: detail-pane/-header/-body, detail-xterm, detail-side,
+// detail-empty, hsep, header-pr/-linear/-ci/-git/-api-error.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { accountLabel, multiAccount } from "../accounts.js";
 import { fmtCpu, fmtMem } from "../chrome/resources.js";
