@@ -9,6 +9,9 @@
 @import url('fonts/fonts.css');
 
 :root {
+  color-scheme: dark;
+  accent-color: var(--accent);
+
   /* Surfaces — cool neutral gray (low chroma, slight blue cast) */
   --bg-0: oklch(0.235 0.007 250);     /* page */
   --bg-1: oklch(0.282 0.008 250);     /* card */
@@ -3668,7 +3671,7 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: -3
 
 /* task lists (both skins) */
 li.md-task { list-style: none; margin-left: -20px; }
-li.md-task input { vertical-align: middle; margin-right: 6px; accent-color: var(--accent); }
+li.md-task input { vertical-align: middle; margin-right: 6px; }
 
 /* lezer classHighlighter token palette — One-Dark, matches the
    PREVIEW_HIGHLIGHT colors used by CodeMirror source view. tok-punctuation
@@ -4035,8 +4038,10 @@ button.wt-file:hover .wt-file-range, button.wt-file:hover .wt-file-count { color
 .rq-sort.is-active { color: var(--fg-1); }
 .rq-sort-dir { margin-left: 4px; font-size: 10px; }
 .rq-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.rq-row.is-merged { opacity: .55; }
-.rq-open { font: inherit; background: none; border: 0; color: var(--fg-1); cursor: pointer; padding: 0; text-decoration: underline dotted; }
+.rq-actions .rq-note { display: block; margin-top: 4px; white-space: normal; }
+.rq-row.is-merged :is(td, .rq-open) { color: var(--fg-3); }
+.rq-open { font: inherit; text-align: left; background: none; border: 0; color: var(--fg-1); cursor: pointer; padding: 0; text-decoration: underline dotted; }
+.rq-actions { white-space: nowrap; }
 .rq-actions button { margin-right: 6px; }
 /* Refs in the queue are mono like the pane pill / detail header
    ones (THI-442). In a table of plain text, fg-1 didn't read as clickable, so a
@@ -4048,7 +4053,7 @@ a.rq-pr-link { color: var(--accent); }
 a.rq-pr-link:hover, .rq-linear:hover { text-decoration: underline; }
 .rq-search {
   width: 240px; box-sizing: border-box;
-  font: inherit; font-size: 12px; color: var(--fg-1); color-scheme: dark;
+  font: inherit; font-size: 12px; color: var(--fg-1);
   background: var(--bg-1); border: 1px solid var(--line-soft); border-radius: var(--r-sm);
   padding: 3px 8px;
 }
