@@ -732,7 +732,8 @@ export function Detail() {
   const showingEmpty = !sel || (isPane && !paneW) || (isReview && reviews.value !== null && !reviewRow);
 
   return (
-    <section id="detail">
+    <main id="detail">
+      <h1 class="sr-only">{paneW ? paneLabel(paneW) : "periscope"}</h1>
       {!tmuxRunning.value && !showingEmpty && <TmuxStoppedBanner />}
       {showingEmpty ? (
         <EmptyDetail />
@@ -763,6 +764,6 @@ export function Detail() {
           </div>
         );
       })}
-    </section>
+    </main>
   );
 }

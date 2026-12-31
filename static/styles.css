@@ -3276,6 +3276,8 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0;
    visible in transcript mode. Kept mounted (one per opened pane) so scroll +
    expand survive pane switches. */
 #detail { position: relative; }
+/* The page's heading, for a screen reader: the rail and the tab name the pane. */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #detail-pane-header { position: relative; z-index: 2; }
 .detail-transcript-host {
   position: absolute;
