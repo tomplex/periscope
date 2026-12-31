@@ -930,6 +930,20 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
 @media (prefers-reduced-motion: reduce) {
   .brand-cursor { animation: none; }
   *, *::before, *::after { transition-duration: 0.001s !important; }
+/* ─── High contrast (forced colors) ──────────────────────────
+   The system drops backgrounds and shadows, which are all that a blip and a
+   usage bar are made of. The shapes stay, in the system's own colours. */
+
+@media (forced-colors: active) {
+  .blip {
+    --s-needs: CanvasText; --s-danger: CanvasText; --s-done: CanvasText; --s-working: CanvasText;
+    --s-idle: CanvasText; --s-shell: CanvasText; --fg-2: CanvasText;
+  }
+  .blip::after, .usage-item-bar { forced-color-adjust: none; }
+  .usage-item-bar { background: Canvas; box-shadow: 0 0 0 1px CanvasText; }
+  .usage-item-bar .usage-item-fill { background: Highlight; }
+}
+
   /* Row-enter animations too — the transition clamp above doesn't cover
      keyframes, and enter motion is the one thing that would still move. */
   .attn-row, .rail-row, .next-card, .pane-menu { animation: none !important; }
