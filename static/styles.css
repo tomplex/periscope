@@ -642,11 +642,6 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
   vertical-align: -0.15em;
 }
 
-/* ─── Main scroll region ─────────────────────────────────────── */
-
-main {
-  padding: 8px 20px 48px;
-}
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--bg-3); border-radius: 4px; }
