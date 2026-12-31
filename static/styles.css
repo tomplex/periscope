@@ -5,9 +5,8 @@
    (.card, .cards, .session-group, .stream-*) were removed when grid was
    retired. */
 
-/* Every webfont Settings → Fonts offers (static/src/fonts.js). One CSS
-   request; a face's files download only once text uses it. */
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600;700&family=Hanken+Grotesk:wght@300..700&family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+/* The webfonts come from periscope itself: the first view waits for this file. */
+@import url('fonts/fonts.css');
 
 :root {
   /* Surfaces — cool neutral gray (low chroma, slight blue cast) */
