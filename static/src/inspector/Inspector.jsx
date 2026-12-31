@@ -422,7 +422,7 @@ function FilesSection({ pid }) {
 
   return (
     <section class="modal-side-section modal-side-files">
-      <h4>Files</h4>
+      <h2>Files</h2>
       <input
         class="files-filter"
         aria-label="Filter files"
@@ -493,17 +493,17 @@ export function Inspector({ data, onRefresh, containerId, containerClass, idPref
   return (
     <aside id={containerId} class={containerClass}>
       <section class="modal-side-section">
-        <h4>Linked</h4>
+        <h2>Linked</h2>
         <PrCard data={data} onLinkAsk={onLinkAsk} />
         <LinearCard data={data} onLinkAsk={onLinkAsk} />
       </section>
       <section class="modal-side-section modal-side-notes">
-        <h4>Notes</h4>
+        <h2>Notes</h2>
         <NotesEditor key={pid} pid={pid} idPrefix={idPrefix} onRefresh={onRefresh} />
       </section>
       <FilesSection pid={pid} />
       <section class="modal-side-section modal-side-activity">
-        <h4>Activity</h4>
+        <h2>Activity</h2>
         <ActivitySection data={data} streamRef={streamRef} />
       </section>
     </aside>

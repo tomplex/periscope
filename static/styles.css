@@ -648,7 +648,7 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
   border-bottom: 1px solid var(--line-soft);
 }
 .modal-side-section:last-child { border-bottom: 0; }
-.modal-side-section h4 {
+.modal-side-section h2 {
   margin: 0 0 8px;
   font-size: 10.5px;
   font-weight: 600;
