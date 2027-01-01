@@ -196,6 +196,8 @@ def build_state() -> dict:
     from periscope.channels import recent_alerts
 
     walls = usage.walls()
+    usage_plan = cached_plan_usage()
+    has_live_plan = any(a["available"] for a in usage_plan.values())
     blob = {
         "windows": result,
         "projects": projects_view,
@@ -203,8 +205,10 @@ def build_state() -> dict:
         "tracks": tracks_view,
         "alerts": recent_alerts(windows),
         "ts": int(time.time()),
-        "usage": cached_claude_usage(),
-        "usage_plan": cached_plan_usage(),
+        # The pill shows this estimate only while no account has live meters,
+        # and it costs a read of every recent transcript.
+        "usage": {"available": False} if has_live_plan else cached_claude_usage(),
+        "usage_plan": usage_plan,
         # Google quota from `agy usage`: its own key, because everything that
         # reads usage_plan (routing, alerts, the mascot) treats it as Claude accounts.
         "usage_antigravity": cached_antigravity_usage(),

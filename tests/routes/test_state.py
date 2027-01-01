@@ -29,6 +29,22 @@ def test_state_empty(client, mocker, clean_state):
     assert "usage" in body
 
 
+def test_state_estimates_usage_from_transcripts_only_without_live_plan_usage(client, mocker, clean_state):
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    estimate = _patch(mocker, "cached_claude_usage", return_value={"available": True, "messages": 3})
+    dead = {"available": False}
+    live = {"available": True, "meters": {"week_all": {"percent": 5}}}
+
+    _patch(mocker, "cached_plan_usage", return_value={"default": live, "b": dead})
+    assert client.get("/api/state").json()["usage"] == {"available": False}
+    estimate.assert_not_called()
+
+    _patch(mocker, "cached_plan_usage", return_value={"default": dead, "b": dead})
+    assert client.get("/api/state").json()["usage"] == {"available": True, "messages": 3}
+
+
 def test_state_offers_only_the_agents_a_pane_can_run(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
@@ -281,7 +297,7 @@ def test_state_merges_narrator_status_lines(client, mocker, clean_state, fresh_a
     # ~/.claude/projects and spawns a real OAuth HTTP thread (same patches
     # as test_state_empty / test_state_with_window).
     _patch(mocker, "cached_claude_usage", return_value={})
-    _patch(mocker, "cached_plan_usage", return_value=None)
+    _patch(mocker, "cached_plan_usage", return_value={})
     _patch(
         mocker,
         "build_window_view",
@@ -320,7 +336,7 @@ def test_state_merges_status_rail_when_present(client, mocker, clean_state, fres
     _patch(mocker, "all_projects", return_value={})
     # Hermeticity: same usage patches as test_state_merges_narrator_status_lines.
     _patch(mocker, "cached_claude_usage", return_value={})
-    _patch(mocker, "cached_plan_usage", return_value=None)
+    _patch(mocker, "cached_plan_usage", return_value={})
     _patch(
         mocker,
         "build_window_view",
