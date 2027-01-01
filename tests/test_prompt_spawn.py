@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from periscope import agent_processes, prompt_spawn, store, tmux, usage, window_view
+from periscope import agent_processes, prompt_spawn, store, tmux, usage
 from periscope.launch_policy import Launch
 from tests.conftest import needs_tmux
 
@@ -613,10 +613,9 @@ def test_spawn_codex_pastes_after_the_startup_dialogs_and_saves_its_session(
     bracketed_paste.assert_called_once_with("@7", "one\ntwo")
     assert [c.args for c in tmux_checked.call_args_list] == [("send-keys", "-t", "@7", "Enter")]
     find.assert_called_with(4242)
-    # The card's state needs a session that window_view trusts.
     saved = fresh_activity_db.get_agent_session("%9")
     assert (saved.provider, saved.session_id, saved.session_path) == ("codex", SID, "/tmp/rollout.jsonl")
-    assert saved.evidence in window_view._TRUSTED_CODEX_BINDING_EVIDENCE
+    assert saved.evidence == "launch-explicit"
 
 
 @pytest.mark.parametrize("screen", ["early", "trust", "hooks"])

@@ -344,7 +344,11 @@ def get_agent_session(
         return session_binding_db.get_binding(_conn(), pane_id)
 
 
-def save_agent_session(binding: session_binding_db.AgentSessionBinding) -> None:
+def bind_codex_session(pane_id: str, session_id: str, session_path: str, evidence: str) -> None:
+    """Record that `pane_id` runs the Codex session `session_id`, in place of the pane's earlier binding."""
+    binding = session_binding_db.AgentSessionBinding(
+        pane_id, "codex", session_id, session_path, int(time.time()), evidence
+    )
     with _LOCK:
         c = _conn()
         session_binding_db.upsert_binding(c, binding)

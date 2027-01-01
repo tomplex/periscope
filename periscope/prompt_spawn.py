@@ -17,7 +17,7 @@ import uuid
 from collections.abc import Callable
 from typing import TypedDict, TypeVar
 
-from periscope import activity, agent_processes, config, session_binding_db, store, tracks, usage
+from periscope import activity, agent_processes, config, store, tracks, usage
 from periscope import tmux as tmux_mod
 from periscope.log import log
 from periscope.panes import antigravity_composer_shown, codex_composer_ready, note_action, note_focus
@@ -200,16 +200,7 @@ async def spawn_codex_with_prompt(
     if found:
         session_id, session_path = found
         spawned["session_id"] = session_id
-        activity.save_agent_session(
-            session_binding_db.AgentSessionBinding(
-                pane_id=spawned["pane_id"],
-                provider="codex",
-                session_id=session_id,
-                session_path=session_path,
-                updated_at=int(time.time()),
-                evidence="launch-explicit",
-            )
-        )
+        activity.bind_codex_session(spawned["pane_id"], session_id, session_path, "launch-explicit")
     return spawned
 
 

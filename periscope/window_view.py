@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from periscope import activity, session_status
+from periscope import activity, session_binding_db, session_status
 from periscope.agent_processes import agent_process_for_pane
 from periscope.channels import channel_state_for
 from periscope.codex_sessions import codex_home
@@ -70,7 +70,6 @@ _view_cache: dict[tuple[str, str], dict] = {}
 
 _QUIET_STATES = ("idle", "shell")
 CODEX_UNKNOWN_GRACE_S = 5
-_TRUSTED_CODEX_BINDING_EVIDENCE = frozenset({"resume-explicit", "rollout-fallback", "launch-explicit"})
 
 
 @dataclass(frozen=True)
@@ -95,7 +94,7 @@ def _codex_observation(pane_id: str, codex_live: bool | None) -> _CodexObservati
     if (
         binding is None
         or binding.provider != "codex"
-        or binding.evidence not in _TRUSTED_CODEX_BINDING_EVIDENCE
+        or binding.evidence not in session_binding_db.TRUSTED_CODEX_EVIDENCE
         or not binding.session_path
     ):
         return None

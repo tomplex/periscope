@@ -195,43 +195,29 @@ def _window_new_plain(
     }
 
 
-def _codex_binding(session_id: str):
+def _codex_binding(session_id: str) -> str | None:
+    """The pane that runs the Codex session `session_id` now, or None."""
     with sqlite3.connect(str(config.ACTIVITY_DB), timeout=2.0) as conn:
         session_binding_db.ensure_schema(conn)
         conn.execute(
             "DELETE FROM agent_sessions WHERE provider='codex' AND evidence='launch-pending' AND updated_at < ?",
             (int(time.time()) - 30,),
         )
-        row = conn.execute(
-            "SELECT pane_id FROM agent_sessions WHERE provider='codex' AND session_id=? AND evidence='resume-explicit'",
+        rows = conn.execute(
+            "SELECT pane_id, evidence FROM agent_sessions WHERE provider='codex' AND session_id=?",
             (session_id,),
-        ).fetchone()
-    if not row:
+        ).fetchall()
+    # A closed pane keeps its row, so a session that ran in two panes has two.
+    panes = {pane_id for pane_id, evidence in rows if evidence in session_binding_db.TRUSTED_CODEX_EVIDENCE}
+    if not panes:
         return None
-    pane_id = row[0]
-    live = next(
-        (w for w in list_windows() if w.get("pane_id") == pane_id),
-        None,
-    )
-    if not live:
-        return None
-    is_codex = live.get("agent") == "codex" or (
-        agent_processes.agent_process_for_pane(pane_id, live.get("pane_pid")) == "codex"
-    )
-    return pane_id if is_codex else None
-
-
-def _write_resume_binding(pane_id: str, session_id: str, path: str) -> None:
-    activity.save_agent_session(
-        session_binding_db.AgentSessionBinding(
-            pane_id=pane_id,
-            provider="codex",
-            session_id=session_id,
-            session_path=path,
-            updated_at=int(time.time()),
-            evidence="resume-explicit",
-        )
-    )
+    for w in list_windows():
+        pane_id = w.get("pane_id")
+        if pane_id in panes and (
+            w.get("agent") == "codex" or agent_processes.agent_process_for_pane(pane_id, w.get("pane_pid")) == "codex"
+        ):
+            return pane_id
+    return None
 
 
 def _delete_resume_binding(pane_id: str) -> None:
@@ -268,7 +254,7 @@ def _window_new_codex_resume(
     pane_id = tmux("display-message", "-t", result["target"], "-p", "#{pane_id}").strip()
     if not pane_id:
         raise HTTPException(500, "could not resolve pane for Codex resume")
-    _write_resume_binding(pane_id, resume_id, str(meta.path))
+    activity.bind_codex_session(pane_id, resume_id, str(meta.path), "resume-explicit")
     cmd = shlex.join(config.build_agent_command("codex", cwd=result["cwd"], resume_id=resume_id))
     time.sleep(0.1)
     ok, message = _tmux_mutate("send-keys", "-t", result["target"], cmd, "Enter")
