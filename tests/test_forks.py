@@ -123,8 +123,8 @@ def test_a_slow_build_is_logged_with_its_steps_and_top_forkers(caplog):
     for _ in range(3):
         _popen("git", "-C", "/r", "status")
     with caplog.at_level(logging.WARNING, logger="periscope"):
-        forks.record_build(3.4, {"panes": 0.3, "assembly": 3.08})
-    assert "3.4 s (panes 0.3, assembly 3.1; load " in caplog.text
+        forks.record_build(3.4, {"pane views": 0.3, "stores": 3.08})
+    assert "3.4 s (pane views 0.3, stores 3.1; load " in caplog.text
     assert "git status" in caplog.text
 
 

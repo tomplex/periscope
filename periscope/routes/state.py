@@ -123,10 +123,10 @@ def build_state() -> dict:
             built = list(pool.map(lambda w: context.copy().run(_safe_build, w, now_ts), windows))
     else:
         built = []
-    viewed = time.monotonic()
 
     result = [view for view, _ in built]
     annotate_cost_pressure(result)
+    viewed = time.monotonic()
 
     # Memory and CPU per group. Each row's pane_pid roots its pane's group;
     # None when the snapshot failed.
@@ -198,6 +198,7 @@ def build_state() -> dict:
     # Reuses `windows` above rather than re-running the tmux fan-out.
     from periscope.channels import recent_alerts
 
+    stored = time.monotonic()
     walls = usage.walls()
     usage_plan = cached_plan_usage()
     has_live_plan = any(a["available"] for a in usage_plan.values())
@@ -263,7 +264,8 @@ def build_state() -> dict:
             "window list": listed - started,
             "git and pids": resolved - listed,
             "pane views": viewed - resolved,
-            "assembly": done - viewed,
+            "stores": stored - viewed,
+            "usage and settings": done - stored,
         },
     )
     # What this poll cost and how often the hub pushes one (forks.py) — the
