@@ -1,11 +1,11 @@
 name: ci-retry
 
-# GitHub sometimes gives the macOS pytest job no runner: after 15 minutes it
-# cancels the job before its first step ("The job was not acquired by Runner of
-# type hosted"). No test ran, so re-run it, up to 3 attempts in all.
+# GitHub sometimes gives a macOS job no runner: after 15 minutes it cancels the
+# job before its first step ("The job was not acquired by Runner of type
+# hosted"). Nothing ran, so re-run it, up to 3 attempts in all.
 on:
   workflow_run:
-    workflows: [ci]
+    workflows: [ci, release]
     types: [completed]
 
 permissions:
@@ -21,6 +21,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RUN_ID: ${{ github.event.workflow_run.id }}
+      WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
       BRANCH: ${{ github.event.workflow_run.head_branch }}
     steps:
       - name: Re-run a job that no runner took
@@ -30,7 +31,7 @@ jobs:
               --jq '[.jobs[] | select(.conclusion == "cancelled" and ((.steps // []) | length) == 0)] | length')
             [ "$unstarted" -gt 0 ] || exit 0
             # A newer push supersedes this run; a re-run would cancel its CI (concurrency group).
-            latest=$(gh run list --workflow ci.yml --branch "$BRANCH" --limit 1 --json databaseId --jq '.[0].databaseId')
+            latest=$(gh run list --workflow "$WORKFLOW_ID" --branch "$BRANCH" --limit 1 --json databaseId --jq '.[0].databaseId')
             [ "$latest" = "$RUN_ID" ] || exit 0
             echo "A job got no runner: re-running run $RUN_ID"
             gh run rerun "$RUN_ID" --failed
