@@ -279,7 +279,9 @@ review, the trust of a fork's folder), the start fails and presses no key: open
 Codex once in a terminal, answer, and start again.
 
 Codex panes show `working`, `idle` and the derived `done`. Anything ambiguous
-is `unknown` and never fires a completion alert. They get the live terminal
+is `unknown` and never fires a completion alert. After `/new` or `/clear`, or
+when you start `codex` again in a pane, the card shows `unknown` if the hook
+below is trusted, and else the state of the earlier session. They get the live terminal
 only - no transcript, MCP tools, plan usage, narrator or auto-rename.
 
 `bin/periscope install-hook` writes periscope's hook definition to

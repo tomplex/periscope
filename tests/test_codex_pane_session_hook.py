@@ -1,10 +1,14 @@
+import contextlib
 import io
 import json
 import os
 import sqlite3
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 import codex_pane_session_hook as hook
 from periscope import session_binding_db
@@ -105,19 +109,54 @@ def test_even_valid_different_session_cannot_overwrite_before_evidence_gate(tmp_
         assert binding.evidence == "codex-hook-unverified"
 
 
-def test_a_hook_event_keeps_the_evidence_of_a_session_periscope_started(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("session", "evidence"),
+    [
+        # A subagent's event has the root's session id and the subagent's own rollout.
+        ("root", "launch-explicit"),
+        # After `/new`, `/clear` or another `codex` in the pane, no card state is better than the old session's.
+        ("other", "codex-hook-unverified"),
+    ],
+)
+def test_a_hook_event_keeps_a_started_sessions_binding_until_the_pane_runs_another(
+    tmp_path, monkeypatch, session, evidence
+):
     home = tmp_path / "codex"
     monkeypatch.setenv("CODEX_HOME", str(home))
-    event = hook.parse_payload(io.StringIO(_payload("Stop", "root", _rollout(home, "root"))))
+    event = hook.parse_payload(io.StringIO(_payload("UserPromptSubmit", session, _rollout(home, session))))
     assert event is not None
     db = tmp_path / "db.sqlite"
-    started = session_binding_db.AgentSessionBinding("%1", "codex", "root", event.session_path, 1, "launch-explicit")
+    started = session_binding_db.AgentSessionBinding("%1", "codex", "root", "/started.jsonl", 1, "launch-explicit")
     with sqlite3.connect(db) as conn:
         session_binding_db.ensure_schema(conn)
         session_binding_db.upsert_binding(conn, started)
     hook.record(event, pane_id="%1", db_path=db)
     with sqlite3.connect(db) as conn:
-        assert session_binding_db.get_binding(conn, "%1").evidence == "launch-explicit"
+        assert session_binding_db.get_binding(conn, "%1") == replace(started, evidence=evidence)
+
+
+def test_no_start_is_saved_between_the_hooks_read_and_its_write(tmp_path, monkeypatch):
+    home = tmp_path / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    event = hook.parse_payload(io.StringIO(_payload("UserPromptSubmit", "root", _rollout(home, "root"))))
+    assert event is not None
+    db = tmp_path / "db.sqlite"
+    started = session_binding_db.AgentSessionBinding("%1", "codex", "root", event.session_path, 1, "launch-explicit")
+    read = session_binding_db.get_binding
+
+    def start_between_read_and_write(conn, pane_id):
+        current = read(conn, pane_id)
+        # periscope's save waits up to its own timeout. Here it does not wait, so a held lock refuses it.
+        with contextlib.suppress(sqlite3.OperationalError), contextlib.closing(sqlite3.connect(db, timeout=0)) as other:
+            session_binding_db.upsert_binding(other, started)
+            other.commit()
+            saved.append(started)
+        return current
+
+    saved: list[session_binding_db.AgentSessionBinding] = []
+    monkeypatch.setattr(session_binding_db, "get_binding", start_between_read_and_write)
+    hook.record(event, pane_id="%1", db_path=db)
+    assert saved == []
 
 
 def test_subprocess_is_silent_always_zero_and_bootstraps_legacy_db(tmp_path):
