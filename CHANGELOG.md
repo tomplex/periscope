@@ -3,6 +3,26 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.16.1 — 2027-01-01
+
+Three fixes for things that went wrong in the background.
+
+- **Fewer outdated status lines.** When the AI wrote a status that was a little
+  too long, periscope threw it away, and the pane kept its old line until a
+  later try. The same happened to the short text in the rail, which then showed
+  the cut start of the longer status. Both now appear. Point at the status in a
+  pane's header to read all of it, also where the lean layout cuts it.
+- **The dashboard no longer stops every 30 seconds.** With long Claude
+  sessions, the state of the panes could stand still for about four seconds
+  each time, because periscope read all recent transcripts to estimate your
+  usage. It now makes that estimate in the background, and only when it cannot
+  get your plan usage.
+- **No morning poke without a 5-hour limit.** An account that has no 5-hour
+  limit, such as one on the Ultra plan, no longer gets the message at 08:00.
+  There was no 5-hour window to open, so the tooltip of the account said "not
+  anchored" each day. The tooltip also no longer shows the result of a poke that
+  is older than a day.
+
 ## v0.16.0 — 2026-12-30
 
 The page is faster with long sessions, works from the keyboard, and is easier
