@@ -628,6 +628,12 @@ describe("delegation lineage placement", () => {
     expect(html.indexOf("header-lineage")).toBeLessThan(html.indexOf("header-status"));
   });
 
+  it("gives the whole status in the header's tooltip, because the lean layout cuts it", () => {
+    const w = paneWin({ pid: "p1", index: 0, target: "managed:0", name: "porter", pane_id: "%1",
+                        status_line: "porting the mover", status_at: Math.floor(Date.now() / 1000) - 120 });
+    expect(render(<PaneHeader w={w} />)).toMatch(/title="porting the mover \(as of .+ ago\)"/);
+  });
+
   it("still names a spawner that has exited, marked inert", () => {
     // Leads exit: the only real lineage on the dev box was a 3-link chain
     // whose MIDDLE pane was already dead. Hiding it then erases exactly

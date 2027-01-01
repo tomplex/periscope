@@ -294,7 +294,7 @@ export function PaneHeader({ w }) {
       {w.status_line && (
         <span
           class="header-status"
-          title={w.status_at ? `as of ${relTime(w.status_at)} ago` : undefined}
+          title={w.status_at ? `${w.status_line} (as of ${relTime(w.status_at)} ago)` : w.status_line}
         >{w.status_line}</span>
       )}
     </header>

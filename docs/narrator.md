@@ -29,6 +29,14 @@ Invariants worth knowing before touching it:
 - **A rejected API key turns the narrator off until a restart.** The key is
   read once at start, so after one 401 each later call would fail too. Without
   the stop, 5 panes retry every 30s and each one logs a traceback.
+- **The prompt asks for shorter texts than the parser accepts.** Haiku sometimes
+  goes over the length it is asked for, and the line is still good; the page clips
+  or wraps it. In a sample of 240 prompts without the arc, branch and track, 8% of
+  the `status` texts were over 72 characters (the longest had 90), and 16% of the
+  `rail` texts were over 28 (the longest had 43). The parser takes up to 120 and 60.
+  A longer `rail` is dropped. A longer `status` rejects the answer: the log gives
+  the reason, the length and the first 200 characters, the pane keeps its previous
+  status, and the next tick tries again.
 - **Regeneration is session-id-first, size-second.** `/clear` mints a new
   smaller JSONL; a pure "grew" check would freeze the pre-clear status
   forever. Placeholder rows (`session_id` NULL, written by rename-route

@@ -44,8 +44,11 @@ from periscope.turns import jsonl_for_session, session_id_for_pane
 MIN_INTERVAL_S = 90
 MAX_PER_TICK = 5
 RENAME_COOLDOWN_S = 1800
-STATUS_MAX_LEN = 72
-RAIL_MAX_LEN = 28
+# Haiku sometimes goes over the length it is asked for, and the line is still good.
+STATUS_ASKED_LEN = 72
+STATUS_MAX_LEN = 120
+RAIL_ASKED_LEN = 28
+RAIL_MAX_LEN = 60
 GOAL_MAX_LEN = 120
 ARC_MAX = 6  # status lines kept as thread-divergence evidence
 
@@ -108,26 +111,24 @@ def pick_regenerations(candidates: list[tuple[int, str]], *, cap: int = MAX_PER_
     return [pane_id for _, pane_id in sorted(candidates)[:cap]]
 
 
-def parse_response(raw: str) -> NarratorResult | None:
+def parse_response(raw: str) -> NarratorResult:
     """Model output is an external boundary — the ONLY defensive parsing
-    in this module. None means: keep the previous status, retry next tick
-    naturally. A non-string name drops just the name (→ keep current), and a
-    bad rail drops just the rail — never the status."""
+    in this module. ValueError says why the answer is unusable: keep the
+    previous status, retry next tick naturally. A non-string name drops just
+    the name (→ keep current), and a bad rail drops just the rail — never the
+    status."""
     cleaned = raw.strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.MULTILINE)
-    try:
-        d = json.loads(cleaned)
-    except ValueError:
-        return None
+    d = json.loads(cleaned)
     if not isinstance(d, dict):
-        return None
+        raise ValueError("not an object")
     status = d.get("status")
-    if not isinstance(status, str):
-        return None
+    if not isinstance(status, str) or not status.strip():
+        raise ValueError("no status text")
     status = status.strip()
-    if not status or len(status) > STATUS_MAX_LEN:
-        return None
+    if len(status) > STATUS_MAX_LEN:
+        raise ValueError(f"status has {len(status)} characters")
     name = d.get("name")
     name = name.strip() or None if isinstance(name, str) else None
     rail = d.get("rail")
@@ -318,7 +319,7 @@ def build_narrator_prompt(
         "a one-line status for a dashboard of many such panes.",
         "",
         "Write the status under these rules:",
-        f"  - Max {STATUS_MAX_LEN} characters.",
+        f"  - Max {STATUS_ASKED_LEN} characters.",
         "  - Present-progressive, e.g. 'fixing flaky reconcile test in tmux_mirror'.",
         "  - Concept-level: what is being accomplished, not which file is open.",
         "    e.g. 'migrating usage scrape to OAuth endpoint', not 'editing usage.py'.",
@@ -328,7 +329,7 @@ def build_narrator_prompt(
         "",
         "Also write `rail`: an ultra-short cut of the status for a narrow",
         "sidebar row, rendered directly under the window name. Rules:",
-        f"  - Max {RAIL_MAX_LEN} characters.",
+        f"  - Max {RAIL_ASKED_LEN} characters.",
         "  - Lead with the current action, e.g. 'comparing lookup hit rates'.",
         f"  - The name '{window_name}' sits right above it — never repeat that",
         "    name's concept; give the differentiating detail instead.",
@@ -592,9 +593,16 @@ def _generate(
             agent=source.agent,
         )
     )
-    result = parse_response(raw)
-    if result is None:
-        log.warning("narrator: unparseable response for %s; keeping previous status", pane_id)
+    try:
+        result = parse_response(raw)
+    except ValueError as e:
+        log.warning(
+            "narrator: rejected the answer for %s (%s; %d characters: %.200r); keeping previous status",
+            pane_id,
+            e,
+            len(raw),
+            raw,
+        )
         return
     # A parse that drops `goal` (None) carries the previous one forward — never
     # wipe the thread memory on a single bad/omitted field.
