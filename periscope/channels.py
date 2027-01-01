@@ -1992,8 +1992,9 @@ async def _run_mcp_for_pane(
                     break
                 try:
                     msg = JSONRPCMessage.model_validate_json(line.decode())
-                    # A newer client asks this before `initialize`, which it uses after
-                    # any plain error. The SDK logs 31 validation errors for it.
+                    # shortcut: the MCP SDK 1.x does not know this request and logs a page of
+                    # validation errors, delete this branch with the move to 2.x. After a
+                    # plain error the client uses `initialize`.
                     if isinstance(msg.root, types.JSONRPCRequest) and msg.root.method == "server/discover":
                         refusal = types.JSONRPCError(
                             jsonrpc="2.0",
