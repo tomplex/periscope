@@ -2410,6 +2410,8 @@ def test_codex_composer_ready_only_after_the_startup_dialogs(screen, ready):
     # The early screen draws the same composer, and an Enter in the trust dialog that follows it trusts the folder.
     content = (_AGY_FIXTURES.parents[1] / "codex" / "0.180.0" / f"{screen}.txt").read_text()
     assert codex_composer_ready(content) is ready
+    # At the `ultra` effort the composer's glyph is `»`.
+    assert codex_composer_ready(content.replace("›", "»")) is ready
 
 
 def test_antigravity_state_ignores_a_spinner_far_above_the_composer():
