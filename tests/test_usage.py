@@ -166,7 +166,7 @@ def test_a_read_that_never_finishes_does_not_block_the_next_one(monkeypatch, cle
     monkeypatch.setattr(usage, "_bg", lambda name, fn, *a: spawned.append(name))
     now = usage.time.time()
     usage.cached_plan_usage()
-    monkeypatch.setattr(usage.time, "time", lambda: now + usage.HEADROOM_READ_LIMIT_S + 1)
+    monkeypatch.setattr(usage.time, "time", lambda: now + usage.HEADROOM_RETRY_S + 1)
     usage.cached_plan_usage()
     assert spawned == ["headroom-usage", "headroom-usage"]
 

@@ -42,7 +42,7 @@ HEADROOM_URL = "http://127.0.0.1:17380"
 HEADROOM_REFRESH_S = 15.0
 # The next read starts this long after one that has not finished: the 2 s
 # timeout bounds each socket read, not the whole read.
-HEADROOM_READ_LIMIT_S = 30.0
+HEADROOM_RETRY_S = 30.0
 # A reading older than two of Headroom's refetches is no reading: its fetch is
 # failing, or periscope's copy is old because no dashboard asked for hours.
 HEADROOM_STALE_S = 600
@@ -96,7 +96,7 @@ def _headroom_usage() -> dict:
     the previous one stored."""
     with _headroom_lock:
         if time.time() >= _headroom["next_at"]:
-            _headroom["next_at"] = time.time() + HEADROOM_READ_LIMIT_S
+            _headroom["next_at"] = time.time() + HEADROOM_RETRY_S
             _bg("headroom-usage", _refresh_headroom)
         return _headroom["data"] or {}
 
