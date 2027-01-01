@@ -2,8 +2,9 @@
 
 One background loop computes the full /api/state blob on the server's own
 clock and fans it out to every /ws/state subscriber, replacing N browser tabs
-each polling independently. The loop is demand-gated: it computes nothing while
-no client is subscribed, so an idle dashboard costs less than the old poll.
+each polling independently. The loop is demand-gated: it builds no state while
+no client is subscribed, so an idle dashboard costs less than the old poll. It
+still keeps the plan usage fresh, because agents launch with no dashboard open.
 
 Latency note: the steady tick is deliberately modest. Slice 2 kicks an
 immediate tick on tmux structural events (window add/close/rename) so changes
@@ -16,7 +17,7 @@ import json
 import time
 from collections.abc import Callable
 
-from periscope import forks
+from periscope import forks, usage
 from periscope.log import log
 
 # Self-throttled: each cycle computes, then sleeps this long, then repeats — so
@@ -122,7 +123,9 @@ async def _run_loop(loop: asyncio.AbstractEventLoop, build_state: Callable[[], d
     last_at: float | None = None
     while True:
         if not _subscribers:
-            # Nobody watching: compute nothing. Wait for a subscriber (or kick).
+            # Nobody watching: build no state. Wait for a subscriber (or kick).
+            # A launch still needs a fresh reading: this starts one when it is due.
+            usage.headroom_usage()
             last_at = None
             _wake.clear()
             with contextlib.suppress(asyncio.TimeoutError):

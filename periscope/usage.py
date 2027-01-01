@@ -93,7 +93,7 @@ def _refresh_headroom() -> None:
         _headroom.update(next_at=time.time() + HEADROOM_REFRESH_S, data=data, fails=fails, missing=missing)
 
 
-def _headroom_usage() -> dict:
+def headroom_usage() -> dict:
     """Headroom's last `/usage` answer, or {} without one. Never blocks: a
     read that is due runs on a background thread, and this call returns what
     the previous one stored."""
@@ -108,7 +108,7 @@ def cached_plan_usage() -> dict[str, AccountUsage]:
     """{account_id: {available, meters, fetched_at}} for every registered
     account, from Headroom. An account is {"available": False} when Headroom is
     down or does not list it, or when its reading is older than HEADROOM_STALE_S."""
-    claude = _headroom_usage().get("claude") or {}
+    claude = headroom_usage().get("claude") or {}
     oldest = time.time() - HEADROOM_STALE_S
     return {
         aid: entry if (entry := claude.get(aid)) and entry.get("fetched_at", 0) >= oldest else {"available": False}

@@ -13,15 +13,17 @@ Periscope does not fetch plan usage. [Headroom](https://github.com/tomplex/headr
 a menu-bar app, polls each account's meters every 5 minutes, keeps the samples
 and computes the projections (`projected_percent`, `limit_at`, `hot`), and
 shows them. `usage.cached_plan_usage` reads its `GET /usage` on
-`127.0.0.1:17380` (re-read every `HEADROOM_REFRESH_S`, off the request path).
-Periscope's account
-registry and Headroom's `~/.config/headroom/accounts.json` are matched by id.
+`127.0.0.1:17380` (re-read every `HEADROOM_REFRESH_S`, off the request path,
+also while no dashboard is open). Periscope's account registry and Headroom's
+`~/.config/headroom/accounts.json` are matched by id.
 
 **Headroom not running, or an account it does not list: no data.** Rule 9
 applies: every unnamed launch goes to the default account with no model
 override. The last reading survives one failed read and is dropped at the
 second (about 30s): one slow answer must not reroute a launch, and stale meters
-must not keep steering them. One WARNING per outage.
+must not keep steering them. One WARNING per outage. A reading that Headroom
+fetched more than 10 minutes ago (`HEADROOM_STALE_S`, two of its refetches) is
+no data either, for that account only.
 
 Periscope shows no meters and sends no usage banners; Headroom does both. What
 periscope keeps is what it decides from the readings: the rules below, the

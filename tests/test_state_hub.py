@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from periscope import forks, state_hub
+from periscope import forks, state_hub, usage
 
 
 @pytest.fixture(autouse=True)
@@ -95,6 +95,20 @@ def test_run_loop_records_gaps_between_broadcasts_but_not_across_idle(monkeypatc
     recorded = [c.args[0] for c in gaps.call_args_list]
     assert len(recorded) >= 3
     assert all(0 < g < 0.4 for g in recorded)
+
+
+def test_run_loop_keeps_the_plan_usage_fresh_while_nobody_watches(monkeypatch):
+    # An agent's launch with no dashboard open routes on the last reading.
+    reads = []
+    monkeypatch.setattr(usage, "_bg", lambda name, fn, *a: reads.append(name))
+
+    async def scenario():
+        monkeypatch.setattr(state_hub, "_wake", asyncio.Event())
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(state_hub._run_loop(asyncio.get_running_loop(), dict), timeout=0.05)
+
+    asyncio.run(scenario())
+    assert reads == ["headroom-usage"]
 
 
 def test_last_windows_reads_the_last_blob():
