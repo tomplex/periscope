@@ -1,5 +1,5 @@
 // Render-path smoke test for <SpawnAccountPicker> — same rationale as
-// usagePillRender.test.jsx: catches wiring errors (signal not read, active
+// updatePillRender.test.jsx: catches wiring errors (signal not read, active
 // class on the wrong chip) that a build alone can't. Click → PATCH behavior
 // is browser-verified.
 

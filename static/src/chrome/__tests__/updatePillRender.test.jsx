@@ -1,5 +1,5 @@
-// Render-path test for <UpdatePill>. Same rationale/technique as
-// usagePillRender.test.jsx. It matters more here than for most chrome: the
+// Render-path test for <UpdatePill>: it catches wiring errors that a build
+// alone cannot. It matters more here than for most chrome: the
 // pill is invisible in dev by construction (the release check runs only on the
 // prod worker), so the browser cannot exercise these states at all.
 

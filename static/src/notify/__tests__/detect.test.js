@@ -74,7 +74,7 @@ describe("detect", () => {
     expect(between.events).toEqual([]);
     expect(detect(between.state, red).events).toEqual([]);
     // A PR first linked while red, its cache still cold at first: only recorded.
-    const linked = detect(detect(null, { windows: [win()] }, NOW).state, cold).state;
+    const linked = detect(detect(null, { windows: [win()] }).state, cold).state;
     expect(detect(linked, red).events).toEqual([]);
   });
 
@@ -86,7 +86,7 @@ describe("detect", () => {
   it("announces a linked PR merging, and keeps a PR missing from a poll", () => {
     const linked = (pr_state) => ({ windows: [win({ pr: 7, repo_slug: "o/r", pr_state })] });
     expect(kinds(step(linked("open"), linked("merged")))).toEqual(["pr_merged"]);
-    const gone = detect(detect(null, linked("open"), NOW).state, { windows: [] }).state;
+    const gone = detect(detect(null, linked("open")).state, { windows: [] }).state;
     expect(kinds(detect(gone, linked("merged")))).toEqual(["pr_merged"]);
     expect(step({ windows: [] }, linked("merged")).events).toEqual([]);
   });

@@ -147,8 +147,8 @@ def _conn() -> sqlite3.Connection:
             c.executescript(_SCHEMA)
             session_binding_db.ensure_schema(c)
             # pane_status predates the rail/goal/history columns in live DBs, and
-            # CREATE TABLE IF NOT EXISTS won't add them. Guarded ALTER (history/db.py
-            # pattern) is provably idempotent, so dev/prod schema skew is harmless.
+            # CREATE TABLE IF NOT EXISTS won't add them. Guarded ALTER (the
+            # pattern of claude-history's db.py) is provably idempotent, so dev/prod schema skew is harmless.
             have = {r[1] for r in c.execute("PRAGMA table_info(pane_status)")}
             for col in ("rail", "goal", "history"):
                 if col not in have:

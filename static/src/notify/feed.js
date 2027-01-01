@@ -99,9 +99,8 @@ export function runPass(ctx, snap, prefs, nowMs, build = payloadFor) {
     held = [];
     heldSince = null;
   }
-  // Stays null unless the set below actually changes; `out` always carries
-  // it (default, not opt-in) so a future early return can't silently drop a
-  // pending registration the way this one used to.
+  // Null except on the pass that registers the set. `out` always carries it,
+  // so that an early return cannot drop the registration.
   let cats = null;
   const out = (extra) => ({
     state, recent, held, heldSince, lastBadge, categoriesSent, ...NO_NEWS, flush, categories: cats,
