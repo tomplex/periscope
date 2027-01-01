@@ -98,6 +98,13 @@ def test_parse_response_strips_code_fences():
     assert out is not None and out.status == "s"
 
 
+def test_parse_response_accepts_a_status_longer_than_the_prompt_asks_for():
+    # A real Haiku 5.5 answer: it overshoots the asked length now and then.
+    status = "fixing rejected-answer handling in narrator and chasing a dev server traceback"
+    assert len(status) > narrator.STATUS_ASKED_LEN
+    assert narrator.parse_response(_json.dumps({"status": status})).status == status
+
+
 @pytest.mark.parametrize(
     ("raw", "reason"),
     [
@@ -105,7 +112,7 @@ def test_parse_response_strips_code_fences():
         ('["status"]', "not an object"),
         ('{"name": "x"}', "no status text"),
         ('{"status": "  ", "name": "x"}', "no status text"),
-        (_json.dumps({"status": "x" * (narrator.STATUS_MAX_LEN + 1)}), "status has 73 characters"),
+        (_json.dumps({"status": "x" * (narrator.STATUS_MAX_LEN + 1)}), "status has 121 characters"),
     ],
 )
 def test_parse_response_names_why_it_rejects(raw, reason):
@@ -344,7 +351,7 @@ def test_build_narrator_prompt_carries_all_signals():
     assert "/repo" in p
     assert "implement liveness check" in p
     assert "Edit anthology/liveness.py" in p
-    assert str(narrator.STATUS_MAX_LEN) in p  # status length rule in-prompt
+    assert str(narrator.STATUS_ASKED_LEN) in p  # status length rule in-prompt
     assert '"name"' in p  # name-the-goal contract
     assert "JSON" in p
 

@@ -29,6 +29,12 @@ Invariants worth knowing before touching it:
 - **A rejected API key turns the narrator off until a restart.** The key is
   read once at start, so after one 401 each later call would fail too. Without
   the stop, 5 panes retry every 30s and each one logs a traceback.
+- **The prompt asks for a shorter status than the parser accepts.** Haiku goes
+  over the 72 characters it is asked for in about 8% of its answers, by up to 18.
+  Those lines are good, and the page clips or wraps them, so the parser takes up
+  to 120. An answer it does reject is logged with the reason, its length and its
+  first 200 characters; the pane keeps its previous status and the next tick
+  tries again.
 - **Regeneration is session-id-first, size-second.** `/clear` mints a new
   smaller JSONL; a pure "grew" check would freeze the pre-clear status
   forever. Placeholder rows (`session_id` NULL, written by rename-route

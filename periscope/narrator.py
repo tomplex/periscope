@@ -44,7 +44,8 @@ from periscope.turns import jsonl_for_session, session_id_for_pane
 MIN_INTERVAL_S = 90
 MAX_PER_TICK = 5
 RENAME_COOLDOWN_S = 1800
-STATUS_MAX_LEN = 72
+STATUS_ASKED_LEN = 72
+STATUS_MAX_LEN = 120  # Haiku overshoots STATUS_ASKED_LEN in 8% of its answers, by up to 18 characters
 RAIL_MAX_LEN = 28
 GOAL_MAX_LEN = 120
 ARC_MAX = 6  # status lines kept as thread-divergence evidence
@@ -111,8 +112,9 @@ def pick_regenerations(candidates: list[tuple[int, str]], *, cap: int = MAX_PER_
 def parse_response(raw: str) -> NarratorResult:
     """Model output is an external boundary — the ONLY defensive parsing
     in this module. ValueError says why the answer is unusable: keep the
-    previous status, retry next tick naturally. A non-string name drops just the name (→ keep current), and a
-    bad rail drops just the rail — never the status."""
+    previous status, retry next tick naturally. A non-string name drops just
+    the name (→ keep current), and a bad rail drops just the rail — never the
+    status."""
     cleaned = raw.strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.MULTILINE)
@@ -315,7 +317,7 @@ def build_narrator_prompt(
         "a one-line status for a dashboard of many such panes.",
         "",
         "Write the status under these rules:",
-        f"  - Max {STATUS_MAX_LEN} characters.",
+        f"  - Max {STATUS_ASKED_LEN} characters.",
         "  - Present-progressive, e.g. 'fixing flaky reconcile test in tmux_mirror'.",
         "  - Concept-level: what is being accomplished, not which file is open.",
         "    e.g. 'migrating usage scrape to OAuth endpoint', not 'editing usage.py'.",
