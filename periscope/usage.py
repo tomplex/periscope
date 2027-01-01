@@ -52,9 +52,12 @@ HEADROOM_STALE_S = 600
 # missing: the registered ids the last good answer did not list.
 _headroom: dict = {"next_at": 0.0, "data": None, "fails": 0, "missing": []}
 _headroom_lock = threading.Lock()
-# No proxy: urllib would send a loopback call through http_proxy or the macOS
-# system proxy. urllib, not httpx: httpx logs every request at INFO.
-_open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+
+
+def _open(url: str, timeout: float) -> Any:
+    # No proxy: urllib would send a loopback call through http_proxy or the macOS
+    # system proxy. urllib, not httpx: httpx logs every request at INFO.
+    return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=timeout)
 
 
 def _checked(answer: Any) -> dict:
