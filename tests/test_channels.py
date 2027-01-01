@@ -1867,3 +1867,46 @@ def test_send_to_reports_queued_not_delivered(mocker):
     assert body["ok"] is True
     assert body["delivery"] == "queued"
     assert "peek" in body["verify"]
+
+
+def test_server_discover_is_refused_quietly_and_initialize_still_works(caplog):
+    """A newer client asks `server/discover` first, and falls back to
+    `initialize` on any plain error."""
+    import asyncio
+    import json
+
+    from periscope import channels
+
+    requests = [
+        {"method": "server/discover", "params": {"_meta": {}}},
+        {
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "0"},
+            },
+        },
+    ]
+    replies = []
+
+    class Writer:
+        def write(self, data):
+            replies.append(json.loads(data))
+
+        async def drain(self):
+            pass
+
+    async def run():
+        reader = asyncio.StreamReader()
+        for i, request in enumerate(requests):
+            reader.feed_data(json.dumps({"jsonrpc": "2.0", "id": i, **request}).encode() + b"\n")
+        reader.feed_eof()
+        await asyncio.wait_for(channels._run_mcp_for_pane(reader, Writer(), "%1"), 5)
+
+    asyncio.run(run())
+
+    refused, initialized = replies
+    assert (refused["id"], refused["error"]["code"]) == (0, -32601)
+    assert initialized["result"]["serverInfo"]["name"] == "periscope"
+    assert "Failed to validate request" not in caplog.text

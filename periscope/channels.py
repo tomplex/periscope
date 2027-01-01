@@ -1992,6 +1992,16 @@ async def _run_mcp_for_pane(
                     break
                 try:
                     msg = JSONRPCMessage.model_validate_json(line.decode())
+                    # A newer client asks this before `initialize`, which it uses after
+                    # any plain error. The SDK logs 31 validation errors for it.
+                    if isinstance(msg.root, types.JSONRPCRequest) and msg.root.method == "server/discover":
+                        refusal = types.JSONRPCError(
+                            jsonrpc="2.0",
+                            id=msg.root.id,
+                            error=types.ErrorData(code=types.METHOD_NOT_FOUND, message="Method not found"),
+                        )
+                        await write_send.send(SessionMessage(message=JSONRPCMessage(refusal)))
+                        continue
                     await read_send.send(SessionMessage(message=msg))
                 except Exception as e:
                     await read_send.send(e)
