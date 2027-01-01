@@ -100,9 +100,10 @@ def _secs(s: float | None) -> float | None:
     return None if s is None else round(s, 2)
 
 
-def record_build(seconds: float) -> None:
-    """Note one build_state's duration; a slow one is logged with the commands
-    that forked most over the last minute."""
+def record_build(seconds: float, steps: dict[str, float]) -> None:
+    """Note one build_state's duration; a slow one is logged with the seconds
+    each step took, the machine's load, and the commands that forked most over
+    the last minute."""
     global _slow_logged_at
     now = time.monotonic()
     with _lock:
@@ -112,8 +113,10 @@ def record_build(seconds: float) -> None:
             _slow_logged_at = now
     if log_it:
         log.warning(
-            "slow poll: build_state took %.1f s; top forks in the last minute: %s",
+            "slow poll: build_state took %.1f s (%s; load %.1f); top forks in the last minute: %s",
             seconds,
+            ", ".join(f"{step} {s:.1f}" for step, s in steps.items()),
+            os.getloadavg()[0],
             fork_counts().most_common(5),
         )
 

@@ -101,11 +101,13 @@ def build_state() -> dict:
     # (versus 0 user windows or a transient tmux/binary error).
     tmux_running = bool(windows) or tmux_server_status() != "stopped"
     update_focus_from_windows(windows)
+    listed = time.monotonic()
     _attach_git_then_resolve_pids(windows, full_roster=True)
     now_ts = int(time.time())
     # The poll's pinned table: the fan-out's process readers and measure
     # below all read this one.
     snapshot = process_snapshot()
+    resolved = time.monotonic()
 
     # Parallel fan-out: capture()+parse per pane is the only per-poll
     # subprocess and dominates wall-clock. The serial git-warm + pid mint
@@ -121,6 +123,7 @@ def build_state() -> dict:
             built = list(pool.map(lambda w: context.copy().run(_safe_build, w, now_ts), windows))
     else:
         built = []
+    viewed = time.monotonic()
 
     result = [view for view, _ in built]
     annotate_cost_pressure(result)
@@ -253,7 +256,16 @@ def build_state() -> dict:
         "tmux_running": tmux_running,
         "tmux_last_save_at": tmux_persist.last_save_at() if not tmux_running else None,
     }
-    forks.record_build(time.monotonic() - started)
+    done = time.monotonic()
+    forks.record_build(
+        done - started,
+        {
+            "window list": listed - started,
+            "git and pids": resolved - listed,
+            "pane views": viewed - resolved,
+            "assembly": done - viewed,
+        },
+    )
     # What this poll cost and how often the hub pushes one (forks.py) — the
     # resource popover's last line.
     blob["build_stats"] = forks.build_stats()
