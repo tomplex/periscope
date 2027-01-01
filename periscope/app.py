@@ -151,10 +151,9 @@ async def lifespan(_app: FastAPI):
             bg_commander.write_mcp_config()
         except Exception:
             log.warning("bg_commander.write_mcp_config failed", exc_info=True)
-        # Session poke (periscope.poke): one Haiku message per account each
-        # morning. Prod only — it spends. Gated HERE, at registration, not
-        # inside the coroutine: a gate inside would still leave a live task
-        # behind on every dev --reload.
+        # Session poke (periscope.poke). Prod only — it spends. Gated HERE, at
+        # registration, not inside the coroutine: a gate inside would still
+        # leave a live task behind on every dev --reload.
         from periscope import poke
 
         poke_task = _task("poke", poke.run())
