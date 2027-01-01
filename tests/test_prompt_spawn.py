@@ -618,6 +618,14 @@ def test_spawn_codex_pastes_after_the_startup_dialogs_and_saves_its_session(
     assert saved.evidence == "launch-explicit"
 
 
+def test_codex_starts_in_no_folder_that_periscope_does_not_trust(mocker):
+    # Codex can take the trust of the main checkout and ask nothing.
+    opened = mocker.patch("periscope.prompt_spawn._new_window")
+    with pytest.raises(prompt_spawn.SpawnFailed, match="fork"):
+        _spawn_codex(trusted=False)
+    opened.assert_not_called()
+
+
 @pytest.mark.parametrize("screen", ["early", "trust", "hooks"])
 def test_a_codex_that_asks_something_gets_no_key_and_is_closed(
     mocker, monkeypatch, bracketed_paste, tmux_checked, screen
@@ -627,11 +635,8 @@ def test_a_codex_that_asks_something_gets_no_key_and_is_closed(
     monkeypatch.setattr(prompt_spawn, "COMPOSER_WAIT_S", 0.0)
 
     with pytest.raises(prompt_spawn.SpawnFailed, match="Open Codex once in a terminal"):
-        _spawn_codex(trusted=False)
-    # An untrusted folder is never trusted for Codex.
-    assert [c.args[3] for c in tmux_mock.call_args_list if c.args[0] == "send-keys"] == [
-        f"codex -C /tmp/wt {NO_UPDATE}"
-    ]
+        _spawn_codex()
+    assert len([c for c in tmux_mock.call_args_list if c.args[0] == "send-keys"]) == 1
     bracketed_paste.assert_not_called()
     assert [c.args for c in tmux_checked.call_args_list] == [("kill-window", "-t", "@7")]
 

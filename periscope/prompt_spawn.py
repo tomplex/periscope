@@ -177,14 +177,17 @@ async def spawn_antigravity_with_prompt(
 async def spawn_codex_with_prompt(
     cwd: str, track_id: str | None, prompt: str, *, session: str, trusted: bool, name: str | None = None
 ) -> Spawned:
-    """_spawn_with_composer for Codex. A `trusted` start trusts `cwd` for this run only. The answer's session_id is
-    the session whose rollout file Codex holds open; the pane is bound to it, which gives its card a state."""
+    """_spawn_with_composer for Codex. The start trusts `cwd` for this run only, and one that is not `trusted` is
+    refused. The answer's session_id is the session whose rollout file Codex holds open; the pane is bound to it, which
+    gives its card a state."""
+    if not trusted:
+        # Codex takes the trust of the main checkout for its worktrees, and then asks nothing.
+        raise SpawnFailed("periscope does not start Codex on a fork's code, or on code that can come from a fork")
     argv = config.build_agent_command("codex", cwd=cwd)
     # No update screen. A `-c` also keeps the session out of Codex's shared background server, whose process is not
     # under the pane.
     argv += ["-c", "check_for_update_on_startup=false"]
-    if trusted:
-        argv += ["-c", f'projects={{{json.dumps(cwd)}={{trust_level="trusted"}}}}']
+    argv += ["-c", f'projects={{{json.dumps(cwd)}={{trust_level="trusted"}}}}']
     spawned, found = await _spawn_with_composer(
         argv,
         cwd,

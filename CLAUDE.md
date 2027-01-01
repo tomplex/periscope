@@ -179,8 +179,8 @@ Capture the new screen there (`tmux capture-pane -p -e`) and add its case to
 `tests/test_panes.py`. The screen stays the source: agy's own conversation
 index trails it by ~30 s.
 
-**A Codex start that fails with "took no prompt" on a signed-in Codex means
-Codex changed its last row**: `panes.codex_composer_ready` reads the screens
+**A Codex start that fails with "took no prompt" on a signed-in Codex with no
+open dialog means Codex changed its last row**: `panes.codex_composer_ready` reads the screens
 under `tests/fixtures/codex/<version>/`.
 
 ## Conventions

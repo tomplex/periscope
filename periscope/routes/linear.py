@@ -19,6 +19,7 @@ Selecting the pane is a separate request (POST /api/select), sent when the user 
 
 import asyncio
 import os
+import re
 import uuid
 
 from fastapi import APIRouter, HTTPException
@@ -85,9 +86,9 @@ async def _start(body: StartBody, repo: str, branch: str, key: tuple[str, str]) 
         path, reused, pr_fields, warning = wt["path"], wt["reused"], {}, wt.get("warning")
     else:
         path, reused, pr_fields, warning = await asyncio.to_thread(_pr_worktree, repo, body.pr, branch)
-    # A fork's code is not the user's, so no agent gets trust for its worktree, nor for one whose fork state GitHub did
-    # not give.
-    trusted = body.pr is None or pr_fields.get("is_fork") is False
+    # A fork's code is not the user's, so no agent gets trust for its worktree, nor for one whose fork state is unknown:
+    # GitHub did not give it, or `branch` names a pull request's local branch and only `pr` asks GitHub.
+    trusted = pr_fields.get("is_fork") is False if body.pr else not re.fullmatch(r"pr-\d+", branch)
     spawned = await branch_spawn.spawn(
         key, path, body.prompt, body.name.strip() or None, agent=body.agent, trusted=trusted
     )

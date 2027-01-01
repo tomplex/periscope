@@ -63,7 +63,8 @@ async def spawn(
     trusted: bool = False,
 ) -> prompt_spawn.Spawned:
     """Spawn `agent` in `worktree` with `prompt`, in the repo's default track, and place it in the rail. A `name`
-    names the window and pins it against the narrator. A `trusted` agy or Codex trusts the worktree."""
+    names the window and pins it against the narrator. A `trusted` agy or Codex trusts the worktree, and a
+    Codex starts in no other."""
     anchored = await asyncio.to_thread(open_ops.resolve_worktree_session, worktree)
     if not anchored:
         # The worktree exists, so this is git failing in periscope, not a bad request.

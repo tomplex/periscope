@@ -61,13 +61,14 @@ request out as `pr-<N>`, as ⌘K does, and links the PR too. A worktree already
 on `pr-<N>` moves to the PR's latest commit by a fast-forward. When the fetch
 fails, the worktree has local changes or the branch diverged, periscope uses
 the worktree as it is. It answers with the `agent`, the new session's
-`session_id` and the Claude account's `email` (null for agy, or when periscope
-cannot read it). For agy, the `session_id` is the conversation that agy opens
-for the prompt, or null when none shows in 20 s. agy asks to trust each new
-folder, so periscope trusts the worktree for that run only. It does not trust
-the worktree of a fork's pull request, or of a pull request when GitHub does
-not answer: there the start fails with a 502, unless you trusted that folder
-in agy. A `warning` in
+`session_id` and the Claude account's `email` (null for agy and Codex, or when
+periscope cannot read it). For agy and Codex, the `session_id` is the
+conversation or the session that the agent opens for the prompt, or null when
+none shows in 20 s. Both ask to trust each new folder, so periscope trusts the
+worktree for that run only. It does not trust the worktree of a fork's pull
+request, of a pull request when GitHub does not answer, or of a `pr-<N>` branch
+that you send in `branch` and not in `pr`. There the start fails with a 502,
+unless the agent is agy and you trusted that folder in it. A `warning` in
 the answer tells of a problem that did not stop the start, for example a
 worktree that stays behind its PR. If the same agent is already on that
 branch, periscope reports that pane and starts nothing. A start with no Linear
@@ -273,10 +274,11 @@ resume UUID works too: periscope checks it against the local rollout catalog,
 refuses one already bound to a live pane, and runs
 `codex resume <uuid> -C <cwd>`.
 
-A start from another app (`/api/linear/start`) trusts the worktree for that run,
-except a fork's. When Codex still asks something first (a sign-in, a hook
-review, the trust of a fork's folder), the start fails and presses no key: open
-Codex once in a terminal, answer, and start again.
+A start from another app (`/api/linear/start`) trusts the worktree for that run.
+Periscope starts no Codex on a fork's code, because Codex takes the trust of the
+main checkout for each of its worktrees. When Codex still asks something first
+(a sign-in, a hook review), the start fails and presses no key: open Codex once
+in a terminal, answer, and start again.
 
 Codex panes show `working`, `idle` and the derived `done`. Anything ambiguous
 is `unknown` and never fires a completion alert. After `/new` or `/clear`, or
