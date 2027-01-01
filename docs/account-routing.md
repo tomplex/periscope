@@ -16,11 +16,13 @@ Two measured facts shape the rules (five weeks of prod `usage_samples`,
 2026-08-19 → 09-08):
 
 - **Weekly resets are a fixed cadence** (B: Wed 23:00; A: Sun 10:00), even
-  when the first use after a reset comes a day later. `resets_at` is null
-  whenever utilization is 0 — a fresh account, not an unanchored one. Nothing
-  periscope does can move a weekly reset.
+  when the first use after a reset comes a day later. An unused meter reports
+  its next reset (`usage_samples`, December 2026). Nothing periscope does can
+  move a weekly reset.
 - **The 5h session window is anchored at its first message**; a closed window
-  reports `resets_at = null`.
+  reports `resets_at = null` (last read in September 2026). An account with no
+  5h limit (a verified Ultra plan) has no `session` meter at all: the endpoint
+  answers `five_hour: null`.
 - Fable's weekly sub-limit is ~half of weekly-all, so draining an account
   means Fable *and then* a non-Fable model.
 
@@ -28,7 +30,7 @@ Two measured facts shape the rules (five weeks of prod `usage_samples`,
 
 | # | Rule | Why |
 |---|---|---|
-| 1 | Accounts are ordered by weekly-all `resets_at`, soonest first; null sorts last; registry order breaks ties | Earliest-deadline-first: the budget expiring soonest is drained first. Null = 0% used = reset most recently. Deterministic so `/api/state.launch_default` and a spawn agree |
+| 1 | Accounts are ordered by weekly-all `resets_at`, soonest first; null sorts last; registry order breaks ties | Earliest-deadline-first: the budget expiring soonest is drained first. Null = no known deadline, so not urgent. Deterministic so `/api/state.launch_default` and a spawn agree |
 | 2 | Within an account: `fable`, then `opus[1m]` | Opus is not a fallback; it is how the non-Fable half of the week gets used |
 | 3 | A pair is skipped only when **walled**: session ≥100, weekly-all ≥100, or the model's sub-limit ≥100 | No projection on the weekly axis — leaving an account before it walls preserves exactly the headroom the objective burns |
 | 4 | The sub-limit meter is matched by prefix (`week_fable`, `week_fable_*`) | Keys are slugified display names; an exact match stops walling the day the name becomes "Fable 5.1" |
@@ -93,12 +95,13 @@ routes them: the Antigravity quota is shown and nothing reads it.
 Every day at `settings.poke_at` (default 08:00; `""` disables) periscope runs
 `claude -p ok --model claude-haiku-5-5 --strict-mcp-config` under each
 account's `CLAUDE_CONFIG_DIR` so the 5h session window is anchored at 08:00
-and resets ~13:00 — four hours on each side of the working day. Both
-accounts: with session-pressure rerouting both see daily use, and the second
-call costs nothing.
+and resets ~13:00 — four hours on each side of the working day. Every account
+that has a 5h limit gets one: with session-pressure rerouting each sees daily
+use, and a second call costs nothing.
 
 | Guard | Rule | Why |
 |---|---|---|
+| no 5h limit | skip an account with no `session` meter | there is no window to open |
 | open window | skip while `session.resets_at` is in the future; re-check every tick | the poke could not move the reset; the window may close inside the grace |
 | grace | fire only inside `[poke_at, poke_at + poke_grace_min)` (default 90 min) | a 10:00 catch-up shortens the first work block instead of helping it |
 | once a day | skip an account whose `poke_log` entry carries today's date | — |

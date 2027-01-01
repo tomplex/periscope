@@ -119,6 +119,26 @@ describe("<UsagePill>", () => {
     expect(render(<UsagePill />)).toContain("→ not anchored");
   });
 
+  it("leaves the morning poke out for an account with no 5h limit", () => {
+    const at = NOW() - 3600;
+    usage.value = {
+      plan: { b: { available: true, fetched_at: NOW(), meters: meters({ week_all: 9 }) } },
+      fallback: null,
+      poke: { b: { date: "2026-09-08", at, resets_at: null, verified: false } },
+    };
+    expect(render(<UsagePill />)).not.toContain("poked ");
+  });
+
+  it("drops a morning poke older than a day from the account tooltip", () => {
+    const at = NOW() - 86400 - 60;
+    usage.value = {
+      plan: { b: { available: true, fetched_at: NOW(), meters: meters({ session: 9 }) } },
+      fallback: null,
+      poke: { b: { date: "2026-09-08", at, resets_at: at + 5 * 3600, verified: true } },
+    };
+    expect(render(<UsagePill />)).not.toContain("poked ");
+  });
+
   it("explains the 🔥 burn-pace threshold on a visible hot meter's tooltip (THI-427)", () => {
     usage.value = {
       plan: {

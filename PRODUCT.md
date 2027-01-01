@@ -74,7 +74,7 @@ truthfully claim them together:
   - one git worktree per branch, opened create-or-focus
   - PR review through walkthroughs that agents write with the bundled
     `walkthrough` skill, with comments routed back to the owning pane
-  - a daily 08:00 session poke for each account
+  - a daily 08:00 session poke for each account with a 5-hour limit
   - releases as `vX.Y.Z` tags with a prose changelog that the Update popover shows
 - **Keyboard-first:** ⌘K, ⌘F in the terminal, ⌘/ for history, plus
   drag-to-reorder and double-click to rename on the rail.

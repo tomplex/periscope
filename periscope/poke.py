@@ -1,5 +1,5 @@
 # periscope/poke.py
-"""Session poke: one Haiku message per account each morning.
+"""Session poke: one Haiku message each morning per account with a 5h limit.
 
 The 5h session window is anchored at its first message (prod usage_samples:
 a closed window reports resets_at = null, the next window's reset is first
@@ -67,7 +67,8 @@ def due(
 
     Fires inside [poke_at, poke_at + grace) only: a catch-up past the grace
     (Mac asleep at 08:00) would shorten the first work block instead of
-    helping it, so the day is skipped. An account is skipped while its 5h
+    helping it, so the day is skipped. An account is skipped when it has no 5h
+    limit (no session meter: a closed window still reports one), while its 5h
     window is already open (the poke could not move the reset — re-checked
     every tick, the window may close inside the grace), once it is logged for
     today, while a poke thread is in flight, and when it has no usable
@@ -91,7 +92,9 @@ def due(
         payload = usage.get(aid) or {}
         if not payload.get("available"):
             continue
-        session = (payload.get("meters") or {}).get("session") or {}
+        session = (payload.get("meters") or {}).get("session")
+        if session is None:
+            continue
         resets = session.get("resets_at")
         if resets and resets > now.timestamp():
             continue

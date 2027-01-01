@@ -137,8 +137,9 @@ header pill shows each account's 5-hour and weekly limits with reset
 countdowns. New sessions go to the account whose weekly limit resets soonest,
 skipping any that are walled or about to be, and header pins override the
 account, model and effort. A pane can move accounts mid-session (→B on its row
-resumes it there). At 08:00 each account gets a one-word Haiku message, so the
-5-hour window resets around lunch rather than whenever you first type.
+resumes it there). At 08:00 each account with a 5-hour limit gets a one-word
+Haiku message, so the 5-hour window resets around lunch rather than whenever you
+first type.
 
 With one account all of this just hides.
 
