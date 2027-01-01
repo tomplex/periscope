@@ -98,6 +98,12 @@ def test_parse_response_strips_code_fences():
     assert out is not None and out.status == "s"
 
 
+def test_parse_response_accepts_a_rail_longer_than_the_prompt_asks_for():
+    rail = "checking the slow refresh log on dev"
+    assert len(rail) > narrator.RAIL_ASKED_LEN
+    assert narrator.parse_response(_json.dumps({"status": "s", "rail": rail})).rail == rail
+
+
 def test_parse_response_accepts_a_status_longer_than_the_prompt_asks_for():
     # A real Haiku 5.5 answer: it overshoots the asked length now and then.
     status = "fixing rejected-answer handling in narrator and chasing a dev server traceback"
@@ -366,7 +372,7 @@ def test_build_narrator_prompt_omits_empty_sections():
 def test_build_narrator_prompt_includes_rail_rules():
     p = narrator.build_narrator_prompt(window_name="f2-post-deploy", branch=None, pr=None, cwd="/repo", signals={})
     assert '"rail"' in p  # in the return-shape line
-    assert str(narrator.RAIL_MAX_LEN) in p  # length rule in-prompt
+    assert str(narrator.RAIL_ASKED_LEN) in p  # length rule in-prompt
     # The no-overlap rule must reference the CURRENT name inline (in the
     # rules block, i.e. before the `current_name:` data line), not speak
     # abstractly about "the window name".

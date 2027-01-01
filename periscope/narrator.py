@@ -44,9 +44,11 @@ from periscope.turns import jsonl_for_session, session_id_for_pane
 MIN_INTERVAL_S = 90
 MAX_PER_TICK = 5
 RENAME_COOLDOWN_S = 1800
+# Haiku sometimes goes over the length it is asked for, and the line is still good.
 STATUS_ASKED_LEN = 72
-STATUS_MAX_LEN = 120  # Haiku overshoots STATUS_ASKED_LEN in 8% of its answers, by up to 18 characters
-RAIL_MAX_LEN = 28
+STATUS_MAX_LEN = 120
+RAIL_ASKED_LEN = 28
+RAIL_MAX_LEN = 60
 GOAL_MAX_LEN = 120
 ARC_MAX = 6  # status lines kept as thread-divergence evidence
 
@@ -327,7 +329,7 @@ def build_narrator_prompt(
         "",
         "Also write `rail`: an ultra-short cut of the status for a narrow",
         "sidebar row, rendered directly under the window name. Rules:",
-        f"  - Max {RAIL_MAX_LEN} characters.",
+        f"  - Max {RAIL_ASKED_LEN} characters.",
         "  - Lead with the current action, e.g. 'comparing lookup hit rates'.",
         f"  - The name '{window_name}' sits right above it — never repeat that",
         "    name's concept; give the differentiating detail instead.",
