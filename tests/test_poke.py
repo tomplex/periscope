@@ -91,6 +91,13 @@ def test_skips_an_account_with_no_usable_credential():
     assert due(u=u) == ["default"]
 
 
+def test_skips_an_account_with_no_5h_limit():
+    # A closed window still reports a session meter; an account with no limit reports none.
+    u = usage()
+    u["b"]["meters"] = {"week_all": {"percent": 10, "resets_at": int(T0.timestamp()) + 86400}}
+    assert due(u=u) == ["default"]
+
+
 @pytest.mark.parametrize(
     "resets_at,ok",
     [

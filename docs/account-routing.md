@@ -20,7 +20,8 @@ Two measured facts shape the rules (five weeks of prod `usage_samples`,
   whenever utilization is 0 — a fresh account, not an unanchored one. Nothing
   periscope does can move a weekly reset.
 - **The 5h session window is anchored at its first message**; a closed window
-  reports `resets_at = null`.
+  reports `resets_at = null`. An account with no 5h limit (a verified Ultra
+  plan) has no `session` meter at all: the endpoint answers `five_hour: null`.
 - Fable's weekly sub-limit is ~half of weekly-all, so draining an account
   means Fable *and then* a non-Fable model.
 
@@ -93,12 +94,13 @@ routes them: the Antigravity quota is shown and nothing reads it.
 Every day at `settings.poke_at` (default 08:00; `""` disables) periscope runs
 `claude -p ok --model claude-haiku-5-5 --strict-mcp-config` under each
 account's `CLAUDE_CONFIG_DIR` so the 5h session window is anchored at 08:00
-and resets ~13:00 — four hours on each side of the working day. Both
-accounts: with session-pressure rerouting both see daily use, and the second
-call costs nothing.
+and resets ~13:00 — four hours on each side of the working day. Every account
+that has a 5h limit gets one: with session-pressure rerouting each sees daily
+use, and a second call costs nothing.
 
 | Guard | Rule | Why |
 |---|---|---|
+| no 5h limit | skip an account with no `session` meter | there is no window to open |
 | open window | skip while `session.resets_at` is in the future; re-check every tick | the poke could not move the reset; the window may close inside the grace |
 | grace | fire only inside `[poke_at, poke_at + poke_grace_min)` (default 90 min) | a 10:00 catch-up shortens the first work block instead of helping it |
 | once a day | skip an account whose `poke_log` entry carries today's date | — |
