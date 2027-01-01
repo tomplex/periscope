@@ -119,6 +119,36 @@ def test_compute_claude_usage_returns_unavailable_when_dir_missing(monkeypatch, 
     assert out == {"available": False}
 
 
+def test_cached_claude_usage_never_reads_the_transcripts_itself(monkeypatch):
+    from periscope import usage
+
+    started = []
+    monkeypatch.setattr(usage, "_bg", lambda name, fn, *a: started.append(fn))
+    monkeypatch.setattr(usage, "compute_claude_usage", lambda: {"available": True, "messages": 3})
+
+    assert usage.cached_claude_usage() == {"available": False}
+    assert usage.cached_claude_usage() == {"available": False}
+    assert len(started) == 1  # one reader at a time
+
+    started[0]()
+    assert usage.cached_claude_usage() == {"available": True, "messages": 3}
+    assert len(started) == 1  # fresh
+
+    def expire():
+        monkeypatch.setattr(usage, "_usage_cache", (time.time() - usage._USAGE_TTL, usage._usage_cache[1]))
+
+    expire()
+    assert usage.cached_claude_usage() == {"available": True, "messages": 3}  # the old value at once
+    assert len(started) == 2
+
+    monkeypatch.setattr(usage, "compute_claude_usage", lambda: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        started[1]()
+    expire()
+    assert usage.cached_claude_usage() == {"available": True, "messages": 3}
+    assert len(started) == 3  # a failed read does not block the next one
+
+
 def test_compute_claude_usage_returns_zero_for_empty_dir(monkeypatch, tmp_path):
     """Empty projects dir: available=True, all counters zero, reset_at=None."""
     monkeypatch.setattr("periscope.usage._CLAUDE_PROJECTS", tmp_path)

@@ -1,6 +1,7 @@
 """Tests for GET /api/state — the big aggregator."""
 
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -27,6 +28,22 @@ def test_state_empty(client, mocker, clean_state):
     assert body["windows"] == []
     assert "ts" in body
     assert "usage" in body
+
+
+def test_state_estimates_usage_from_transcripts_only_without_live_plan_usage(client, mocker, clean_state):
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    estimate = _patch(mocker, "cached_claude_usage", return_value={"available": True, "messages": 3})
+    dead = {"available": False}
+    live = {"available": True, "meters": {"week_all": {"percent": 5}}}
+
+    _patch(mocker, "cached_plan_usage", return_value={"default": live, "b": dead})
+    assert client.get("/api/state").json()["usage"] == {"available": False}
+    estimate.assert_not_called()
+
+    _patch(mocker, "cached_plan_usage", return_value={"default": dead, "b": dead})
+    assert client.get("/api/state").json()["usage"] == {"available": True, "messages": 3}
 
 
 def test_state_offers_only_the_agents_a_pane_can_run(client, mocker, clean_state):
@@ -277,11 +294,9 @@ def test_state_merges_narrator_status_lines(client, mocker, clean_state, fresh_a
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
     _patch(mocker, "all_projects", return_value={})
-    # Hermeticity: left unmocked, the first call walks the real
-    # ~/.claude/projects and spawns a real OAuth HTTP thread (same patches
-    # as test_state_empty / test_state_with_window).
+    # Hermeticity: same usage patches as test_state_empty / test_state_with_window.
     _patch(mocker, "cached_claude_usage", return_value={})
-    _patch(mocker, "cached_plan_usage", return_value=None)
+    _patch(mocker, "cached_plan_usage", return_value={})
     _patch(
         mocker,
         "build_window_view",
@@ -320,7 +335,7 @@ def test_state_merges_status_rail_when_present(client, mocker, clean_state, fres
     _patch(mocker, "all_projects", return_value={})
     # Hermeticity: same usage patches as test_state_merges_narrator_status_lines.
     _patch(mocker, "cached_claude_usage", return_value={})
-    _patch(mocker, "cached_plan_usage", return_value=None)
+    _patch(mocker, "cached_plan_usage", return_value={})
     _patch(
         mocker,
         "build_window_view",
@@ -546,11 +561,51 @@ def test_state_reports_what_the_poll_cost(client, mocker, clean_state):
     assert 0 <= r["build_s"] <= r["build_max_s"]
 
 
+@pytest.mark.parametrize(
+    ("slow", "step"),
+    [
+        ("list_windows", "window list"),
+        ("_attach_git_then_resolve_pids", "git and pids"),
+        ("annotate_cost_pressure", "pane views"),
+        ("pane_status_lines", "stores"),
+        ("cached_claude_usage", "usage and settings"),
+    ],
+)
+def test_state_times_each_step_of_a_poll(client, mocker, clean_state, monkeypatch, slow, step):
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr("periscope.routes.state.time", SimpleNamespace(monotonic=lambda: clock.now, time=time.time))
+
+    def wait(result):
+        clock.now += 4
+        return result
+
+    results = {
+        "list_windows": [],
+        "_attach_git_then_resolve_pids": None,
+        "annotate_cost_pressure": None,
+        "pane_status_lines": {},
+        "cached_claude_usage": {},
+    }
+    for name, result in results.items():
+        _patch(
+            mocker,
+            name,
+            side_effect=lambda *a, name=name, result=result, **kw: wait(result) if name == slow else result,
+        )
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "cached_plan_usage", return_value={})
+    _patch(mocker, "all_pane_ids", return_value=set())
+    record_build = mocker.patch("periscope.routes.state.forks.record_build")
+
+    client.get("/api/state")
+    seconds, steps = record_build.call_args.args
+    assert seconds == 4
+    assert {name: s for name, s in steps.items() if s} == {step: 4}
+
+
 def test_a_poll_slower_than_the_ttls_forks_ps_and_list_panes_once(client, mocker, clean_state, monkeypatch):
     # A loaded poll runs 3–13 s: the fan-out's process readers and
     # all_pane_ids after it must still read the snapshots the poll took.
-    from types import SimpleNamespace
-
     from periscope import agent_processes, tmux
 
     clock = SimpleNamespace(now=1000.0)

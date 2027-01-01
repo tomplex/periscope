@@ -49,6 +49,8 @@ def _no_plan_usage_refresh(monkeypatch):
     monkeypatch.setattr(usage, "_antigravity", {"next_at": 0.0, "data": None, "in_flight": False}, raising=False)
     monkeypatch.setattr(usage, "_antigravity_warned", set(), raising=False)
     monkeypatch.setattr(usage, "_bg", lambda *a, **kw: None, raising=False)
+    monkeypatch.setattr(usage, "_usage_cache", (0.0, {"available": False}), raising=False)
+    monkeypatch.setattr(usage, "_usage_in_flight", False, raising=False)
     monkeypatch.setattr(usage, "_cost_cache", (0.0, {}), raising=False)
     monkeypatch.setattr(usage, "_cost_in_flight", False, raising=False)
     monkeypatch.setattr(usage, "_base_ctx_cache", {}, raising=False)

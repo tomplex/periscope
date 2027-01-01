@@ -1,7 +1,8 @@
 """Claude usage tracking: two parallel paths.
 
 (1) JSONL parsing: walks ~/.claude/projects/*/*.jsonl and sums token usage
-    in the current 5-hour window. Cheap, no IO with Claude. Returns
+    in the current 5-hour window. No IO with Claude, but it reads each
+    recent transcript in full, so it runs in a background thread. Returns
     approximate numbers (input/output/cache_creation/cache_read tokens).
 
 (2) Plan usage from Anthropic's OAuth usage endpoint — the same data that
@@ -52,7 +53,8 @@ from periscope.log import _bg, log
 # subscription / billing endpoint required.
 
 _USAGE_TTL = 30.0
-_usage_cache: tuple[float, dict] | None = None
+_usage_cache: tuple[float, dict] = (0.0, {"available": False})
+_usage_in_flight = False
 _usage_lock = threading.Lock()
 _CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
 
@@ -118,16 +120,27 @@ def compute_claude_usage(window_hours: float = 5.0) -> dict:
     }
 
 
+def _refresh_claude_usage_into_cache() -> None:
+    global _usage_cache, _usage_in_flight
+    data = _usage_cache[1]
+    try:
+        data = compute_claude_usage()
+    finally:
+        with _usage_lock:
+            _usage_cache = (time.time(), data)
+            _usage_in_flight = False
+
+
 def cached_claude_usage() -> dict:
-    global _usage_cache
-    now = time.time()
+    """Stale-while-revalidate like cached_plan_usage: reading the window's
+    transcripts (hundreds of MB) takes seconds, so no caller waits for it."""
+    global _usage_in_flight
     with _usage_lock:
-        if _usage_cache and now - _usage_cache[0] < _USAGE_TTL:
-            return _usage_cache[1]
-    data = compute_claude_usage()
-    with _usage_lock:
-        _usage_cache = (now, data)
-    return data
+        read_at, data = _usage_cache
+        if time.time() - read_at >= _USAGE_TTL and not _usage_in_flight:
+            _usage_in_flight = True
+            _bg("claude-usage", _refresh_claude_usage_into_cache)
+        return data
 
 
 # --- Authoritative plan usage from the OAuth usage endpoint ---
