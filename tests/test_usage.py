@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from periscope import store, usage
+from periscope import launch_policy, store, usage
 from periscope.launch_policy import AccountUsage, Meter
 
 # --- plan usage: read from Headroom over local HTTP ---------------------------
@@ -139,12 +139,15 @@ def test_headroom_is_read_over_http_past_any_proxy(monkeypatch, headroom_server,
 
 def test_the_captured_headroom_sample_has_every_field_periscope_reads():
     # A rename on either side fails here: Headroom's in a new capture,
-    # periscope's in the TypedDicts that routing and Clawd's mood read through.
+    # periscope's in the names and TypedDicts that routing reads. Not `session`:
+    # no account in the capture has a 5-hour limit.
     entries = _json.loads(HEADROOM_SAMPLE.read_text())["claude"].values()
     assert [e for e in entries if e["available"]], "recapture with an available account"
     for entry in entries:
         if entry["available"]:
             assert AccountUsage.__annotations__.keys() <= entry.keys()
+            assert "week_all" in entry["meters"]
+            assert launch_policy.sublimit(entry["meters"], "fable")
             for meter in entry["meters"].values():
                 assert Meter.__annotations__.keys() <= meter.keys()
 
