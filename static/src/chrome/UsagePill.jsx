@@ -139,8 +139,8 @@ function acctTitle(a, expanded, poke, waste) {
   // The morning session poke (periscope.poke): when it fired and whether the
   // 5h reset actually landed ~5h later. "not anchored" means a window was
   // already open, or the anchoring assumption broke — the server log has the
-  // detail.
-  if (poke) {
+  // detail. An account with no 5h limit has no session meter, and gets no poke.
+  if (poke && a.meters.some(({ key }) => key === "session")) {
     const outcome = poke.verified ? `resets ${fmtClock(poke.resets_at)}` : "not anchored";
     lines.push(`poked ${fmtClock(poke.at)} → ${outcome}`);
   }
