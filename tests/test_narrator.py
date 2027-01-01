@@ -98,21 +98,19 @@ def test_parse_response_strips_code_fences():
     assert out is not None and out.status == "s"
 
 
-def test_parse_response_garbage_returns_none():
-    assert narrator.parse_response("I think the status is...") is None
-
-
-def test_parse_response_non_dict_json_returns_none():
-    assert narrator.parse_response('["status"]') is None
-
-
-def test_parse_response_missing_status_returns_none():
-    assert narrator.parse_response('{"name": "x"}') is None
-
-
-def test_parse_response_overlength_status_returns_none():
-    long = "x" * (narrator.STATUS_MAX_LEN + 1)
-    assert narrator.parse_response(f'{{"status": "{long}", "name": null}}') is None
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        ("I think the status is...", "Expecting value"),
+        ('["status"]', "not an object"),
+        ('{"name": "x"}', "no status text"),
+        ('{"status": "  ", "name": "x"}', "no status text"),
+        (_json.dumps({"status": "x" * (narrator.STATUS_MAX_LEN + 1)}), "status has 73 characters"),
+    ],
+)
+def test_parse_response_names_why_it_rejects(raw, reason):
+    with pytest.raises(ValueError, match=reason):
+        narrator.parse_response(raw)
 
 
 def test_parse_response_non_string_name_dropped_status_kept():
@@ -692,7 +690,7 @@ def test_tick_haiku_exception_keeps_previous_row(tick_env):
     assert activity.get_pane_status("%1").status == before.status
 
 
-def test_tick_garbage_response_keeps_previous_row(tick_env):
+def test_tick_garbage_response_keeps_previous_row(tick_env, caplog):
     narrator.tick([_pane()])
     tick_env["jsonl"].write_text(tick_env["jsonl"].read_text() + "x" * 100)
     row = activity.get_pane_status("%1")
@@ -700,6 +698,10 @@ def test_tick_garbage_response_keeps_previous_row(tick_env):
     tick_env["response"] = "not json at all"
     narrator.tick([_pane()])
     assert activity.get_pane_status("%1").status == "fixing flaky reconcile test"
+    assert (
+        "rejected the answer for %1 (Expecting value: line 1 column 1 (char 0); 15 characters: 'not json at all')"
+        in caplog.text
+    )
 
 
 def test_tick_external_rename_starts_cooldown_instead_of_renaming(tick_env):

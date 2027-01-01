@@ -108,26 +108,23 @@ def pick_regenerations(candidates: list[tuple[int, str]], *, cap: int = MAX_PER_
     return [pane_id for _, pane_id in sorted(candidates)[:cap]]
 
 
-def parse_response(raw: str) -> NarratorResult | None:
+def parse_response(raw: str) -> NarratorResult:
     """Model output is an external boundary — the ONLY defensive parsing
-    in this module. None means: keep the previous status, retry next tick
-    naturally. A non-string name drops just the name (→ keep current), and a
+    in this module. ValueError says why the answer is unusable: keep the
+    previous status, retry next tick naturally. A non-string name drops just the name (→ keep current), and a
     bad rail drops just the rail — never the status."""
     cleaned = raw.strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.MULTILINE)
-    try:
-        d = json.loads(cleaned)
-    except ValueError:
-        return None
+    d = json.loads(cleaned)
     if not isinstance(d, dict):
-        return None
+        raise ValueError("not an object")
     status = d.get("status")
-    if not isinstance(status, str):
-        return None
+    if not isinstance(status, str) or not status.strip():
+        raise ValueError("no status text")
     status = status.strip()
-    if not status or len(status) > STATUS_MAX_LEN:
-        return None
+    if len(status) > STATUS_MAX_LEN:
+        raise ValueError(f"status has {len(status)} characters")
     name = d.get("name")
     name = name.strip() or None if isinstance(name, str) else None
     rail = d.get("rail")
@@ -592,9 +589,16 @@ def _generate(
             agent=source.agent,
         )
     )
-    result = parse_response(raw)
-    if result is None:
-        log.warning("narrator: unparseable response for %s; keeping previous status", pane_id)
+    try:
+        result = parse_response(raw)
+    except ValueError as e:
+        log.warning(
+            "narrator: rejected the answer for %s (%s; %d characters: %.200r); keeping previous status",
+            pane_id,
+            e,
+            len(raw),
+            raw,
+        )
         return
     # A parse that drops `goal` (None) carries the previous one forward — never
     # wipe the thread memory on a single bad/omitted field.
