@@ -14,7 +14,6 @@ import json
 import threading
 import time
 import urllib.request
-from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -87,28 +86,11 @@ def _checked(answer: Any) -> dict:
     return answer
 
 
-def read_headroom() -> dict:
-    """One `GET /usage` from Headroom, shape-checked; raises when Headroom does
-    not answer, or answers with something else."""
-    with _open(f"{HEADROOM_URL}/usage", timeout=2) as resp:
-        return _checked(json.load(resp))
-
-
-def readings(claude: dict, ids: Iterable[str], now: float) -> dict[str, AccountUsage]:
-    """Headroom's `claude` map for each id in `ids`. An id Headroom does not
-    list, or a reading older than HEADROOM_STALE_S, is {"available": False}
-    rather than a missing key."""
-    oldest = now - HEADROOM_STALE_S
-    return {
-        aid: entry if (entry := claude.get(aid)) and entry.get("fetched_at", 0) >= oldest else {"available": False}
-        for aid in ids
-    }
-
-
 def _refresh_headroom() -> None:
     data, fails, missing = None, _headroom["fails"] + 1, _headroom["missing"]
     try:
-        data, fails = read_headroom(), 0
+        with _open(f"{HEADROOM_URL}/usage", timeout=2) as resp:
+            data, fails = _checked(json.load(resp)), 0
     except Exception as e:
         # Once per outage, not once per 15s.
         if fails == 1:
@@ -142,10 +124,15 @@ def _headroom_usage() -> dict:
 
 def cached_plan_usage() -> dict[str, AccountUsage]:
     """{account_id: {available, meters, fetched_at}} for every registered
-    account, from Headroom (`readings`). Every account is {"available": False}
-    while Headroom is down."""
-    ids = [aid for acct in store.get_accounts() if (aid := acct.get("id"))]
-    return readings(_headroom_usage().get("claude") or {}, ids, time.time())
+    account, from Headroom. An account is {"available": False} when Headroom is
+    down or does not list it, or when its reading is older than HEADROOM_STALE_S."""
+    claude = _headroom_usage().get("claude") or {}
+    oldest = time.time() - HEADROOM_STALE_S
+    return {
+        aid: entry if (entry := claude.get(aid)) and entry.get("fetched_at", 0) >= oldest else {"available": False}
+        for acct in store.get_accounts()
+        if (aid := acct.get("id"))
+    }
 
 
 # --- Per-pane cost pressure ---
