@@ -120,9 +120,8 @@ button, input, textarea, select { font-family: inherit; }
   backdrop-filter: blur(8px);
 }
 .topbar { display: flex; align-items: center; flex-wrap: wrap; }
-/* One row down to 1280px, with every meter live. What gives way, in order: the
-   length of the usage bars, the counts from their end (the sonar strip has them
-   too), then the meters' labels (their tooltips have them). */
+/* One row down to 1280px. What gives way is the counts, from their end (the
+   sonar strip has them too). */
 .unified-topbar { gap: 6px 10px; min-height: 44px; padding: 5px 12px; }
 .unified-group {
   display: flex;
@@ -133,10 +132,6 @@ button, input, textarea, select { font-family: inherit; }
 }
 .unified-left { flex: 1 1 auto; }
 .unified-right { margin-left: auto; }
-.unified-topbar .usage:not(.is-expanded) .usage-item-bar { width: clamp(24px, calc((100vw - 1540px) / 3), 80px); }
-@media (max-width: 1430px) {
-  .unified-topbar .usage:not(.is-expanded) .usage-item-label { display: none; }
-}
 .filter-btn.unified-omni-btn { padding: 3px 9px; }
 .header-critter-fallback .tama {
   width: 51px; height: 36px; border-width: 2px; border-radius: 7px; margin: 0;
@@ -173,9 +168,6 @@ button, input, textarea, select { font-family: inherit; }
   font-weight: 600;
   color: var(--fg-0);
   letter-spacing: -0.01em;
-  /* Takes the slack, so the pills and spawn pins sit at the bar's right, above
-     the counts at the end of the filters row. */
-  margin-right: auto;
 }
 .brand-mark {
   display: block;
@@ -194,7 +186,7 @@ button, input, textarea, select { font-family: inherit; }
 @keyframes brand-blink { 50% { opacity: 0; } }
 
 /* Spawn pins: segmented rows (account auto|A|B, model default|fable|…)
-   stacked at the bar's right, after the resource pill.
+   stacked in the spawn defaults popover.
    Labels share a min-width so the two rows' chips line up in columns. */
 .spawn-pins {
   display: flex;
@@ -830,17 +822,15 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
 }
 
 /* ─── High contrast (forced colors) ──────────────────────────
-   The system drops backgrounds and shadows, which are all that a blip and a
-   usage bar are made of. The shapes stay, in the system's own colours. */
+   The system drops backgrounds and shadows, which are all that a blip is made
+   of. The shapes stay, in the system's own colours. */
 
 @media (forced-colors: active) {
   .blip {
     --s-needs: CanvasText; --s-danger: CanvasText; --s-done: CanvasText; --s-working: CanvasText;
     --s-idle: CanvasText; --s-shell: CanvasText; --fg-2: CanvasText;
   }
-  .blip::after, .usage-item-bar { forced-color-adjust: none; }
-  .usage-item-bar { background: Canvas; box-shadow: 0 0 0 1px CanvasText; }
-  .usage-item-bar .usage-item-fill { background: Highlight; }
+  .blip::after { forced-color-adjust: none; }
 }
 
 /* ─── Reduced motion ─────────────────────────────────────── */
