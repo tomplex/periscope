@@ -95,7 +95,12 @@ def test_parse_response_with_name():
 
 def test_parse_response_strips_code_fences():
     out = narrator.parse_response('```json\n{"status": "s", "name": null}\n```')
-    assert out is not None and out.status == "s"
+    assert out.status == "s"
+
+
+def test_parse_response_status_accepted_at_limit():
+    status = "x" * narrator.STATUS_MAX_LEN
+    assert narrator.parse_response(_json.dumps({"status": status})).status == status
 
 
 def test_parse_response_accepts_a_rail_longer_than_the_prompt_asks_for():
@@ -128,7 +133,7 @@ def test_parse_response_names_why_it_rejects(raw, reason):
 
 def test_parse_response_non_string_name_dropped_status_kept():
     out = narrator.parse_response('{"status": "s", "name": 42}')
-    assert out is not None and out.name is None
+    assert out.name is None
 
 
 def test_parse_response_rail_accepted_at_limit():
@@ -142,7 +147,6 @@ def test_parse_response_rail_over_limit_dropped_status_and_name_kept():
     # the optional garnish, not the meal.
     rail = "x" * (narrator.RAIL_MAX_LEN + 1)
     out = narrator.parse_response(f'{{"status": "s", "rail": "{rail}", "name": "fs-liveness"}}')
-    assert out is not None
     assert out.rail is None
     assert out.status == "s"
     assert out.name == "fs-liveness"
@@ -180,7 +184,7 @@ def test_parse_response_goal_overlength_or_nonstring_dropped_status_kept():
     long = "x" * (narrator.GOAL_MAX_LEN + 1)
     assert narrator.parse_response(f'{{"status": "s", "goal": "{long}", "name": null}}').goal is None
     out = narrator.parse_response('{"status": "s", "goal": 42, "name": null}')
-    assert out is not None and out.goal is None and out.status == "s"
+    assert out.goal is None and out.status == "s"
 
 
 # ---- update_arc / load_arc ----
@@ -708,13 +712,14 @@ def test_tick_garbage_response_keeps_previous_row(tick_env, caplog):
     tick_env["jsonl"].write_text(tick_env["jsonl"].read_text() + "x" * 100)
     row = activity.get_pane_status("%1")
     activity.upsert_pane_status(activity.PaneStatusRow(**{**row.__dict__, "generated_at": 1}))
-    tick_env["response"] = "not json at all"
+    tick_env["response"] = "not json at all" + "." * 300 + "END"
     narrator.tick([_pane()])
     assert activity.get_pane_status("%1").status == "fixing flaky reconcile test"
     assert (
-        "rejected the answer for %1 (Expecting value: line 1 column 1 (char 0); 15 characters: 'not json at all')"
+        "rejected the answer for %1 (Expecting value: line 1 column 1 (char 0); 318 characters: 'not json"
         in caplog.text
     )
+    assert "END" not in caplog.text
 
 
 def test_tick_external_rename_starts_cooldown_instead_of_renaming(tick_env):
