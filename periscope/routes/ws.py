@@ -95,11 +95,14 @@ def _apply_floor(target: str, window: str, cols: int | None = None) -> None:
 @contextlib.asynccontextmanager
 async def _viewing(viewer: object, window: str, pane: str, rows: int):
     """Hold `viewer`'s ask (`rows`; 0 = none yet) while it views `window`, and
-    on leaving give back the height it held the window down to."""
+    on leaving give back the height it held the window down to. A page that
+    closes, also during a send, ends the view."""
     if rows:
         _HEIGHTS.ask(viewer, window, pane, rows)
     try:
         yield
+    except WebSocketDisconnect:
+        pass
     finally:
         held = _HEIGHTS.leave(viewer)
         if held:
@@ -358,8 +361,6 @@ async def ws_pane(
                             sub.request_reconcile()
                         continue
                 keystroke_q.put_nowait(text)
-        except WebSocketDisconnect:
-            pass
         finally:
             forward_task.cancel()
             drain_task.cancel()

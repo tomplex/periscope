@@ -120,26 +120,45 @@ def test_ws_pane_initial_paint(client, mocker):
     assert sub.exited  # disconnect unsubscribed
 
 
-def test_ws_pane_page_gone_while_the_mirror_sends_logs_no_crash(client, mocker, caplog):
-    """The browser closes the socket with a chunk on its way: a normal end."""
+@pytest.mark.parametrize(
+    ("error", "crashed"),
+    [(WebSocketDisconnect(1006), False), (RuntimeError("boom"), True)],
+    ids=["page-gone", "real-fault"],
+)
+def test_ws_pane_only_a_real_fault_of_the_mirror_send_is_a_crash(client, mocker, caplog, error, crashed):
+    """A page that closes with a chunk on its way is a normal end."""
     mocker.patch("periscope.routes.ws.tmux", side_effect=_fake_tmux())
     sub = _patch_mirror(mocker)
-    page_gone = threading.Event()
+    sent = threading.Event()
 
-    async def send_to_a_gone_page(_ws, _data):
-        page_gone.set()
-        raise WebSocketDisconnect(1006)
+    async def failing_send(_ws, _data):
+        sent.set()
+        raise error
 
     with client.websocket_connect("/ws/pane?pane_id=%7") as ws:
         _ = ws.receive_text()  # size
         _ = ws.receive_text()  # mouse
         _ = ws.receive_bytes()
-        mocker.patch("starlette.websockets.WebSocket.send_bytes", send_to_a_gone_page)
+        mocker.patch("starlette.websockets.WebSocket.send_bytes", failing_send)
         sub.push(b"more")
-        assert page_gone.wait(5)
+        assert sent.wait(5)
 
     assert sub.exited
-    assert "crashed" not in caplog.text
+    assert ("task ws-forward crashed" in caplog.text) is crashed
+
+
+def test_ws_pane_page_gone_before_the_initial_paint_ends_the_view(client, mocker):
+    mocker.patch("periscope.routes.ws.tmux", side_effect=_fake_tmux())
+    sub = _patch_mirror(mocker)
+    mocker.patch("starlette.websockets.WebSocket.send_bytes", side_effect=WebSocketDisconnect(1006))
+
+    # The test client raises what the handler lets out.
+    with client.websocket_connect("/ws/pane?pane_id=%7&rows=30") as ws:
+        _ = ws.receive_text()  # size
+        _ = ws.receive_text()  # mouse
+
+    assert sub.exited
+    assert not ws_route._HEIGHTS._asks
 
 
 def test_ws_pane_recency_stamp_keyed_on_session_index(client, mocker):
