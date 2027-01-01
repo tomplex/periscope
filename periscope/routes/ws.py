@@ -292,11 +292,13 @@ async def ws_pane(
         #    close the socket — strictly more honest than the old silent
         #    FIFO; the client's reconnect FSM takes it from there.
         async def forward_out():
-            async for chunk in sub:
-                if isinstance(chunk, tmux_mirror.PaneSize):
-                    await websocket.send_text(_size_message(chunk))
-                else:
-                    await websocket.send_bytes(chunk)
+            # The page can close the socket while a chunk is on its way.
+            with contextlib.suppress(WebSocketDisconnect):
+                async for chunk in sub:
+                    if isinstance(chunk, tmux_mirror.PaneSize):
+                        await websocket.send_text(_size_message(chunk))
+                    else:
+                        await websocket.send_bytes(chunk)
             with contextlib.suppress(Exception):
                 await websocket.close()
 

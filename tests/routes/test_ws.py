@@ -9,6 +9,7 @@ fake_tmux for the fork-path display-message/capture-pane calls.
 import asyncio
 import contextlib
 import json
+import threading
 import time
 
 import pytest
@@ -117,6 +118,28 @@ def test_ws_pane_initial_paint(client, mocker):
     assert sub.session == "main"
     assert sub.pane_id == "%7"
     assert sub.exited  # disconnect unsubscribed
+
+
+def test_ws_pane_page_gone_while_the_mirror_sends_logs_no_crash(client, mocker, caplog):
+    """The browser closes the socket with a chunk on its way: a normal end."""
+    mocker.patch("periscope.routes.ws.tmux", side_effect=_fake_tmux())
+    sub = _patch_mirror(mocker)
+    page_gone = threading.Event()
+
+    async def send_to_a_gone_page(_ws, _data):
+        page_gone.set()
+        raise WebSocketDisconnect(1006)
+
+    with client.websocket_connect("/ws/pane?pane_id=%7") as ws:
+        _ = ws.receive_text()  # size
+        _ = ws.receive_text()  # mouse
+        _ = ws.receive_bytes()
+        mocker.patch("starlette.websockets.WebSocket.send_bytes", send_to_a_gone_page)
+        sub.push(b"more")
+        assert page_gone.wait(5)
+
+    assert sub.exited
+    assert "crashed" not in caplog.text
 
 
 def test_ws_pane_recency_stamp_keyed_on_session_index(client, mocker):
