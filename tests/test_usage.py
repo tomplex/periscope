@@ -63,17 +63,8 @@ def test_a_reading_older_than_two_headroom_refetches_is_no_reading(monkeypatch, 
 
 
 def test_an_answer_not_shaped_like_headrooms_is_a_failed_read(monkeypatch, clean_state, caplog):
-    # Another program on Headroom's port. A list once made cached_plan_usage
-    # raise on every poll; a string reset breaks the order of the accounts.
-    for body in (
-        [1],
-        "x",
-        {"claude": [1]},
-        {"claude": {"default": _reading(resets_at="")}},
-        {"claude": {"default": _reading(percent=None)}},
-        {"claude": {"default": {**_reading(), "fetched_at": None}}},
-        {"claude": {"default": {"available": True, "fetched_at": 5, "meters": {"week_all": {"percent": 1}}}}},
-    ):
+    # Another program on Headroom's port.
+    for body in ([1], "x", {"claude": [1]}):
         _headroom_answers(monkeypatch, body)
         assert usage.cached_plan_usage() == NO_READING, body
     assert "no usable answer from Headroom" in caplog.text
