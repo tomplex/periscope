@@ -297,7 +297,10 @@ def _lsof(mocker, stdout):
 
 def test_the_conversation_is_the_presence_lock_the_panes_agy_holds(mocker):
     run = _lsof(mocker, LSOF)
-    assert ap.antigravity_conversation(200) == "9c1c308f-2e51-4796-86de-d7e118ff8749"
+    assert ap.antigravity_conversation(200) == (
+        "9c1c308f-2e51-4796-86de-d7e118ff8749",
+        "/Users/me/.gemini/antigravity-cli/presence/9c1c308f-2e51-4796-86de-d7e118ff8749.lock",
+    )
     # Only the pane's processes are asked: agy 300 runs in another pane.
     assert run.call_args.args[0] == ["/usr/sbin/lsof", "-p", "200,201,202", "-Fn"]
 

@@ -235,15 +235,16 @@ def agent_process_for_pane(pane_id: str, pane_pid: int | str | None) -> str | Li
 
 
 # A running agy holds its conversation's presence lock open. agy makes the conversation at its first prompt.
-_AGY_PRESENCE_RE = re.compile(r"^n.*/antigravity-cli/presence/([0-9a-f-]{36})\.lock$", re.MULTILINE)
+_AGY_PRESENCE_RE = re.compile(r"^n(.*/antigravity-cli/presence/([0-9a-f-]{36})\.lock)$", re.MULTILINE)
 # A running Codex holds its session's rollout file open. Codex makes the file at its first prompt.
 _CODEX_ROLLOUT_RE = re.compile(r"^n(.*/sessions/.*/rollout-[^/]*-([0-9a-f-]{36})\.jsonl)$", re.MULTILINE)
 
 
-def antigravity_conversation(pane_pid: int) -> str | None:
-    """The id of the conversation that a process under the pane holds open, or None when none does yet."""
+def antigravity_conversation(pane_pid: int) -> tuple[str, str] | None:
+    """The id and the lock file of the conversation that a process under the pane holds open, or None when none does
+    yet."""
     match = _AGY_PRESENCE_RE.search(_open_files(pane_pid))
-    return match.group(1) if match else None
+    return (match.group(2), match.group(1)) if match else None
 
 
 def codex_session(pane_pid: int) -> tuple[str, str] | None:

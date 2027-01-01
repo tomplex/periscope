@@ -484,7 +484,9 @@ def _mock_screens(mocker, *screens: str, index: int = 4):
 def test_spawn_antigravity_with_prompt_pastes_once_the_composer_shows(mocker, bracketed_paste, tmux_checked):
     tmux_mock = _mock_agy_spawn(mocker, "1.5.24/login", "1.6.1/idle")
     sid = "9c1c308f-2e51-4796-86de-d7e118ff8749"
-    conversation = mocker.patch.object(agent_processes, "antigravity_conversation", side_effect=[None, sid])
+    conversation = mocker.patch.object(
+        agent_processes, "antigravity_conversation", side_effect=[None, (sid, "/tmp/x.lock")]
+    )
 
     out = asyncio.run(
         prompt_spawn.spawn_antigravity_with_prompt("/tmp/wt", "/dev/repo", "one\ntwo", session="sess", trusted=False)

@@ -15,7 +15,7 @@ import shlex
 import time
 import uuid
 from collections.abc import Callable
-from typing import TypedDict, TypeVar
+from typing import TypedDict
 
 from periscope import activity, agent_processes, config, store, tracks, usage
 from periscope import tmux as tmux_mod
@@ -24,8 +24,6 @@ from periscope.panes import antigravity_composer_shown, codex_composer_ready, no
 from periscope.pids import mint_pid, stamp_options
 from periscope.store import set_window_fields
 from periscope.tmux import _tmux_checked, bracketed_paste, tmux
-
-_Session = TypeVar("_Session")
 
 
 def _plain_pane_snapshot(target: str) -> str:
@@ -159,7 +157,7 @@ async def spawn_antigravity_with_prompt(
     if trusted:
         argv += ["--settings", json.dumps({"trustedWorkspaces": [cwd]})]  # agy never saves these settings
     hint = "" if trusted else " (periscope did not trust this folder, so agy may ask whether to trust it)"
-    spawned, conversation = await _spawn_with_composer(
+    spawned, _ = await _spawn_with_composer(
         argv,
         cwd,
         track_id,
@@ -170,7 +168,6 @@ async def spawn_antigravity_with_prompt(
         no_composer=f"agy showed no composer in {COMPOSER_WAIT_S:.0f} s{hint}",
         find_session=agent_processes.antigravity_conversation,
     )
-    spawned["session_id"] = conversation
     return spawned
 
 
@@ -188,7 +185,7 @@ async def spawn_codex_with_prompt(
     # under the pane.
     argv += ["-c", "check_for_update_on_startup=false"]
     argv += ["-c", f'projects={{{json.dumps(cwd)}={{trust_level="trusted"}}}}']
-    spawned, found = await _spawn_with_composer(
+    spawned, session_path = await _spawn_with_composer(
         argv,
         cwd,
         track_id,
@@ -200,10 +197,8 @@ async def spawn_codex_with_prompt(
         "and answer its questions. Then start again",
         find_session=agent_processes.codex_session,
     )
-    if found:
-        session_id, session_path = found
-        spawned["session_id"] = session_id
-        activity.bind_codex_session(spawned["pane_id"], session_id, session_path, "launch-explicit")
+    if spawned["session_id"] and session_path:
+        activity.bind_codex_session(spawned["pane_id"], spawned["session_id"], session_path, "launch-explicit")
     return spawned
 
 
@@ -217,13 +212,13 @@ async def _spawn_with_composer(
     name: str | None,
     composer_ready: Callable[[str], bool],
     no_composer: str,
-    find_session: Callable[[int], _Session | None],
-) -> tuple[Spawned, _Session | None]:
+    find_session: Callable[[int], tuple[str, str] | None],
+) -> tuple[Spawned, str | None]:
     """Create a tmux window in `session` (stamped with a fresh `@periscope_id` in the same tmux command), run `argv`
     in `cwd`, wait until `composer_ready` accepts the screen, paste `prompt`, and (when given) tag the pane into
     `track_id`. With no such screen in COMPOSER_WAIT_S, close the window and raise SpawnFailed(no_composer). The agent
-    has no flag that names a new session, so the second answer is what `find_session` finds under the pane once the
-    agent has the prompt, or None when it finds nothing within SESSION_WAIT_S."""
+    has no flag that names a new session, so `find_session` looks for its id and its file under the pane once the agent
+    has the prompt. The second answer is that file. Both are None when it finds nothing within SESSION_WAIT_S."""
     window_id, pid = _new_window(session, cwd, name, [])
     await asyncio.sleep(0.1)  # Let the shell rc finish, as for Claude.
     # The prompt is pasted, never put in argv: resurrect's `~claude` match reads the command line, and its save file
@@ -247,16 +242,17 @@ async def _spawn_with_composer(
         found = await asyncio.to_thread(find_session, pane_pid)
     if found is None:
         log.warning("spawn: no %s session under %s after %ss", argv[0], target, SESSION_WAIT_S)
+    session_id, session_path = found or (None, None)
     spawned: Spawned = {
         "target": target,
         "session": session,
         "index": index,
         "pid": pid,
         "pane_id": pane_id,
-        "session_id": None,
+        "session_id": session_id,
         "account": None,
     }
-    return spawned, found
+    return spawned, session_path
 
 
 async def _submit_prompt(window_id: str, prompt: str) -> None:
