@@ -32,6 +32,7 @@ from periscope.panes import (
     _agent_last_seen,
     _focused_at,
     _spinner_last_seen,
+    antigravity_composer_shown,
     antigravity_screen,
     antigravity_state,
     composer_holds,
@@ -45,6 +46,7 @@ from periscope.panes import (
     parse_permission_dialog,
     permission_dialog,
     smooth_agent,
+    smooth_parsed,
     smooth_spinner,
     update_focus_from_windows,
 )
@@ -741,14 +743,14 @@ LAST_LINE_CASES: list[tuple[str, str, str]] = [
 
 
 # ── API error cases ─────────────────────────────────────────────────────
-# Each row: (tag, content, expected_api_error).
+# Each row: (tag, content, expected_api_error, expected_code).
 # Claude Code renders rate-limit / transport failures as a normal `⎿` tool
 # result whose body starts with "API Error:". We flag panes whose MOST
 # RECENT tool result is an error so the dashboard can show a stuck-on-
 # retry pane at a glance. A subsequent successful tool result clears it,
 # and so does a `⏺` reply to a prompt sent after the error.
 
-API_ERROR_CASES: list[tuple[str, str, bool]] = [
+API_ERROR_CASES: list[tuple[str, str, bool, int | None]] = [
     # The screenshot Tom hit: three consecutive rate-limit hits, the user
     # repeatedly typed `keep going`, and the bottom shows Claude resuming.
     # The `⏺` under the last `keep going` is a reply → the errors belong to
@@ -783,6 +785,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # The same pane before anything answers the nudge: `keep going` alone
     # doesn't clear it.
@@ -800,6 +803,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         True,
+        None,
     ),
     # The nudged turn has so far printed only a collapsed tool group: the
     # API answered → off.
@@ -819,6 +823,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # A long error's `… +N lines` row is part of the error, not output after it.
     (
@@ -834,6 +839,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         True,
+        500,
     ),
     # API Error appeared, but Claude retried and a fresh tool result
     # succeeded after it. Bottom-up scan hits the success first → flag off.
@@ -852,6 +858,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # Vanilla idle pane, no error anywhere → flag off (regression guard).
     (
@@ -865,6 +872,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # Shell pane that happens to mention "API Error" in prose must NOT
     # trip the flag — only Claude panes get the treatment.
@@ -876,6 +884,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         $
     """),
         False,
+        None,
     ),
     # API error, then a `⏺` reply in the same turn: the API answered → off.
     (
@@ -891,6 +900,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # THI-436: a stream cut mid-response renders as an assistant `⏺` line,
     # not a `⎿` tool result — and a successful tool result sits above it,
@@ -909,6 +919,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         True,
+        None,
     ),
     # The same error under a status line STATUS_RE can't read (THI-434): the
     # pane must still count as Claude for the error to count at all.
@@ -926,6 +937,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
           ⏵⏵ auto mode on (shift+tab to cycle) · ← 2 agents
     """),
         True,
+        None,
     ),
     # Same error, nudged, and the resumed turn's tool call succeeded → off.
     (
@@ -946,6 +958,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {STATUS_LINE}
     """),
         False,
+        None,
     ),
     # THI-455, from a live pane: collapsed tool calls leave no `⎿` to clear
     # the flag, and a later prompt got a full reply → off.
@@ -977,6 +990,7 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
           ⏵⏵ auto mode on (shift+tab to cycle) · ← 2 agents
     """),
         False,
+        None,
     ),
     # The same pane when that turn ended: Claude Code carried on after the
     # stream cut with no prompt in between → off.
@@ -1001,6 +1015,107 @@ API_ERROR_CASES: list[tuple[str, str, bool]] = [
         {CUSTOM_STATUS_LINE}
     """),
         False,
+        None,
+    ),
+    # Status-coded errors expose their real HTTP code on api_error_code.
+    (
+        "overloaded-529",
+        textwrap.dedent(f"""\
+          ⎿  API Error: 529 {{"type":"error","error":{{"type":"overloaded_error","message":"Overloaded"}}}}
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        529,
+    ),
+    (
+        "rate-limit-429",
+        textwrap.dedent(f"""\
+          ⎿  API Error: 429 {{"type":"error","error":{{"type":"rate_limit_error","message":"Rate limit exceeded"}}}}
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        429,
+    ),
+    (
+        "assistant-glyph-503",
+        textwrap.dedent(f"""\
+        ⏺ API Error: 503 Service Unavailable
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        503,
+    ),
+    (
+        "http-prefixed-502",
+        textwrap.dedent(f"""\
+          ⎿  API Error: HTTP 502 Bad Gateway
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        502,
+    ),
+    (
+        "bad-request-400",
+        textwrap.dedent(f"""\
+          ⎿  API Error: 400 {{"type":"error","error":{{"type":"invalid_request_error","message":"Bad request"}}}}
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        400,
+    ),
+    # A non-HTTP number or unit-attached value must not be misread as a status code.
+    (
+        "non-status-number",
+        textwrap.dedent(f"""\
+          ⎿  API Error: 500ms timeout waiting for upstream
+
+        ✻ Brewed for 1s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        None,
+    ),
+    # Bottom-up scan reports the newest error's code (or None), never an older one.
+    (
+        "newest-error-overrides-earlier-code",
+        textwrap.dedent(f"""\
+          ⎿  API Error: 529 {{"type":"error","error":{{"type":"overloaded_error","message":"Overloaded"}}}}
+
+        ✻ Brewed for 1s
+
+        ❯ keep going
+
+        ⏺ API Error: The response stopped arriving. The response above may be incomplete.
+
+        ✻ Brewed for 2s
+
+        ❯
+        {STATUS_LINE}
+    """),
+        True,
+        None,
     ),
 ]
 
@@ -1056,11 +1171,14 @@ def test_last_line_cases():
 
 def test_api_error_cases():
     failures = []
-    for tag, content, want in API_ERROR_CASES:
+    for tag, content, want_err, want_code in API_ERROR_CASES:
         result = parse_pane(content)
-        got = result.get("api_error")
-        if got != want:
-            failures.append(f"[{tag}] api_error={got!r} (want {want!r})")
+        got_err = result.get("api_error")
+        got_code = result.get("api_error_code")
+        if got_err != want_err or got_code != want_code:
+            failures.append(
+                f"[{tag}] api_error={got_err!r} (want {want_err!r})  api_error_code={got_code!r} (want {want_code!r})"
+            )
     assert not failures, "\n".join(failures)
 
 
@@ -1136,6 +1254,38 @@ def test_smooth_agent_provider_swap_overwrites_stickiness():
 def test_smooth_agent_isolated_by_pane_id():
     smooth_agent("%1", "claude")
     assert smooth_agent("%2", None) is None
+
+
+def test_smooth_parsed_sticky_agent_on_unrecognized_screen_is_unknown():
+    smooth_agent("%1", "claude")
+    parsed = {"agent": None, "state": "shell", "spinner": None}
+    smooth_parsed(pane_id="%1", parsed=parsed)
+    assert parsed["agent"] == "claude"
+    assert parsed["state"] == "unknown"
+
+
+def test_smooth_parsed_sticky_agent_on_capture_error_is_unknown():
+    smooth_agent("%1", "claude")
+    parsed = {"agent": None, "state": "error", "error": "tmux died"}
+    smooth_parsed(pane_id="%1", parsed=parsed)
+    assert parsed["agent"] == "claude"
+    assert parsed["state"] == "unknown"
+
+
+def test_smooth_parsed_preserves_error_without_sticky_agent():
+    parsed = {"agent": None, "state": "error", "error": "tmux died"}
+    smooth_parsed(pane_id="%1", parsed=parsed)
+    assert parsed["agent"] is None
+    assert parsed["state"] == "error"
+
+
+def test_smooth_parsed_sticky_agent_with_active_spinner_stays_working():
+    smooth_agent("%1", "claude")
+    smooth_spinner("%1", "Brewing")
+    parsed = {"agent": None, "state": "shell", "spinner": None}
+    smooth_parsed(pane_id="%1", parsed=parsed)
+    assert parsed["agent"] == "claude"
+    assert parsed["state"] == "working"
 
 
 def test_note_focus_stamps_now():
@@ -2171,8 +2321,52 @@ def test_antigravity_state_reads_the_composer_chrome(screen, state):
     assert antigravity_state((_AGY_FIXTURES / f"{screen}.txt").read_text()) == state
 
 
-def test_antigravity_state_is_unknown_for_a_hint_it_has_not_seen():
-    content = (_AGY_FIXTURES / "idle.txt").read_text().replace("? for shortcuts", "enter to approve")
+def _with_last_row(content: str, row: str) -> str:
+    return "\n".join([*content.rstrip().splitlines()[:-1], row])
+
+
+# A statusLine script's row with a gap and ` · `, as agy's own footer has.
+_AGY_SCRIPT_ROW = "~/dev/api  main · Gemini Neon · 15%"
+
+
+@pytest.mark.parametrize(
+    ("screen", "state"),
+    [
+        ("idle", "idle"),
+        # Its "esc to cancel" is hidden, so nothing tells it from an idle composer.
+        ("overlay", "idle"),
+    ],
+)
+def test_antigravity_state_reads_no_hint_in_a_status_line(screen, state):
+    content = (_AGY_FIXTURES / f"{screen}.txt").read_text()
+    assert antigravity_state(_with_last_row(content, _AGY_SCRIPT_ROW)) == state
+
+
+@pytest.mark.parametrize("last_row", [_AGY_SCRIPT_ROW, "          auto · Gemini 4 Neon · high"])
+def test_antigravity_state_is_unknown_without_a_hint_for_a_progress_row_it_cannot_reach(last_row):
+    tasks = (_AGY_FIXTURES / "working_tasks.txt").read_text()
+    content = tasks.replace("     \x1b[90m○\x1b[39m Watch", "a row agy never drew\n     \x1b[90m○\x1b[39m Watch")
+    assert content != tasks
+    assert antigravity_state(_with_last_row(content, last_row)) == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("screen", "state"),
+    [
+        # Transcribed from a live pane's plain capture, its text replaced.
+        ("working_panel", "working"),
+        ("idle", "idle"),
+        ("trust", "unknown"),
+    ],
+)
+def test_antigravity_state_reads_live_screens_with_a_status_line(screen, state):
+    assert antigravity_state((_AGY_FIXTURES.parent / "1.6.1" / f"{screen}.txt").read_text()) == state
+
+
+# idle_panel's footer goes on after the effort level: ` · 1 task(s) · /`.
+@pytest.mark.parametrize("screen", ["idle", "idle_panel"])
+def test_antigravity_state_is_unknown_for_a_hint_it_has_not_seen(screen):
+    content = (_AGY_FIXTURES / f"{screen}.txt").read_text().replace("? for shortcuts", "enter to approve")
     assert antigravity_state(content) == "unknown"
 
 
@@ -2192,6 +2386,22 @@ def test_antigravity_state_does_not_take_a_transcript_separator_for_the_composer
     # The 60-column rule over a sent message has a `>` row under it too.
     content = (_AGY_FIXTURES / "working_tasks.txt").read_text().rsplit("\x1b[94m>\x1b[39m\n", 1)[0]
     assert antigravity_state(content + "esc to cancel   auto · Gemini 4 Neon · high\n") == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("screen", "shown"),
+    [
+        ("1.5.24/idle", True),
+        ("1.5.24/composing", True),
+        ("1.5.24/login", False),
+        ("1.6.1/idle", True),
+        # Its `> Yes, I trust this folder` row sits where a composer's `>` row does, but between no rules.
+        ("1.6.1/trust", False),
+    ],
+)
+def test_antigravity_composer_shown_only_where_a_paste_lands_in_it(screen, shown):
+    # The login menu and the folder-trust dialog take an Enter as a choice.
+    assert antigravity_composer_shown((_AGY_FIXTURES.parent / f"{screen}.txt").read_text()) is shown
 
 
 def test_antigravity_state_ignores_a_spinner_far_above_the_composer():
@@ -2220,6 +2430,14 @@ def test_antigravity_screen_has_no_progress_block_when_idle():
     conversation, progress = antigravity_screen((_AGY_FIXTURES / "idle.txt").read_text())
     assert conversation == ["● Edited 1 file (plugin.json) (ctrl+o to expand)"]
     assert progress == []
+
+
+def test_antigravity_screen_reads_the_work_under_the_users_own_status_line():
+    # With no screen to read, the narrator skips the pane and its window keeps the name `agy`.
+    conversation, progress = antigravity_screen((_AGY_FIXTURES.parent / "1.6.1" / "working_panel.txt").read_text())
+    assert conversation[0] == "● Spawned 2 subagents"
+    assert progress[0] == "0/2 steps · Generating..."
+    assert "✦" not in "\n".join([*conversation, *progress])
 
 
 # The banner as the live pane printed it at start, with the account replaced.
@@ -2272,3 +2490,131 @@ def test_antigravity_progress_block_leaves_out_tips_and_queued_messages(screen, 
     _, progress = antigravity_screen((_AGY_FIXTURES / f"{screen}.txt").read_text())
     assert "Running command..." in progress[0]
     assert absent not in "\n".join(progress)
+
+
+# ── Verbatim question extraction ─────────────────────────────────────────
+
+
+def test_parse_choice_dialog_question_reads_ask_user_question_variants():
+    assert parse_pane(_ASK)["question"] == "Which database should I use?"
+    assert parse_pane(_ASK_YES)["question"] == "Do you want to run npm publish now?"
+
+    # Cursor moved to option 2, multi-line wrapped question, multi-tab header.
+    wrapped = "\n".join(
+        [
+            _RULE,
+            " ← ☐ Storage  ☐ Auth  ✔ Submit →",
+            "",
+            "Should we store the cache in SQLite",
+            "or keep it in memory across restarts?",
+            "",
+            "  1. SQLite",
+            "❯ 2. In memory",
+            "",
+            _ASK_FOOTER,
+        ]
+    )
+    assert (
+        parse_pane(wrapped)["question"] == "Should we store the cache in SQLite or keep it in memory across restarts?"
+    )
+
+    # Fails closed when there is no column-0 rule above option 1, or when
+    # scrollback sits between the rule and option 1.
+    no_rule = "⏺ Some prose\nWhich one?\n❯ 1. A\n  2. B\n" + _ASK_FOOTER
+    assert parse_pane(no_rule)["question"] is None
+    rule_above_scrollback = "\n".join([_RULE, "⏺ Earlier reply", "Which one?", "❯ 1. A", "  2. B", _ASK_FOOTER])
+    assert parse_pane(rule_above_scrollback)["question"] is None
+
+
+def test_parse_pane_question_for_permission_dialogs_only_uses_specific_file_questions():
+    assert parse_pane(_dialog("write.txt"))["question"] == "Do you want to create notes.md?"
+    assert parse_pane(_dialog("edit.txt"))["question"] == "Do you want to make this edit to notes.md?"
+    # Bash's generic "Do you want to proceed?" adds nothing over the fallback.
+    assert parse_pane(_dialog("bash.txt"))["question"] is None
+
+
+def test_parse_pane_question_extracts_final_paragraph_of_soft_question_without_chrome():
+    screen = "\n".join(
+        [
+            "⏺ I compared dev and staging configs and they diverge on line 42.",
+            "",
+            "  Should I keep the new timeout",
+            "  or revert to 5s?",
+            "✻ Brewed for 8s",
+            _RULE,
+            "❯ ",
+            _RULE,
+            "  24% | ↑235k ↓479 | $17.04 | Opus 4.7 (1M context)",
+            "  should this footer leak?",
+        ]
+    )
+    parsed = parse_pane(screen)
+    assert parsed["asked_question"] is True
+    assert parsed["question"] == "Should I keep the new timeout or revert to 5s?"
+
+    # Single-paragraph wrapped question strips leading ⏺ cleanly.
+    single = "\n".join(["⏺ Should I deploy", "  to staging?", "✻ Brewed for 3s", _RULE, "❯ ", _RULE])
+    assert parse_pane(single)["question"] == "Should I deploy to staging?"
+
+    # A tool header ending in '?' is never a question.
+    tool_q = "\n".join(['⏺ periscope - notify (MCP)(message: "ok?")', "✻ Brewed for 2s", _RULE, "❯ ", _RULE])
+    parsed_tool = parse_pane(tool_q)
+    assert parsed_tool["asked_question"] is False
+    assert parsed_tool["question"] is None
+
+    # A tool-ending turn (⎿ above ✻) must not walk back into an earlier turn's '?'.
+    tool_turn = "\n".join(
+        [
+            "⏺ Earlier question?",
+            "✻ Brewed for 5s",
+            "⏺ Bash(echo ok)",
+            "  ⎿  ok",
+            "✻ Brewed for 2s",
+            _RULE,
+            "❯ ",
+            _RULE,
+        ]
+    )
+    parsed_tool_turn = parse_pane(tool_turn)
+    assert parsed_tool_turn["asked_question"] is False
+    assert parsed_tool_turn["question"] is None
+
+    # Non-question idle pane publishes no question.
+    idle = "⏺ Merged the PR.\n✻ Brewed for 3s\n" + _RULE + "\n❯ \n" + _RULE + "\n"
+    assert parse_pane(idle)["question"] is None
+
+
+@pytest.mark.parametrize(
+    "above, footer, writing, plan_mode",
+    [
+        # Live 2.1.x screens: the spinner line goes away while an answer streams.
+        ("⏺ Canals", "⏸ plan mode on (shift+tab to cycle) · esc to interrupt · ← 2 agents", True, True),
+        ("⏺ Canals", "⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt", True, False),
+        (
+            "✽ Perambulating… (7s · ↓ 1.0k tokens)",
+            "⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt",
+            False,
+            False,
+        ),
+        ("✻ Worked for 40s · done 8:44 PM", "⏸ plan mode on (shift+tab to cycle)", False, True),
+        ("⏺ It says plan mode on, esc to interrupt", "⏵⏵ auto mode on (shift+tab to cycle)", False, False),
+    ],
+)
+def test_parse_pane_reads_writing_and_plan_mode_from_the_footer(above, footer, writing, plan_mode):
+    rule = "─" * 90
+    parsed = parse_pane(f"{above}\n\n{rule}\n❯\xa0\n{rule}\n  📁 repo 🌿 main\n  {footer}\n")
+    assert (parsed["agent"], parsed["writing"], parsed["plan_mode"]) == ("claude", writing, plan_mode)
+
+
+def test_parse_pane_reads_the_spinner_above_a_task_list_and_a_long_draft():
+    tasks = "\n".join(f"  ◻ Task {n}" for n in range(8))
+    draft = "\n".join(f"  line {n} of a draft" for n in range(8))
+    screen = f"✽ Perambulating… (7s)\n{tasks}\n\n{NAMED_RULE}\n❯ a draft\n{draft}\n{RULE}\n  ⏵⏵ auto mode on · esc to interrupt\n"
+    parsed = parse_pane(screen)
+    assert (parsed["spinner"], parsed["writing"]) == ("Perambulating", False)
+
+
+def test_parse_pane_names_a_compaction_in_the_spinner():
+    rule = "─" * 90
+    screen = f"❯ /compact\n\n✽ Compacting conversation… (6s)\n\n{rule}\n❯\xa0\n{rule}\n  ⏵⏵ auto mode on · esc to interrupt\n"
+    assert parse_pane(screen)["spinner"] == "Compacting"

@@ -6,11 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("../../split/alertFeed.js", () => ({
   openNeedsPane: vi.fn(), openReadyPane: vi.fn(), revealPane: vi.fn(), selectPane: vi.fn(),
 }));
-vi.mock("../clawdWatch.js", () => ({ endParty: vi.fn() }));
+vi.mock("../clawdWatch.js", () => ({ seeParty: vi.fn() }));
 vi.mock("../UpdatePill.jsx", () => ({ openUpdatePopover: vi.fn() }));
 
 const feed = await import("../../split/alertFeed.js");
-const { endParty } = await import("../clawdWatch.js");
+const { seeParty } = await import("../clawdWatch.js");
 const { openUpdatePopover } = await import("../UpdatePill.jsx");
 const { windows } = await import("../../store.js");
 const { actOn, clickHandlers } = await import("../clawdClick.js");
@@ -48,10 +48,10 @@ describe("actOn", () => {
   it("ends a party, opening its pane if it's still there", () => {
     windows.value = [a];
     actOn({ action: "party", key: "a#9", pid: "a" });
-    expect(endParty).toHaveBeenCalledWith("a#9");
+    expect(seeParty).toHaveBeenCalledWith("a#9");
     expect(feed.selectPane).toHaveBeenLastCalledWith(a);
     actOn({ action: "party", key: "b#3", pid: null });
-    expect(endParty).toHaveBeenLastCalledWith("b#3");
+    expect(seeParty).toHaveBeenLastCalledWith("b#3");
   });
 
   it("opens the update pill's own popover, focused", () => {

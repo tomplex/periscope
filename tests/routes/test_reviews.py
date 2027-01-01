@@ -132,7 +132,7 @@ def test_prepare_without_owner_spawns_in_worktree(client, mocker, monkeypatch, p
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -153,7 +153,7 @@ def test_prepare_with_no_windows_at_all_still_finds_the_worktree(client, mocker,
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -253,7 +253,7 @@ def test_concurrent_prepare_spawns_once(mocker, monkeypatch, place):
             await gate.wait()
             return {"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
 
-        spawn = mocker.patch("periscope.channels.spawn_claude_with_prompt", new=AsyncMock(side_effect=slow_spawn))
+        spawn = mocker.patch("periscope.prompt_spawn.spawn_claude_with_prompt", new=AsyncMock(side_effect=slow_spawn))
         body = {"repo": "fdy", "branch": "feat/x"}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_mod.app), base_url="http://t") as c:
             first = asyncio.create_task(c.post("/api/reviews/prepare", json=body))
@@ -274,7 +274,7 @@ def test_prepare_survives_rail_placement_failure(client, mocker, monkeypatch, pl
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -287,7 +287,7 @@ def test_prepare_in_a_worktree_git_cannot_read_is_502(client, mocker, monkeypatc
     monkeypatch.setattr(state_hub, "_last_blob", json.dumps({"windows": []}))
     mocker.patch("periscope.worktrees.for_branch", return_value="/dev/fdy/wt")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=None)
-    spawn = mocker.patch("periscope.channels.spawn_claude_with_prompt", new=AsyncMock())
+    spawn = mocker.patch("periscope.prompt_spawn.spawn_claude_with_prompt", new=AsyncMock())
     r = client.post("/api/reviews/prepare", json={"repo": "fdy", "branch": "feat/x"})
     assert r.status_code == 502 and "not inside a git repo" in r.json()["detail"]
     spawn.assert_not_called()
@@ -314,7 +314,7 @@ def test_prepare_spawns_in_pr_alias_worktree(client, mocker, monkeypatch, place)
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-pr", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-pr:2", "session": "fdy-pr", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -336,11 +336,12 @@ def test_walkthrough_finds_pr_alias_worktree_for_diff(client, mocker, monkeypatc
     _write_wt()
     mocker.patch("periscope.worktrees._cached_worktrees", return_value=[("/dev/fdy/pr", "pr-123")])
     mocker.patch("periscope.routes.reviews.gitdiff.branch_base", return_value="origin/main")
-    mocker.patch("periscope.routes.reviews.gitdiff.diff_for", return_value={"files": []})
+    diff_for_paths = mocker.patch("periscope.routes.reviews.gitdiff.diff_for_paths", return_value={"files": []})
     mocker.patch("periscope.reviews.head_sha", return_value="abc")
     mocker.patch("periscope.reviews.stale_by", return_value=0)
     r = client.get("/api/reviews/walkthrough", params={"repo": "fdy", "branch": "feat/x"})
     assert r.status_code == 200 and r.json()["diff"] == {"files": []}
+    diff_for_paths.assert_called_once_with("/dev/fdy/pr", "origin/main", ["a.py"], skip_generated=True)
 
 
 def test_prepare_refuses_until_spawned_pane_attaches(client, mocker, monkeypatch, place):
@@ -349,7 +350,7 @@ def test_prepare_refuses_until_spawned_pane_attaches(client, mocker, monkeypatch
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -375,42 +376,93 @@ def test_prepare_spawns_once_the_guard_expires(client, mocker, monkeypatch, plac
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
     )
     body = {"repo": "fdy", "branch": "feat/x"}
-    branch_spawn._recent_spawn[("fdy", "feat/x")] = time.monotonic() - branch_spawn.RECENT_SPAWN_S + 1
+    branch_spawn._recent_spawn[("fdy", "feat/x", "claude")] = time.monotonic() - branch_spawn.RECENT_SPAWN_S + 1
     assert client.post("/api/reviews/prepare", json=body).status_code == 409
-    branch_spawn._recent_spawn[("fdy", "feat/x")] = time.monotonic() - branch_spawn.RECENT_SPAWN_S
+    branch_spawn._recent_spawn[("fdy", "feat/x", "claude")] = time.monotonic() - branch_spawn.RECENT_SPAWN_S
     assert client.post("/api/reviews/prepare", json=body).status_code == 200 and spawn.call_count == 1
 
 
-def test_walkthrough_strips_generated_hunks(client, mocker, monkeypatch):
+def test_walkthrough_passes_cited_paths_and_skip_generated(client, mocker, monkeypatch):
     _pr123(monkeypatch, [])
-    _write_wt()
+    wt = (
+        "# T\n\n> branch: feat/x · head: abc\n\nProblem.\n\n"
+        "## Stop A\n> kind: reuse · refs: static/dist/app.js, package-lock.json, periscope/x.py:1-5\n\nbody\n"
+    )
+    p = reviews.walkthrough_path("fdy", "feat/x")
+    p.parent.mkdir(parents=True)
+    p.write_text(wt)
     mocker.patch("periscope.worktrees._cached_worktrees", return_value=[("/dev/fdy/pr", "pr-123")])
     mocker.patch("periscope.routes.reviews.gitdiff.branch_base", return_value="origin/main")
-    hunk = {"header": "", "new_start": 1, "lines": [{"kind": "add", "text": "x"}]}
-    mocker.patch(
-        "periscope.routes.reviews.gitdiff.diff_for",
-        return_value={
-            "files": [
-                {"path": "static/dist/app.js", "hunks": [hunk]},
-                {"path": "package-lock.json", "hunks": [hunk]},
-                {"path": "periscope/x.py", "hunks": [hunk]},
-            ]
-        },
-    )
+    stub = {"base": "origin/main", "files": [{"path": "periscope/x.py", "hunks": []}], "truncated": 0}
+    diff_for_paths = mocker.patch("periscope.routes.reviews.gitdiff.diff_for_paths", return_value=stub)
     mocker.patch("periscope.reviews.head_sha", return_value="abc")
     mocker.patch("periscope.reviews.stale_by", return_value=0)
-    files = client.get("/api/reviews/walkthrough", params={"repo": "fdy", "branch": "feat/x"}).json()["diff"]["files"]
-    assert [(f["path"], f["hunks"], f.get("generated")) for f in files] == [
-        ("static/dist/app.js", [], True),
-        ("package-lock.json", [], True),
-        ("periscope/x.py", [hunk], None),
-    ]
+    r = client.get("/api/reviews/walkthrough", params={"repo": "fdy", "branch": "feat/x"})
+    assert r.status_code == 200 and r.json()["diff"] == stub
+    diff_for_paths.assert_called_once_with(
+        "/dev/fdy/pr",
+        "origin/main",
+        reviews.cited_paths(wt),
+        skip_generated=True,
+    )
+
+
+def test_walkthrough_returns_cited_files_past_max_files(client, tmp_path, mocker, monkeypatch):
+    """Regression for THI-446: a large branch (> MAX_FILES changed files) must
+    still return hunks for every cited file, not drop files past the cutoff."""
+    import subprocess
+
+    from periscope import gitdiff
+
+    repo = tmp_path / "fdy"
+    repo.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "t@t")
+    git("config", "user.name", "t")
+    (repo / "base.py").write_text("base\n")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    git("checkout", "-qb", "feat/x")
+    for i in range(1, 6):
+        (repo / f"f{i}.py").write_text(f"val = {i}\n")
+    (repo / "package-lock.json").write_text('{"lockfileVersion": 3}\n')
+    git("add", "-A")
+    git("commit", "-qm", "branch changes")
+
+    wt = (
+        "# Big branch\n\n"
+        "> branch: feat/x · head: abc\n\n"
+        "Problem.\n\n"
+        "## Stop 1\n"
+        "> kind: system-touch · refs: f4.py:1-2, f5.py, package-lock.json, untouched.py\n\n"
+        "body\n"
+    )
+    p = reviews.walkthrough_path("fdy", "feat/x")
+    p.parent.mkdir(parents=True)
+    p.write_text(wt)
+
+    monkeypatch.setattr(gitdiff, "MAX_FILES", 2)
+    mocker.patch("periscope.open_ops.discover_repos", return_value=[str(repo)])
+    mocker.patch("periscope.worktrees._cached_worktrees", return_value=[(str(repo), "feat/x")])
+
+    r = client.get("/api/reviews/walkthrough", params={"repo": "fdy", "branch": "feat/x"})
+    assert r.status_code == 200
+    diff = r.json()["diff"]
+    assert diff["truncated"] == 0
+    by_path = {f["path"]: f for f in diff["files"]}
+    assert set(by_path) == {"f4.py", "f5.py", "package-lock.json"}
+    assert by_path["f4.py"]["hunks"] and by_path["f5.py"]["hunks"]
+    assert by_path["package-lock.json"]["hunks"] == [] and by_path["package-lock.json"]["generated"] is True
 
 
 def test_prepare_without_worktree_checks_out_the_open_pr_then_spawns(client, mocker, monkeypatch, place):
@@ -428,7 +480,7 @@ def test_prepare_without_worktree_checks_out_the_open_pr_then_spawns(client, moc
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     spawn = mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(
             return_value={"target": "fdy-wt:2", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}
         ),
@@ -461,7 +513,7 @@ def test_prepare_checks_out_a_header_pr_the_open_list_dropped(client, mocker, mo
     mocker.patch("periscope.tracks.repo_default_track", return_value="/dev/fdy")
     mocker.patch("periscope.open_ops.resolve_worktree_session", return_value=("fdy-wt", {"repo": "/dev/fdy"}))
     mocker.patch(
-        "periscope.channels.spawn_claude_with_prompt",
+        "periscope.prompt_spawn.spawn_claude_with_prompt",
         new=AsyncMock(return_value={"target": "t", "session": "fdy-wt", "index": 2, "pid": "k", "pane_id": "%5"}),
     )
     stamp = mocker.patch("periscope.routes.reviews.store.set_window_fields")

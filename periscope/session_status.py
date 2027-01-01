@@ -29,9 +29,12 @@ can depend on it freely."""
 
 import contextlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import time
+import typing
 from pathlib import Path
 
 from periscope import agent_processes, config, resources, tmux
@@ -68,6 +71,11 @@ _CONFIG_DIRS_TTL_S = 15.0
 # binding periscope reads — account, wrapper profile — comes out of ONE
 # `ps eww` fork instead of one fork per variable.
 _config_dirs_cache: tuple[float, dict[str, str]] | None = None
+# `PATH=` itself, not MANPATH= or INFOPATH=: the tail is " VAR=value VAR=value…".
+_PATH_RE = re.compile(r"(?:^|\s)PATH=(\S+)")
+_PANES_PATH_TTL_S = 60.0
+# (built_at, the PATH pane_which searches).
+_panes_path_cache: tuple[float, str] | None = None
 
 
 def _session_dirs() -> list[Path]:
@@ -261,18 +269,20 @@ def _env_tail(cmd_only: str, with_env: str) -> str | None:
     return with_env[len(cmd_only) :]
 
 
-def _pane_claude_envs() -> dict[str, str]:
+def _pane_claude_envs(*, fresh: bool = False) -> dict[str, str]:
     """tmux pane id -> the environment tail of its live Claude.
 
     Read from the running process's environment rather than from any stored
     binding: env is what the process is actually using, and it needs no state
     to stay in sync. One `ps eww` fork serves every variable periscope reads
     off a pane (see the cache comment); parse with `pane_config_dirs` /
-    `pane_profiles` rather than calling this directly.
+    `pane_profiles` rather than calling this directly. `fresh=True` bypasses
+    the 15s TTL (used by one-shot mutations like move-account that bake the
+    value into a new pane and cannot wait for the next poll to self-heal).
     """
     global _config_dirs_cache
     now = time.time()
-    if _config_dirs_cache and now - _config_dirs_cache[0] < _CONFIG_DIRS_TTL_S:
+    if not fresh and _config_dirs_cache and now - _config_dirs_cache[0] < _CONFIG_DIRS_TTL_S:
         return _config_dirs_cache[1]
     pane_pids = pane_claude_pids()
     if not pane_pids:
@@ -313,7 +323,33 @@ def pane_config_dirs() -> dict[str, str]:
     return out
 
 
-def pane_profiles() -> dict[str, str]:
+def pane_which(name: str) -> str | None:
+    """Where a pane's shell finds the program `name`, or None when no pane can run it.
+
+    launchd gives the server a short PATH, and a pane's shell adds its rc files'
+    dirs (`npm i -g` lands in one), so this searches each live Claude's PATH,
+    tmux's global one, then the server's.
+    shortcut: an rc-only dir is missed while no Claude runs and tmux started
+    without it (periscope starts it at boot); put the installing shell's PATH
+    in the launchd plist if that bites."""
+    global _panes_path_cache
+    now = time.time()
+    if not _panes_path_cache or now - _panes_path_cache[0] >= _PANES_PATH_TTL_S:
+        dirs = [m.group(1) for tail in _pane_claude_envs().values() if (m := _PATH_RE.search(tail))]
+        out = tmux.tmux("show-environment", "-g", "PATH").strip()
+        if out.startswith("PATH="):
+            dirs.append(out.removeprefix("PATH="))
+        dirs.append(os.environ.get("PATH", ""))
+        _panes_path_cache = (now, os.pathsep.join(d for d in dirs if d))
+    return shutil.which(name, path=_panes_path_cache[1])
+
+
+def installed_agents() -> list[config.Agent]:
+    """The agents a pane can run: those whose program `pane_which` finds."""
+    return [a for a in typing.get_args(config.Agent) if pane_which(config.build_agent_command(a, cwd="")[0])]
+
+
+def pane_profiles(*, fresh: bool = False) -> dict[str, str]:
     """tmux pane id -> the `claude` wrapper profile its live Claude runs under.
     Panes on the default profile have no entry.
 
@@ -324,7 +360,7 @@ def pane_profiles() -> dict[str, str]:
     list. The env var both periscope and the wrapper agree on is the contract.
     """
     out = {}
-    for pane_id, tail in _pane_claude_envs().items():
+    for pane_id, tail in _pane_claude_envs(fresh=fresh).items():
         m = _PROFILE_RE.search(tail)
         if m:
             out[pane_id] = m.group(1)
@@ -336,9 +372,9 @@ def pane_models() -> dict[str, str]:
     Panes without an override have no entry.
 
     This is the SPAWN-TIME choice, not necessarily the model running now — an
-    in-session `/model` changes the latter and leaves env alone. The rail's
-    model chip comes from the status line (`panes.STATUS_RE`) and is the truth;
-    this lookup exists for resurrect's session-lost path only.
+    in-session `/model` changes the latter and leaves env alone. Used by
+    resurrect's session-lost path and by `usage.annotate_cost_pressure` to
+    detect `[1m]` launch overrides when `panes.STATUS_RE` did not match.
     """
     out = {}
     for pane_id, tail in _pane_claude_envs().items():

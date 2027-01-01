@@ -1,16 +1,18 @@
 // The cross-pane alert feed: exposes `alertItems` as the read model and the
-// row behaviours the rail and Clawd share. The list itself arrives on the
+// row behaviours the rail and the critter share. The list itself arrives on the
 // pushed /api/state blob (store.alerts) rather than a poll of its own, so it
 // shares the state hub's transport and its notify()-driven kick — an alert
 // lands as soon as the tool call that raised it returns. Native banners and
 // the dock badge are notify/feed.js's. Started once from Split.jsx.
-import { batch, computed } from "@preact/signals";
+import { batch, computed, signal } from "@preact/signals";
 import * as prefs from "../prefs.js";
 import { alerts, dismissedAlertIds, dismissedNeedsPids, dismissedReadyPids, railSelection, windows } from "../store.js";
 import { onNotificationClick } from "../tauri.js";
-import { buildNext, isSoftQuestion, nextToOpen } from "./attention.js";
+import {
+  buildNext, isSoftQuestion, nextToOpen, permissionTargetFor, replyTargetFor, resolveAttentionEntry, stepNextCursor,
+} from "./attention.js";
 import { releaseFreeze } from "./layoutFreeze.js";
-import { closeLeanRail } from "./panels.js";
+import { closeLeanRail, LEAN, railHidden, togglePanel } from "./panels.js";
 
 // The pushed feed IS the read model — re-exported so consumers keep importing
 // alerts from the module that owns their semantics.
@@ -55,7 +57,7 @@ export function selectPane(w) {
 }
 
 // What opening a pane that asks or finished does, shared by the rail's Next
-// cards and the header's Clawd so the two can't drift. A soft
+// cards and the critter so the two can't drift. A soft
 // question (no real dialog) is dismissed for this episode; a real dialog stays
 // sticky. A done row is always dismissed: selecting normally acks it through
 // the terminal's WS connect, but an already-selected pane won't reconnect.
@@ -81,6 +83,22 @@ export function dismissEvents(kind, target) {
   if (ids.length) dismissedAlertIds.value = new Set([...dismissedAlertIds.value, ...ids]);
 }
 
+// Dismiss an inline-replied ask (need_human event and/or soft question) and
+// release the layout freeze once so the card clears even while hovered.
+export function markNeedsAnswered(e) {
+  batch(() => {
+    if (e.row?.kind === "event" || e.message) {
+      const target = e.w?.target || e.row?.target;
+      const ids = (alerts.value || []).filter((r) => r.kind === "need_human" && r.target === target).map((r) => r.id);
+      if (ids.length) dismissedAlertIds.value = new Set([...dismissedAlertIds.value, ...ids]);
+    }
+    if (isSoftQuestion(e.w)) {
+      dismissedNeedsPids.value = new Set([...dismissedNeedsPids.value, e.w.pid]);
+    }
+    releaseFreeze();
+  });
+}
+
 export function openReadyPane(w) {
   markReadySeen(w);
   selectPane(w);
@@ -90,11 +108,105 @@ export function openReadyPane(w) {
 // finished pane opens as above, an event reveals its pane, and a broken pane
 // is selected.
 export function openNextEntry(e) {
+  attnCursorKey.value = null;
+  replyFocusRequest.value = null;
   releaseFreeze();
   if (e.kind === "broken") selectPane(e.w);
   else if (e.row.kind === "event") revealPane(e.row.target);
   else if (e.kind === "asks") openNeedsPane(e.w);
   else openReadyPane(e.w);
+}
+
+// Keyboard cursor over `nextEntries` (`j` / `k` / `Enter` / `a` / `r`).
+// Holds the highlighted entry's `key`, or null when no card is highlighted.
+export const attnCursorKey = signal(null);
+
+// Pending focus request for inline reply (`r`), `{ key, seq }` or null.
+// Consumed by <NextQueue> (classic / open lean rail) or <BlipColumn> (lean).
+export const replyFocusRequest = signal(null);
+let replyFocusSeq = 0;
+
+// Shared per-request_id permission action state ("allow" | "deny" | "answered")
+// so keyboard `a` and inline Allow/Deny buttons stay in sync and guard against
+// double-trigger while a request is in flight or already answered.
+export const permActionStatus = signal({});
+
+export function setPermActionStatus(reqId, status) {
+  if (!reqId) return;
+  const cur = permActionStatus.peek();
+  if (status == null) {
+    if (!(reqId in cur)) return;
+    const next = { ...cur };
+    delete next[reqId];
+    permActionStatus.value = next;
+    return;
+  }
+  permActionStatus.value = { ...cur, [reqId]: status };
+}
+
+// The entries visible on the active attention surface: in lean mode with the
+// rail hidden, BlipColumn only renders entries with a live window (e.w != null).
+export function visibleAttentionEntries() {
+  const entries = nextEntries.value;
+  return LEAN && railHidden.value ? entries.filter((e) => e.w != null) : entries;
+}
+
+function ensureAttentionVisible() {
+  if (prefs.getRailCollapsed()["sec:next"] === true) {
+    prefs.setRailCollapsedKey("sec:next", false);
+  }
+  if (!LEAN && railHidden.value) togglePanel("rail");
+}
+
+// Move the attention cursor forward (+1) or backward (-1). Releases any
+// layout freeze so the rendered queue matches the cursor, uncollapses Next,
+// and returns the newly highlighted entry (or null when empty).
+export function stepAttentionCursor(delta) {
+  const entries = visibleAttentionEntries();
+  const nextKey = stepNextCursor(entries, attnCursorKey.value, delta);
+  if (!nextKey) return null;
+  releaseFreeze();
+  attnCursorKey.value = nextKey;
+  ensureAttentionVisible();
+  return resolveAttentionEntry(entries, nextKey);
+}
+
+export function clearAttentionCursor() {
+  attnCursorKey.value = null;
+  replyFocusRequest.value = null;
+  const active = typeof document !== "undefined" ? document.activeElement : null;
+  if (active?.matches?.(".next-name, .blip-col-tile[data-attn-key]")) active.blur?.();
+}
+
+// Open the currently highlighted attention entry (`Enter`). Returns the opened
+// entry, or null if no cursor is active.
+export function openAttentionCursor() {
+  const entry = resolveAttentionEntry(visibleAttentionEntries(), attnCursorKey.value);
+  if (!entry) return null;
+  openNextEntry(entry);
+  return entry;
+}
+
+// The verifiable permission entry `a` should approve right now, or null.
+export function targetPermissionEntry() {
+  return permissionTargetFor(visibleAttentionEntries(), attnCursorKey.value);
+}
+
+// Focus the inline reply input of the active (or first) replyable entry (`r`).
+// Releases layout freeze, expands Next if collapsed, and highlights the entry
+// so <NextQueue> / lean <BlipColumn> mounts and focuses its `.next-reply-input`.
+export function focusAttentionReply() {
+  const target = replyTargetFor(visibleAttentionEntries(), attnCursorKey.value);
+  if (!target) return null;
+  releaseFreeze();
+  attnCursorKey.value = target.key;
+  ensureAttentionVisible();
+  replyFocusRequest.value = { key: target.key, seq: ++replyFocusSeq };
+  return target;
+}
+
+export function clearReplyFocusRequest(seq) {
+  if (replyFocusRequest.peek()?.seq === seq) replyFocusRequest.value = null;
 }
 
 // What × on a Next card does, or null when the card has none: a done card
@@ -150,4 +262,21 @@ export function selectReview(repo, branch) {
 export function selectReviewsQueue() {
   railSelection.value = "reviews";
   prefs.setLastSelected({ kind: "reviews" });
+}
+
+// Open the in-dashboard History view (`▣ › all` or `▣ › closed`).
+export function selectHistory(tab = "all") {
+  const norm = tab === "closed" ? "closed" : "all";
+  closeLeanRail();
+  railSelection.value = `history:${norm}`;
+  prefs.setLastSelected({ kind: "history", tab: norm });
+}
+
+// Open a past or idle-closed session in the detail area's Transcript tab.
+export function selectArchivedSession(sessionId, fromTab = "all") {
+  if (!sessionId) return;
+  const norm = fromTab === "closed" ? "closed" : "all";
+  closeLeanRail();
+  railSelection.value = `archived:${norm}:${sessionId}`;
+  prefs.setLastSelected({ kind: "archived", session_id: sessionId, fromTab: norm });
 }

@@ -168,6 +168,24 @@ def test_ensure_session_spawns_when_dead(tmp_git_repo, clean_state, tmux_test_se
 
 
 @needs_tmux
+def test_ensure_session_ignores_prefix_sibling_session(tmp_git_repo, clean_state, tmux_test_server):
+    # tmux resolves `-t periscope` to periscope-input by prefix when no exact
+    # match exists: every ⌘K open landed hidden in the input client's session.
+    from periscope.tmux import tmux
+
+    sibling = f"{config.MANAGED_SESSION}-input"
+    _tmux_mutate("new-session", "-d", "-s", sibling)
+    repo = str(tmp_git_repo)
+    proj = open_ops.ensure_project(repo, repo)
+    open_ops.ensure_session(proj, repo)
+    assert tmux("list-windows", "-t", f"={sibling}", "-F", "#{window_id}").count("@") == 1
+    assert tmux("list-windows", "-t", f"={config.MANAGED_SESSION}", "-F", "#{window_name}").split() == [
+        "claude",
+        "shell",
+    ]
+
+
+@needs_tmux
 def test_ensure_session_focuses_when_live_and_ours(tmp_git_repo, clean_state, tmux_test_server):
     repo = str(tmp_git_repo)
     proj = open_ops.ensure_project(repo, repo)
@@ -342,6 +360,18 @@ def test_open_target_path_spawns_dormant_then_focuses(tmp_git_repo, clean_state,
     assert r2.claude_pid == r1.claude_pid
 
 
+def test_open_naming_no_agent_focuses_another_agents_pane(
+    tmp_git_repo, clean_state, fresh_activity_db, tmux_test_server, monkeypatch
+):
+    repo = str(tmp_git_repo)
+    r1 = open_ops.open_target(open_ops.PathTarget(path=repo), agent="claude")
+    clean_state["settings"]["spawn_agent"] = "antigravity"
+    monkeypatch.setattr(open_ops.session_status, "installed_agents", lambda: ["claude", "antigravity"])
+    # A second pair in a dir that already has an agent was the surprise: the pin names only a new pane's agent.
+    r2 = open_ops.open_target(open_ops.PathTarget(path=repo))
+    assert (r2.agent_pid, r2.agent) == (r1.agent_pid, "claude")
+
+
 def test_open_target_non_git_path_raises(tmp_path, clean_state):
     with pytest.raises(ValueError):
         open_ops.open_target(open_ops.PathTarget(path=str(tmp_path)))
@@ -464,17 +494,17 @@ def test_concurrent_repeat_open_focuses_instead_of_duplicating(
 ):
     """A double submit is two POSTs on two threadpool threads (the MCP `open`
     tool races ⌘K the same way), so the second open's check can land while
-    the first is still inside _layout_two_window: shell stamped, agent window
-    not yet. It saw no agent at the repo and built a second pair. Here the
-    second open starts right before the first stamps its agent window."""
+    the first is still inside _layout_two_window before its agent window is
+    created. It saw no agent at the repo and built a second pair. Here the
+    second open starts right before the first creates its agent window."""
     import threading
 
-    from periscope import pids
+    from periscope import tmux as tmux_mod
 
     repo = str(tmp_git_repo)
-    real_stamp, real_layout = pids.stamp_new_window, open_ops._layout_two_window
+    real_open, real_layout = tmux_mod.open_window, open_ops._layout_two_window
     first = threading.current_thread()
-    first_stamps: list[str] = []
+    first_started = False
     second_built = threading.Event()
     second: dict = {}
 
@@ -486,15 +516,15 @@ def test_concurrent_repeat_open_focuses_instead_of_duplicating(
 
     t2 = threading.Thread(target=second_open)
 
-    def stamp(target, opened_dir=""):
-        if threading.current_thread() is first:
-            first_stamps.append(target)
-            if len(first_stamps) == 2:  # the agent window, after the shell
-                t2.start()
-                # Unserialised, the second open builds its pair now; serialised,
-                # it waits for this one to return, and this times out.
-                second_built.wait(timeout=1.0)
-        return real_stamp(target, opened_dir=opened_dir)
+    def hooked_open(*args, **kwargs):
+        nonlocal first_started
+        if threading.current_thread() is first and not first_started:
+            first_started = True
+            t2.start()
+            # Unserialised, the second open builds its pair now; serialised,
+            # it waits for this one to return, and this times out.
+            second_built.wait(timeout=1.0)
+        return real_open(*args, **kwargs)
 
     def layout(*a, **kw):
         try:
@@ -503,7 +533,7 @@ def test_concurrent_repeat_open_focuses_instead_of_duplicating(
             if threading.current_thread() is not first:
                 second_built.set()
 
-    monkeypatch.setattr(pids, "stamp_new_window", stamp)
+    monkeypatch.setattr(tmux_mod, "open_window", hooked_open)
     monkeypatch.setattr(open_ops, "_layout_two_window", layout)
     r1 = open_ops.open_target(open_ops.PathTarget(path=repo))
     t2.join(timeout=10)
@@ -552,12 +582,13 @@ def test_open_of_the_server_cwd_leaves_a_pane_reading_empty_cwd_alone(
     from periscope import pids
 
     (tmp_path / "other").mkdir()
+    there = pids.mint_pid()
     ok, there_win = _tmux_mutate(
         "new-session", "-d", "-s", config.MANAGED_SESSION, "-n", "claude", "-c", str(tmp_path / "other"),
         "-P", "-F", "#{window_id}", "sleep 600",
+        ";", "set-option", "-w", "-t", f"={config.MANAGED_SESSION}:", "@periscope_id", there,
     )  # fmt: skip
     assert ok, there_win
-    there = pids.stamp_new_window(there_win)
     real = open_ops.list_windows
     monkeypatch.setattr(
         open_ops, "list_windows", lambda: [{**w, "cwd": ""} if w.get("pid_raw") == there else w for w in real()]
@@ -585,11 +616,17 @@ def test_open_claims_untagged_panes_at_its_toplevel_only(
     (tmp_path / "other").mkdir()
     repo_s, other_s = str(tmp_git_repo), os.path.realpath(tmp_path / "other")
     sess = config.MANAGED_SESSION
-    ok, here_win = _tmux_mutate("new-session", "-d", "-s", sess, "-c", repo_s, "-P", "-F", "#{window_id}", "sleep 600")
+    here, there = pids.mint_pid(), pids.mint_pid()
+    ok, here_win = _tmux_mutate(
+        "new-session", "-d", "-s", sess, "-c", repo_s, "-P", "-F", "#{window_id}", "sleep 600",
+        ";", "set-option", "-w", "-t", f"={sess}:", "@periscope_id", here,
+    )  # fmt: skip
     assert ok, here_win
-    ok, there_win = _tmux_mutate("new-window", "-t", f"{sess}:", "-c", other_s, "-P", "-F", "#{window_id}", "sleep 600")
+    ok, there_win = _tmux_mutate(
+        "new-window", "-t", f"{sess}:", "-c", other_s, "-P", "-F", "#{window_id}", "sleep 600",
+        ";", "set-option", "-w", "-t", f"={sess}:", "@periscope_id", there,
+    )  # fmt: skip
     assert ok, there_win
-    here, there = pids.stamp_new_window(here_win), pids.stamp_new_window(there_win)
 
     open_ops.open_target(open_ops.PathTarget(path=repo_s))
 
@@ -686,7 +723,7 @@ def test_open_target_pr_rolls_back_worktree_on_open_failure(tmp_git_repo, clean_
         ),
     )
 
-    def boom(path):  # make the path-case fail
+    def boom(path, agent, focus_any_agent):  # make the path-case fail
         raise RuntimeError("spawn failed")
 
     monkeypatch.setattr(open_ops, "_open_path", boom)
@@ -758,6 +795,72 @@ def test_ensure_session_never_auto_picks_for_codex(monkeypatch):
     assert seen.get("account") in (None, "")
 
 
+def test_ensure_session_never_gives_agy_the_effort_pin(monkeypatch):
+    # The header's effort pin is Claude's; agy would get it as `--effort`.
+    from periscope import usage
+
+    seen = _capture_layout(monkeypatch)
+    from periscope.launch_policy import Launch
+
+    monkeypatch.setattr(usage, "choose_launch", lambda account=None, model=None: Launch("b", None, "", effort="max"))
+    open_ops.ensure_session({}, "/repo", agent="antigravity")
+    assert seen.get("effort") is None
+
+
+def test_ensure_session_gives_the_pinned_agent_its_model_and_effort(monkeypatch):
+    seen = _capture_layout(monkeypatch)
+    pins = {"spawn_agent": "antigravity", "spawn_agent_model": "gemini-4-neon", "spawn_agent_effort": "high"}
+    monkeypatch.setattr(open_ops.store, "get_settings", lambda: pins)
+    open_ops.ensure_session({}, "/repo", agent="antigravity")
+    assert (seen.get("model"), seen.get("effort")) == ("gemini-4-neon", "high")
+
+
+def test_ensure_session_keeps_the_agent_pins_from_another_agent(monkeypatch):
+    # agy's model id on Codex's command line would fail the launch.
+    seen = _capture_layout(monkeypatch)
+    pins = {"spawn_agent": "antigravity", "spawn_agent_model": "gemini-4-neon", "spawn_agent_effort": "high"}
+    monkeypatch.setattr(open_ops.store, "get_settings", lambda: pins)
+    open_ops.ensure_session({}, "/repo", agent="codex")
+    assert (seen.get("model"), seen.get("effort")) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("pin", "named", "installed", "expected"),
+    [
+        (None, None, ["claude", "antigravity"], "claude"),
+        ("antigravity", None, ["claude", "antigravity"], "antigravity"),
+        ("antigravity", "claude", ["claude", "antigravity"], "claude"),
+        # A pinned agent no pane can run would fail to start: Claude starts instead.
+        ("antigravity", None, ["claude"], "claude"),
+    ],
+)
+def test_open_target_starts_the_named_agent_else_the_pinned_one(monkeypatch, pin, named, installed, expected):
+    seen = {}
+    monkeypatch.setattr(open_ops.store, "get_settings", lambda: {"spawn_agent": pin} if pin else {})
+    monkeypatch.setattr(open_ops.session_status, "installed_agents", lambda: installed)
+    monkeypatch.setattr(
+        open_ops, "_open_path", lambda path, agent, focus_any_agent: seen.update(agent=agent, any=focus_any_agent)
+    )
+    open_ops.open_target(open_ops.PathTarget(path="/repo"), agent=named)
+    # Only an open that names its agent passes over another agent's pane at the dir.
+    assert seen == {"agent": expected, "any": named is None}
+
+
+def test_agent_pid_for_dir_with_no_agent_matches_any_agents_pane(mocker):
+    rows = [
+        {"session": "periscope", "name": "zsh", "pane_id": "%4", "pane_pid": "100", "pid_raw": "sh00", "cwd": "/repo"},
+        {"session": "periscope", "name": "agy", "pane_id": "%5", "pane_pid": "101", "pid_raw": "ag11", "cwd": "/repo"},
+    ]
+    mocker.patch.object(open_ops, "list_windows", return_value=rows)
+    mocker.patch(
+        "periscope.agent_processes.agent_process_for_pane",
+        side_effect=lambda p, _: "antigravity" if p == "%5" else None,
+    )
+    mocker.patch("periscope.session_status.live_session_id_for_pane", return_value=None)
+    assert open_ops._agent_pid_for_dir("periscope", "/repo", None) == "ag11"
+    assert open_ops._agent_pid_for_dir("periscope", "/repo", "claude") == ""
+
+
 def test_worktree_for_branch_does_not_answer_from_a_stale_cache(tmp_git_repo, tmp_path):
     """A `git switch` inside a worktree moves a branch with NO invalidation.
 
@@ -786,3 +889,62 @@ def test_discover_repos_scans_each_root_one_level_deep(clean_state, tmp_path):
     (tmp_path / "unlisted/repo3/.git").mkdir(parents=True)
     clean_state["settings"]["repo_roots"] = [str(root_a), str(root_b), str(tmp_path / "missing")]
     assert open_ops.discover_repos() == {str((root_a / "repo1").resolve()), str((root_b / "repo2").resolve())}
+
+
+def test_agent_pid_for_dir_matches_renamed_agent_panes(mocker):
+    rows = [
+        {
+            "session": "periscope",
+            "name": "fix-login",
+            "pane_id": "%5",
+            "pane_pid": "101",
+            "pid_raw": "cl11",
+            "cwd": "/repo",
+        },
+        {
+            "session": "periscope",
+            "name": "refactor",
+            "pane_id": "%6",
+            "pane_pid": "102",
+            "pid_raw": "cx22",
+            "cwd": "/repo",
+        },
+    ]
+    mocker.patch.object(open_ops, "list_windows", return_value=rows)
+    mocker.patch(
+        "periscope.agent_processes.agent_process_for_pane", side_effect=lambda p, _: "codex" if p == "%6" else False
+    )
+    mocker.patch(
+        "periscope.session_status.live_session_id_for_pane", side_effect=lambda p: "sid-1" if p == "%5" else None
+    )
+
+    assert open_ops._agent_pid_for_dir("periscope", "/repo", "claude") == "cl11"
+    assert open_ops._agent_pid_for_dir("periscope", "/repo", "codex") == "cx22"
+    assert open_ops._agent_pid_for_dir("periscope", "/repo", "antigravity") == ""
+
+
+def test_place_session_in_rail_does_not_scoop_unrelated_managed_panes(tmp_git_repo, clean_state, mocker):
+    repo = str(tmp_git_repo)
+    proj = open_ops.ensure_project(repo, repo)
+    rows = [
+        {"session": config.MANAGED_SESSION, "pid_raw": "other-repo-1"},
+        {"session": config.MANAGED_SESSION, "pid_raw": "this-repo-1"},
+    ]
+    mocker.patch("periscope.open_ops.list_windows", return_value=rows)
+    track_id = tracks.repo_default_track(proj["repo"])
+
+    ui = open_ops.place_session_in_rail(config.MANAGED_SESSION, proj, "this-repo-1")
+    assert ui["tabs_by_track"][track_id] == ["this-repo-1"]
+
+    ui2 = open_ops.place_session_in_rail(
+        config.MANAGED_SESSION, proj, "this-repo-1", only_pids=["this-repo-1", "this-shell-1"]
+    )
+    assert ui2["tabs_by_track"][track_id] == ["this-repo-1", "this-shell-1"]
+
+
+def test_session_live_does_not_kick_state_hub(mocker):
+    kick = mocker.patch("periscope.state_hub.kick")
+    run = mocker.patch.object(open_ops, "_run", return_value=(0, ""))
+    assert open_ops._session_live("periscope") is True
+    kick.assert_not_called()
+    assert run.call_args.args[0][-3:] == ["has-session", "-t", "=periscope"]

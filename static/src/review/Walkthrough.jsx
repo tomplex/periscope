@@ -13,7 +13,7 @@ import { renderMarkdown } from "../split/markdown.jsx";
 import { prStateMeta } from "../util.js";
 import {
   appliesRefetch, COLLAPSE_LINES, commentsLabel, evidenceFor, evidenceIndex, HIDDEN_WHY, hiddenSummary, isReviewed,
-  lineCount, markQueue, parseWalkthrough, stopSig, withMark,
+  lineCount, markQueue, parseWalkthrough, reuseDiff, stopSig, withMark,
 } from "./walkthrough.js";
 
 async function postJson(url, body) {
@@ -176,11 +176,9 @@ export function ReviewedToggle({ on, onToggle, error, describedBy }) {
   );
 }
 
-// A real walkthrough cites ~10k diff lines, and highlighting them all again on
-// every reviewed click cost a third of a second. A hunk's props are stable
-// across marks (the parse is memoized, the diff unchanged), so it skips.
-// compat's memo() would do this, but importing preact/compat installs app-wide
-// vnode hooks (onChange on a text input becomes onInput: CommandsModal's).
+// Highlighting ~10k diff lines on every reviewed click or refetch stalled the
+// page. `reuseDiff` keeps unchanged hunk references across refetches, so a
+// shallow check skips them; preact/compat's memo() installs app-wide hooks.
 export class MemoHunk extends Component {
   shouldComponentUpdate(next) {
     for (const k in next) if (next[k] !== this.props[k]) return true;
@@ -459,7 +457,7 @@ export function Walkthrough({ repo, branch, pr, sig }) {
         // Keep the last good data on a failed refetch: unmounting every Stop
         // would drop the open hunks and any half-typed comment.
         if (!res.ok) { setState((s) => ({ loading: false, error: detailText(body) || `HTTP ${res.status}`, data: s.data })); return; }
-        setState({ loading: false, error: null, data: body });
+        setState((s) => ({ loading: false, error: null, data: { ...body, diff: reuseDiff(s.data?.diff, body.diff) } }));
         if (appliesRefetch(marks, marksAtStart)) {
           setReviewed(body.reviewed || {});
           marks.seed(body.reviewed || {});

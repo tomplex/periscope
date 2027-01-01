@@ -12,6 +12,7 @@ tmux subprocess calls.
 
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -197,19 +198,24 @@ def safe_write(
     if base_mtime is not None and st.st_mtime != base_mtime:
         raise HTTPException(status_code=409, detail="file changed on disk since it was loaded")
 
-    # Write a sibling temp and rename over the target: a crash or a full
-    # disk leaves the original intact instead of truncated, and no reader
-    # (the preview poller, Claude, a build watcher) can observe a half-
-    # written file. Sibling rather than /tmp so the rename stays within one
-    # filesystem, which is what makes it atomic. os.replace swaps the inode,
-    # so the original's mode has to be carried across explicitly.
-    tmp = resolved.with_name(f".{resolved.name}.periscope-tmp")
+    # Unique sibling temp so concurrent saves to one file never collide on a
+    # fixed temp path. Sibling rather than /tmp keeps os.replace atomic on one
+    # filesystem; os.replace swaps the inode, so copy the original's mode.
+    tmp_path: Path | None = None
     try:
-        tmp.write_bytes(blob)
-        os.chmod(tmp, st.st_mode & 0o7777)
-        os.replace(tmp, resolved)
+        with tempfile.NamedTemporaryFile(
+            dir=resolved.parent,
+            prefix=f".{resolved.name}.",
+            suffix=".periscope-tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            fh.write(blob)
+        os.chmod(tmp_path, st.st_mode & 0o7777)
+        os.replace(tmp_path, resolved)
     except OSError as e:
-        tmp.unlink(missing_ok=True)
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"write failed: {e}") from None
 
     return (str(resolved), resolved.stat().st_mtime)

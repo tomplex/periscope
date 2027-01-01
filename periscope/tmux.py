@@ -5,6 +5,9 @@
 `_tmux_checked()` — side-effecting; raises RuntimeError when tmux fails or times out.
 `_run()` — generic subprocess wrapper used by git_pr and sessions routes.
 `capture()` — wraps `tmux capture-pane` with -e (SGR preserved).
+`capture_plain()` — wraps `tmux capture-pane` without -e (plain text for TUI matching).
+`send_launch_cmd()` — sends a launch command after the shell-rc settle and dismisses dev-channels consent when needed.
+`dismiss_dev_channels_consent_bg()` — background auto-confirm of Claude's dev-channels consent dialog.
 `load_buffer()` — loads text into a named paste buffer over stdin; raises on failure.
 `bracketed_paste()` — loads text and pastes it into a pane as a bracketed paste; raises on failure.
 `deliver_input()` — writes bytes into a pane. Small inputs (keystrokes
@@ -19,22 +22,119 @@ import subprocess
 import threading
 import time
 import uuid
+from collections.abc import Sequence
 from contextvars import ContextVar
+from typing import Literal
 
 from periscope import config
 
 # Strip SGR escape sequences from captured pane text before parsing.
 _ANSI_SGR_RE = re.compile(r"\x1b\[[\d;]*m")
 
+# tmux prints "no server running on ..." (older) or
+# "error connecting to ... (No such file or directory|Connection refused)" (3.x+;
+# Connection refused happens when a stale socket survives a SIGKILL / coalition kill).
+_NO_SERVER_RE = re.compile(
+    r"no server running|"
+    r"failed to connect to server|"
+    r"error connecting to .*\((?:No such file or directory|Connection refused)\)",
+    re.IGNORECASE,
+)
+
+# Serializes start_server() so double-clicks or racing browser tabs can't both
+# pass server_status() == "stopped" and spawn duplicate sessions.
+_start_lock = threading.Lock()
+
 
 def _tmux_argv(*args: str) -> list[str]:
     sock = os.environ.get("PERISCOPE_TMUX_SOCKET")
-    return ["tmux", *(("-L", sock) if sock else ()), *args]
+    conf = os.environ.get("PERISCOPE_TMUX_CONFIG")
+    # Keep -L before -f so kill_tmux_test_server's `pkill -f "tmux -L <sock>"` matches.
+    return [
+        "tmux",
+        *(("-L", sock) if sock else ()),
+        *(("-f", conf) if conf else ()),
+        *args,
+    ]
 
 
 def tmux(*args: str) -> str:
     r = subprocess.run(_tmux_argv(*args), capture_output=True, text=True, timeout=5)
     return r.stdout
+
+
+def server_status() -> Literal["running", "stopped", "unknown"]:
+    """Whether the target tmux server is accepting connections.
+
+    Distinguishes a genuinely stopped server from a missing tmux binary,
+    timeout, or permission error so callers never flash "tmux is not running"
+    or try to spawn a server over a transient failure.
+    """
+    try:
+        r = subprocess.run(_tmux_argv("list-sessions"), capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    if r.returncode == 0 or "no sessions" in r.stderr.lower():
+        return "running"
+    if _NO_SERVER_RE.search(r.stderr):
+        return "stopped"
+    return "unknown"
+
+
+def start_server() -> Literal["started", "already_running"]:
+    """Start the tmux server with a detached default session if none runs.
+
+    No-op when a server is already running (returns "already_running"), never
+    spawning a stray session on a live server. Uses plain `new-session -d` (no
+    `-s`) so tmux creates session `0` with one pane — the shape tmux-resurrect's
+    `restore.sh` expects for `detect_if_restoring_from_scratch` and
+    `handle_session_0` cleanup when tmux-continuum's `@continuum-restore` fires
+    on server start.
+
+    Raises RuntimeError if tmux cannot be checked or fails to start.
+    """
+    with _start_lock:
+        st = server_status()
+        if st == "running":
+            return "already_running"
+        from periscope.log import log
+
+        if st == "unknown":
+            log.warning("tmux start_server refused: could not check tmux server status")
+            raise RuntimeError("could not check tmux server status")
+        # Strip TMUX/TMUX_PANE so a dev server launched from inside a pane
+        # never leaks parent-pane env into the freshly started server.
+        env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+        home = os.path.expanduser("~")
+        extra = ("-c", home) if os.path.isdir(home) else ()
+        try:
+            r = subprocess.run(
+                _tmux_argv("new-session", "-d", *extra),
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=15,
+                env=env,
+                start_new_session=True,
+            )
+        except subprocess.TimeoutExpired as e:
+            msg = f"tmux new-session failed: timed out after {e.timeout:g} s"
+            log.warning(msg)
+            raise RuntimeError(msg) from e
+        except OSError as e:
+            msg = f"tmux new-session failed: {e}"
+            log.warning(msg)
+            raise RuntimeError(msg) from e
+        if r.returncode != 0:
+            detail = r.stderr.strip() or r.stdout.strip() or f"exit {r.returncode}"
+            msg = f"tmux new-session failed: {detail}"
+            log.warning(msg)
+            raise RuntimeError(msg)
+        log.info("started tmux server via new-session -d")
+        from periscope import state_hub
+
+        state_hub.kick()
+        return "started"
 
 
 # Fields of every `list-panes -a` row. window_* and the @periscope_* window
@@ -261,10 +361,109 @@ def scrub_session_env(session: str) -> bool:
     return ok
 
 
+def open_window(
+    session: str,
+    cwd: str,
+    *,
+    env: Sequence[str] = (),
+    name: str | None = None,
+    options: Sequence[tuple[str, str]] = (),
+    fmt: str | None = "#{window_id}",
+    create_session: bool = True,
+) -> tuple[bool, str]:
+    """Open a window in `session` at `cwd` — creating `session` on first use
+    when `create_session=True` — and apply any window `options` atomically in
+    the same tmux command queue.
+
+    Uses `new-session -d -s <session>` (whose sole window is its current
+    window) or `new-window -t =<session>:` WITHOUT `-d` (which selects the new
+    window as the session's current window). Every chained `set-option -w`
+    passes `-t =<session>:` explicitly so tmux never falls back to an attached
+    client's session (e.g. `tmux_input`'s `periscope-input` or a user's
+    terminal) or `$TMUX_PANE`.
+
+    When `new-session` succeeds with `env`, immediately scrubs the session env
+    so subsequent windows in the shared session don't inherit this launch's
+    account, profile, or model.
+    """
+    creating = False
+    if create_session:
+        code, _ = _run(_tmux_argv("has-session", "-t", f"={session}"))
+        creating = code != 0
+    target = f"={session}:"
+    argv: list[str] = ["new-session", "-d", "-s", session] if creating else ["new-window", "-t", target]
+    argv += ["-c", cwd, *env]
+    if name:
+        argv += ["-n", name]
+    if fmt:
+        argv += ["-P", "-F", fmt]
+    for key, value in options:
+        argv += [";", "set-option", "-w", "-t", target, key, value]
+    ok, msg = _tmux_mutate(*argv)
+    if ok and creating and env:
+        scrub_session_env(session)
+    return ok, msg
+
+
+# Substring of Claude's --dangerously-load-development-channels consent dialog
+# (option 1 is selected by default; bare Enter confirms).
+DEV_CHANNELS_CONSENT_MARKER = "Loading development channels"
+
+
+def dismiss_dev_channels_consent_bg(target: str, max_wait_s: float = 5.0) -> None:
+    """Fire a background thread that polls `target` for Claude's
+    --dangerously-load-development-channels consent dialog and sends Enter to
+    confirm option 1. No-op if the dialog never appears within `max_wait_s`
+    (e.g. future Claude versions that persist the ack).
+
+    Called by `send_launch_cmd` (used by `resume`, `routes/sessions`, and
+    `worktree_spawn`) so the user doesn't have to manually dismiss the dialog
+    before typing. `prompt_spawn.spawn_claude_with_prompt` inlines the same poll
+    (with a follow-up wait for the input handler) because it has a queued
+    prompt to paste."""
+    from periscope.log import _bg
+
+    def _worker() -> None:
+        # 100ms-grain polling matches the spawn_claude tool's pace.
+        # Total wall-clock work is dominated by `tmux capture-pane`, not
+        # the sleep, so a tighter interval mostly burns CPU for no win.
+        steps = max(1, int(max_wait_s / 0.1))
+        for _ in range(steps):
+            time.sleep(0.1)
+            if DEV_CHANNELS_CONSENT_MARKER in capture_plain(target):
+                tmux("send-keys", "-t", target, "Enter")
+                return
+
+    _bg(f"dismiss-dev-channels-consent[{target}]", _worker)
+
+
+def send_launch_cmd(target: str, cmd: str) -> None:
+    """Send a launch command into a freshly-created tmux window/pane after a
+    100ms shell-rc settle so it lands as a real prompt entry, not mid-rc
+    echoed text (CLAUDE.md "Key invariants" note 5).
+
+    When `cmd` carries `config.CHANNEL_FLAG`, fires a background thread to
+    auto-confirm Claude's dev-channels consent dialog so the user doesn't have
+    to hit Enter before typing. No-op when `cmd` is empty."""
+    if not cmd:
+        return
+    time.sleep(0.1)
+    _tmux_mutate("send-keys", "-t", target, cmd, "Enter")
+    if config.CHANNEL_FLAG in cmd:
+        dismiss_dev_channels_consent_bg(target)
+
+
 def capture(target: str, lines: int = 100) -> str:
     # -e preserves SGR escapes; parse_pane strips them for content parsing
     # but uses raw prompt-line color info to filter ghost-text input.
     return tmux("capture-pane", "-t", target, "-p", "-e", "-S", f"-{lines}")
+
+
+def capture_plain(target: str, lines: int = 30) -> str:
+    """Capture the last `lines` of `target` without SGR escapes — for
+    substring checks against rendered TUI text (consent dialogs, prompts)
+    where `-e` interleaves ANSI codes into words."""
+    return tmux("capture-pane", "-t", target, "-p", "-S", f"-{lines}")
 
 
 def pane_meta(target: str) -> tuple[str, str]:

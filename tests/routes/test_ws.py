@@ -12,6 +12,7 @@ import json
 import time
 
 import pytest
+from starlette.websockets import WebSocketDisconnect
 
 from periscope.routes import ws as ws_route
 from periscope.tmux_mirror import PaneSize
@@ -90,6 +91,13 @@ def _fake_tmux(calls=None):
         return ""
 
     return fake
+
+
+@pytest.mark.parametrize("path", ["/", "/ws/none"])
+def test_a_websocket_to_an_unknown_path_is_refused(client, path):
+    # It must not reach the static mount, which fails an assertion on a WebSocket.
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(path):
+        pass
 
 
 def test_ws_pane_initial_paint(client, mocker):
@@ -468,3 +476,43 @@ def test_ws_viewers_of_sibling_panes_share_their_window_height(client, mocker):
         n = len(calls)
         b_scope.close()
         assert _resizes(calls, n) == [("@3", None, "62")]
+
+
+def test_cross_origin_http_mutations_are_rejected(client, monkeypatch):
+    from periscope import config as cfg
+
+    monkeypatch.setattr(cfg, "PORT", cfg.PROD_PORT)
+    monkeypatch.setattr(cfg, "DEV", False)
+
+    for bad in ("https://evil.example", "http://127.0.0.1:9999", "null", "http://127.0.0.1:5174"):
+        r = client.post("/api/window/new?session=managed&mode=shell&exec=id", headers={"Origin": bad})
+        assert r.status_code == 403, f"expected 403 for Origin={bad!r}, got {r.status_code}"
+
+    # Same-origin and CLI (no Origin) are not blocked by the Origin guard (may 400/404/etc. from route).
+    r_ok = client.post(
+        "/api/fs/open?session=x&index=0&path=.&action=bad", headers={"Origin": f"http://127.0.0.1:{cfg.PROD_PORT}"}
+    )
+    assert r_ok.status_code == 400
+    r_tauri = client.post("/api/fs/open?session=x&index=0&path=.&action=bad", headers={"Origin": "tauri://localhost"})
+    assert r_tauri.status_code == 400
+
+
+def test_cross_origin_websockets_are_rejected(client, monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+
+    from periscope import config as cfg
+
+    monkeypatch.setattr(cfg, "PORT", cfg.PROD_PORT)
+    monkeypatch.setattr(cfg, "DEV", False)
+
+    for path in ("/ws/state", "/ws/pane?pane_id=%7"):
+        with (
+            pytest.raises((WebSocketDisconnect, Exception)),
+            client.websocket_connect(path, headers={"Origin": "https://evil.example"}) as ws,
+        ):
+            ws.receive_text()
+        with (
+            pytest.raises((WebSocketDisconnect, Exception)),
+            client.websocket_connect(path, headers={"Origin": "null"}) as ws,
+        ):
+            ws.receive_text()

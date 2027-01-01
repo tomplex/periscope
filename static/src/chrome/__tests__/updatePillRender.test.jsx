@@ -74,6 +74,45 @@ describe("<UpdatePill>", () => {
     expect(html).toContain("is-running");
     expect(html).toContain("disabled");
   });
+
+  it("shows a restart pill when the checkout moved past the running server", () => {
+    updateInfo.value = {
+      behind: 0,
+      checked_at: 1,
+      running: false,
+      restart_pending: { release: "v0.11.0", ahead: 0, sha: "6a4af21e" },
+    };
+    const html = render(<UpdatePill />);
+    expect(html).toContain("↻ v0.11.0");
+    expect(html).toContain("v0.11.0 is ready — restart to load it");
+    expect(html).toContain("restart periscope");
+    expect(html).not.toContain("pull, re-provision and restart");
+  });
+
+  it("falls back to the short SHA when an untagged checkout waits for restart", () => {
+    updateInfo.value = {
+      behind: 0,
+      checked_at: 1,
+      running: false,
+      restart_pending: { release: null, ahead: 0, sha: "6a4af21e" },
+    };
+    const html = render(<UpdatePill />);
+    expect(html).toContain("↻ 6a4af21e");
+    expect(html).toContain("6a4af21e is ready — restart to load it");
+  });
+
+  it("shows a disabled restarting state when a restart is already in flight", () => {
+    updateInfo.value = {
+      behind: 0,
+      checked_at: 1,
+      running: true,
+      restart_pending: { release: "v0.11.0", ahead: 0, sha: "6a4af21e" },
+    };
+    const html = render(<UpdatePill />);
+    expect(html).toContain("restarting…");
+    expect(html).toContain("is-running");
+    expect(html).toContain("disabled");
+  });
 });
 
 describe("<ReleaseNotes>", () => {

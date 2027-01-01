@@ -46,6 +46,7 @@ export function SpawnEffortPicker() {
           type="button"
           key={id}
           class={`spawn-acct-btn${cur === id ? " is-active" : ""}`}
+          aria-pressed={cur === id}
           onClick={() => pick(id)}
         >
           {id}

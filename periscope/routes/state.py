@@ -16,13 +16,23 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from periscope import agent_processes, forks, resources, state_hub, store, tmux, updater, usage
+from periscope import (
+    agent_processes,
+    forks,
+    resources,
+    session_status,
+    state_hub,
+    store,
+    tmux,
+    tmux_persist,
+    turns,
+    updater,
+    usage,
+)
 from periscope.activity import pane_status_lines
 from periscope.agent_processes import process_snapshot
 from periscope.channels import _channel_gc
 from periscope.panes import (
-    RESUME_EXPIRY_S,
-    _resuming,
     all_pane_ids,
     list_windows,
     update_focus_from_windows,
@@ -30,10 +40,8 @@ from periscope.panes import (
 from periscope.pids import _attach_git_then_resolve_pids
 from periscope.projects import all_projects
 from periscope.store import get_settings, set_window_fields_bulk
-from periscope.usage import (
-    annotate_cost_pressure,
-    cached_plan_usage,
-)
+from periscope.tmux import server_status as tmux_server_status
+from periscope.usage import annotate_cost_pressure
 from periscope.window_view import build_window_view
 
 router = APIRouter()
@@ -78,16 +86,23 @@ def build_state() -> dict:
     once today — so the hub running it alongside a REST poll adds no new race.
     """
     started = time.monotonic()
-    # Wall-clock start, for _channel_gc below: a pane created after this but
-    # before the poll's pinned pane rows are read must not look older than it is.
-    poll_started_at = int(time.time())
+    # Wall-clock start, for _channel_gc and resume GC below: a pane created
+    # after this but before the poll's pinned pane rows are read must not look
+    # older than it is.
+    poll_started_at = time.time()
     windows = list_windows()
+    # Skip the extra fork on normal polls: any live window already proves the
+    # server is up. Only an empty list probes whether the server actually died
+    # (versus 0 user windows or a transient tmux/binary error).
+    tmux_running = bool(windows) or tmux_server_status() != "stopped"
     update_focus_from_windows(windows)
+    listed = time.monotonic()
     _attach_git_then_resolve_pids(windows, full_roster=True)
     now_ts = int(time.time())
     # The poll's pinned table: the fan-out's process readers and measure
     # below all read this one.
     snapshot = process_snapshot()
+    resolved = time.monotonic()
 
     # Parallel fan-out: capture()+parse per pane is the only per-poll
     # subprocess and dominates wall-clock. The serial git-warm + pid mint
@@ -106,6 +121,7 @@ def build_state() -> dict:
 
     result = [view for view, _ in built]
     annotate_cost_pressure(result)
+    viewed = time.monotonic()
 
     # Memory and CPU per group. Each row's pane_pid roots its pane's group;
     # None when the snapshot failed.
@@ -138,7 +154,7 @@ def build_state() -> dict:
     # after that but before this point.
     live_panes = all_pane_ids()
     if live_panes:
-        _channel_gc(live_panes, poll_started_at)
+        _channel_gc(live_panes, int(poll_started_at))
 
     # Batched stamp persistence: single lock + single write across every
     # pane in this poll. set_window_fields_bulk skips the write when no
@@ -150,14 +166,8 @@ def build_state() -> dict:
         }
     )
 
-    # Garbage-collect stale resumes: targets that are no longer in tmux's
-    # list-windows output, or older than 30 min.
-    now = int(time.time())
     live_targets = {f"{w['session']}:{w['index']}" for w in windows}
-    for sid in list(_resuming):
-        entry = _resuming[sid]
-        if entry["target"] not in live_targets or now - entry["started_at"] > RESUME_EXPIRY_S:
-            del _resuming[sid]
+    turns.gc_resuming(live_targets, poll_started_at)
 
     # Map session→pinned_dir for the frontend's "unmanaged tmux session"
     # detection: any session that appears in `windows` but isn't owned by
@@ -183,6 +193,7 @@ def build_state() -> dict:
     # Reuses `windows` above rather than re-running the tmux fan-out.
     from periscope.channels import recent_alerts
 
+    stored = time.monotonic()
     walls = usage.walls()
     blob = {
         "windows": result,
@@ -191,42 +202,56 @@ def build_state() -> dict:
         "tracks": tracks_view,
         "alerts": recent_alerts(windows),
         "ts": int(time.time()),
-        # Headroom's readings, for the mascot's mood. Usage itself is shown
-        # by Headroom, not here.
-        "usage_plan": cached_plan_usage(),
         # Rides the poll (not /api/settings) so the header chip and the
         # launcher's seed stay fresh without a second fetch path.
         "spawn_account": store.get_settings().get("spawn_account"),
         "spawn_model": store.get_settings().get("spawn_model"),
         "spawn_effort": store.get_settings().get("spawn_effort"),
+        "spawn_agent": store.get_settings().get("spawn_agent"),
+        "spawn_agent_model": store.get_settings().get("spawn_agent_model"),
+        "spawn_agent_effort": store.get_settings().get("spawn_agent_effort"),
         # The chooser's current answer — what an unnamed spawn would get right
         # now. Computed from the cache (never blocks) on every poll so the
         # header chip and the launcher's preselect track the meters.
         "launch_default": dataclasses.asdict(usage.choose_launch()),
         # Whether no account can take an unnamed launch, and until when
-        # (launch_policy.walls) — the hover's wall phrase names it.
+        # (launch_policy.walls): the critter is out of usage on it.
         "walls": walls,
-        # The stretches it was so, dated (usage.wall_spans): the header
-        # tamagotchi naps and knocks off on these, which outlive the refresh
-        # that drops `walls`.
-        "wall_spans": usage.wall_spans(walls),
         # The registry minus config dirs. Every account-naming surface reads
         # this, and hides itself when it holds a single account.
         "accounts": [{"id": a["id"], "label": a.get("label") or a["id"]} for a in store.get_accounts() if a.get("id")],
         # current account id -> where the rail's move chip sends a pane on it.
         "move_targets": usage.move_targets(),
         "update": updater.summary(),
+        # The agents a pane can run: the launcher and the ⌘K omnibox offer only these.
+        "installed_agents": session_status.installed_agents(),
         # The rail gates its open-in-editor action on this. Read from settings
         # rather than re-scanning /Applications every poll — detection is only
         # needed at the Settings write boundary, which already validates it.
         "editor": (get_settings().get("editor") or ""),
+        # The terminal links a Linear ticket by these keys, as git_pr reads a branch.
+        "linear_team_keys": get_settings().get("linear_team_keys") or [],
         # server / webview / panes / elsewhere / machine (resources.measure);
         # the header pill and its popover.
         "resources": measured.totals if measured else None,
         # A pane another app asked the UI to select ({pid, at} in epoch ms), or None.
         "select": _select,
+        # False only when tmux explicitly reports no server running; lets the
+        # dashboard offer one-click restore after a server death.
+        "tmux_running": tmux_running,
+        "tmux_last_save_at": tmux_persist.last_save_at() if not tmux_running else None,
     }
-    forks.record_build(time.monotonic() - started)
+    done = time.monotonic()
+    forks.record_build(
+        done - started,
+        {
+            "window list": listed - started,
+            "git and pids": resolved - listed,
+            "pane views": viewed - resolved,
+            "stores": stored - viewed,
+            "usage and settings": done - stored,
+        },
+    )
     # What this poll cost and how often the hub pushes one (forks.py) — the
     # resource popover's last line.
     blob["build_stats"] = forks.build_stats()

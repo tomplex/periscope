@@ -6,10 +6,12 @@ import { Header } from "./chrome/Header.jsx";
 import { installKeys } from "./keys.js";
 import { startMemtest } from "./memtest.js";
 import { DialogHost } from "./overlays/Dialog.jsx";
+import { MorningClosedToast } from "./overlays/MorningClosedToast.jsx";
 import { Overlays } from "./overlays/Overlays.jsx";
 import { Toaster } from "./overlays/Toast.jsx";
 import { getFont, getLastSelected, getLayout, getTabTint, loadPrefs } from "./prefs.js";
 import { BlipColumn } from "./split/BlipColumn.jsx";
+import { PaneMenu } from "./split/PaneMenu.jsx";
 import { applySavedLayout, LEAN } from "./split/panels.js";
 import { Split } from "./split/Split.jsx";
 import { railSelection } from "./store.js";
@@ -21,8 +23,12 @@ function App() {
     <>
       {LEAN ? <BlipColumn /> : <Header />}
       <Split />
+      {/* Out of the rail, which is display:none while the lean rail is closed,
+          and out of #split-view, whose stacking context sits under the blip column. */}
+      <PaneMenu />
       <Overlays />
       <Toaster />
+      <MorningClosedToast />
       <DialogHost />
     </>
   );
@@ -55,6 +61,10 @@ async function boot() {
   else if (sel?.kind === "review" && sel.repo && sel.branch)
     railSelection.value = `review:${sel.repo}/${sel.branch.replace(/\//g, "--")}`;
   else if (sel?.kind === "reviews") railSelection.value = "reviews";
+  else if (sel?.kind === "history")
+    railSelection.value = `history:${sel.tab === "closed" ? "closed" : "all"}`;
+  else if (sel?.kind === "archived" && sel.session_id)
+    railSelection.value = `archived:${sel.fromTab === "closed" ? "closed" : "all"}:${sel.session_id}`;
 
   if (LEAN) document.body.dataset.layout = "lean";
   render(<App />, document.getElementById("app"));

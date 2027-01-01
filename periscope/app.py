@@ -10,9 +10,11 @@ import asyncio
 import os
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, WebSocket
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from periscope import config as cfg
 from periscope.channels import _mcp_listener
 from periscope.config import MCP_SOCKET_PATH, STATIC
 from periscope.git_pr import prewarm_pr_cache
@@ -48,6 +50,7 @@ from periscope.routes import open as open_route
 from periscope.routes import projects as projects_routes
 from periscope.routes import reviews as reviews_route
 from periscope.routes import settings as settings_routes
+from periscope.routes import tmux as tmux_routes
 from periscope.routes import workspaces as workspaces_routes
 from periscope.usage import cached_plan_usage
 
@@ -207,6 +210,16 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+
+@app.middleware("http")
+async def _check_origin(request: Request, call_next):
+    """Block cross-origin state-changing requests (including CORS-simple POSTs
+    without a JSON body such as /api/window/new) from arbitrary websites."""
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not cfg.is_allowed_origin(request.headers.get("origin")):
+        return JSONResponse({"detail": "forbidden origin"}, status_code=403)
+    return await call_next(request)
+
+
 # Route mounts. Order doesn't matter functionally — FastAPI dispatches
 # by path — but we mount them before the static catch-all below so
 # `/api/*` and `/ws/*` paths take precedence over `StaticFiles`.
@@ -236,6 +249,7 @@ for r in (
     sessions,
     settings_routes,
     state,
+    tmux_routes,
     tracks,
     update,
     ws,
@@ -255,6 +269,13 @@ class _RevalidateStaticFiles(StaticFiles):
         resp = await super().get_response(path, scope)
         resp.headers["Cache-Control"] = "no-cache"
         return resp
+
+
+# The mount below takes every path left, and StaticFiles fails an assertion on
+# a WebSocket: one traceback for each try of a client that reconnects.
+@app.websocket("/{path:path}")
+async def refuse_unknown_websocket(websocket: WebSocket) -> None:
+    await websocket.close()
 
 
 # Mounted last so the API/WS routes above take precedence. `html=True`

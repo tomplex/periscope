@@ -1,6 +1,7 @@
 // Per-track "+ New tab" launcher. One launcher per track (see Rail.jsx); the
-// user first picks WHICH branch the new tab lands in, then the command (claude
-// is the default; shell remains selectable).
+// user picks WHICH branch the new tab lands in, then the launch target to run (Claude
+// is preselected), then that target's own options. Enter, the Launch button or
+// a double-click on a target starts it.
 //
 // The branch list spans the track's whole repo, not just what's running:
 // live branches (badged), then the repo's other worktrees, then remaining git
@@ -16,31 +17,37 @@
 //                      when it doesn't)
 //   - cwd=<path>     → land the tab in a worktree path we already know
 // With neither, the backend uses the track's repo (or ~/dev for a loose track).
-// The `account` param picks the Claude subscription (see run()).
+// The `account` param picks the Claude subscription (see launchQuery()).
 //
 // The opener (__periscopeOpenLauncher) takes the track id — the rail's "+ New
 // tab" row calls window.__periscopeOpenLauncher(trackId) (see Rail.jsx).
 //
-// CSS contract preserved: #launcher-modal / .launcher-modal-overlay / -card /
-// -head / -sub / .launcher-list / .launcher-row / .launcher-empty /
-// #launcher-session-name. Branch-picker classes (.launcher-branches /
-// .launcher-branch / .launcher-branch-new / -input / .launcher-section) are
-// added in styles.css.
+// CSS: #launcher-modal / .launcher-modal-overlay / -card / -head / -sub /
+// .launcher-empty / #launcher-session-name; the branch picker's and the chips'
+// .launcher-branches / .launcher-branch / -new / -input / .launcher-section;
+// the launch targets and their options panel, .launcher-run / -target(s) / -options.
 import { computed, signal } from "@preact/signals";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { multiAccount } from "../accounts.js";
+import { BrandMark } from "../chrome/BrandMark.jsx";
+import { BRAND_MARKS } from "../chrome/brandMarks.js";
 import { PIN_EFFORTS } from "../chrome/SpawnEffortPicker.jsx";
 import { useEscape } from "../hooks/useEscape.js";
+import { useModalFocus } from "../hooks/useModalFocus.js";
 import { MODELS } from "../models.js";
 import * as prefs from "../prefs.js";
 import { PROFILES, profileQuery, sendsProfile } from "../profiles.js";
 import { trackLabel } from "../split/railTree.js";
-import { accounts, launchDefault, tracks, windows } from "../store.js";
+import {
+  accounts, installedAgents, launchDefault, spawnAgent, spawnAgentEffort, spawnAgentModel, tracks, windows,
+} from "../store.js";
 import { track } from "../track.js";
-import { AGENT_META, apiCall } from "../util.js";
+import { AGENT_META, apiCall, offeredAgents } from "../util.js";
 
 // The open track id (or null). A signal so the singleton modal reacts.
 const target = signal(null);
+// The element focused when the launcher opened, refocused on close.
+let opener = null;
 // The picked existing branch (its worktree path is the cwd we POST), or null.
 const pickedBranch = signal(null);
 // Non-null once the user opts to create a new branch: the typed name (may be "").
@@ -69,6 +76,49 @@ const model = signal("default");
 // the pane for its whole session (docs/wrapper-profiles.md).
 const effort = signal("default");
 
+// The picked launchTargets() row id. The header's pinned agent on every open.
+const picked = signal("claude");
+
+// The agents whose models the launcher lists from their own CLI, and the flags
+// their picks become on the agent's command line (config.build_agent_command).
+export const CLI_AGENTS = {
+  antigravity: { cli: "agy", url: "/api/open/antigravity-models", modelFlag: "--model ", effortFlag: "--effort " },
+  codex: { cli: "codex", url: "/api/open/codex-models", modelFlag: "-m ", effortFlag: "-c model_reasoning_effort=" },
+};
+
+// Per CLI agent: its models (null while loading, [] when the CLI is missing or
+// the call failed) and its model and effort for THIS launch ("default" sends no
+// flag). The models load once per page (`agy models` takes ~1.5 s); a failed
+// call is tried again on the next pick of the agent.
+export const cliAgents = Object.fromEntries(Object.keys(CLI_AGENTS).map((agent) => [agent, {
+  models: signal(null), model: signal("default"), effort: signal("default"), requested: false,
+}]));
+
+export function loadCliModels(agent) {
+  const s = cliAgents[agent];
+  if (s.requested) return;
+  s.requested = true;
+  s.models.value = null;
+  apiCall(`${CLI_AGENTS[agent].cli} models`, CLI_AGENTS[agent].url).then((data) => {
+    if (data == null) s.requested = false;
+    s.models.value = data?.models || [];
+  });
+}
+
+// The effort levels the CLI lists for `modelId`: none for "default" or a model
+// listed without levels. agy refuses a level its model lacks.
+// Pure: exported for unit tests.
+export function modelEfforts(models, modelId) {
+  return (models || []).find((m) => m.id === modelId)?.efforts || [];
+}
+
+// The effort to keep when the model changes to `modelId`: a level the new
+// model lacks goes back to "default".
+// Pure: exported for unit tests.
+export function nextEffort(models, modelId, effort) {
+  return modelEfforts(models, modelId).includes(effort) ? effort : "default";
+}
+
 // Whether a launch target should carry the account at all.
 //
 // The account binds to the AGENT being launched, not to the window: the server
@@ -82,6 +132,33 @@ const effort = signal("default");
 // Pure: exported for unit tests.
 export function sendsAccount(t) {
   return t?.mode === "agent" && (t.agent || "claude") === "claude";
+}
+
+// The /api/window/new params of a launch with `t` (a launchTargets() row) and
+// the launcher's `picks`, before the branch. mode="agent" lets the server build
+// the argv via config.build_agent_command(agent); mode="shell" carries a
+// literal exec.
+// Pure: exported for unit tests.
+export function launchQuery(t, picks) {
+  const qs = new URLSearchParams({ session: picks.session, agent: t.agent || "claude", mode: t.mode });
+  if (t.mode === "shell" && t.exec) qs.set("exec", t.exec);
+  // Always explicit, "default" included: the server re-runs the chooser when
+  // the param is ABSENT, so omitting it for account A let a launch the user
+  // pointed at A land on B whenever B was the chooser's answer.
+  if (sendsAccount(t)) qs.set("account", picks.account);
+  if (sendsProfile(t)) {
+    const prof = profileQuery(picks.profile);
+    if (prof) qs.set("profile", prof);
+    // Always explicit, "default" included: the server applies the header pin
+    // only when the param is ABSENT, so "default" is the per-launch opt-out.
+    qs.set("model", picks.model);
+    qs.set("effort", picks.effort);
+  }
+  if (CLI_AGENTS[t.agent]) {
+    qs.set("model", picks.cliModel);
+    qs.set("effort", picks.cliEffort);
+  }
+  return qs;
 }
 
 // Catalog payload (GET /api/open/catalog), or null until it loads. Lets the
@@ -171,7 +248,8 @@ export function filterBranches(all, query) {
   });
 }
 
-// The RUN list: the built-in agents, then the user's configured commands.
+// The RUN list: the built-in agents a pane can run (`installed`, see
+// offeredAgents) sorted alphabetically, then the user's configured commands.
 //
 // Agent and command used to be separate sections — an AGENT pill plus a COMMAND
 // list — which read as two decisions but was really one, and picking Codex
@@ -179,8 +257,10 @@ export function filterBranches(all, query) {
 // vanished. They're all just launch targets; a command whose label collides
 // with a built-in is dropped so "claude" doesn't appear twice.
 // Pure: exported for unit tests.
-export function launchTargets(commands) {
-  const builtins = Object.entries(AGENT_META).map(([id, meta]) => ({ id, label: meta.label, mode: "agent", agent: id }));
+export function launchTargets(commands, installed) {
+  const builtins = offeredAgents(installed)
+    .map(([id, meta]) => ({ id, label: meta.label, mode: "agent", agent: id }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
   const reserved = new Set(Object.keys(AGENT_META));
   const custom = (commands || [])
     .filter((c) => !reserved.has((c.label || "").trim().toLowerCase()))
@@ -203,6 +283,7 @@ function trackDefaultBranchOf(trackId) {
 }
 
 export function openLauncher(trackId) {
+  opener = typeof document === "undefined" ? null : document.activeElement;
   target.value = trackId;
   const bs = trackBranches(trackId, windows.value);
   pickedBranch.value = bs.length ? bs[0].branch : null;
@@ -219,6 +300,16 @@ export function openLauncher(trackId) {
   model.value = launchDefault.value?.model || "default";
   effort.value = launchDefault.value?.effort || "default";
   profile.value = prefs.getLaunchProfile();
+  const initial = launchTargets(prefs.getCommands(), installedAgents.value);
+  // The header's agent pin, with its model and effort; Claude when unpinned or not offered.
+  const pinned = spawnAgent.value || "claude";
+  const initialPick = initial.find((t) => t.id === pinned) || initial.find((t) => t.id === "claude") || initial[0] || null;
+  picked.value = initialPick?.id || "claude";
+  for (const [agent, s] of Object.entries(cliAgents)) {
+    s.model.value = (agent === pinned && spawnAgentModel.value) || "default";
+    s.effort.value = (agent === pinned && spawnAgentEffort.value) || "default";
+  }
+  if (initialPick && CLI_AGENTS[initialPick.agent]) loadCliModels(initialPick.agent);
   track("overlay.open", { which: "launcher" });
   // Fetch fresh each open: worktrees and branches change outside periscope.
   catalog.value = null;
@@ -231,6 +322,11 @@ function close() {
   pickedBranch.value = null;
   newBranchName.value = null;
   branchQuery.value = "";
+  // Launch took focus on open; without this it falls to <body>. Only an
+  // opener still on the page: the rail can redraw under the modal.
+  const from = opener;
+  opener = null;
+  if (from?.isConnected) from.focus?.({ preventScroll: true });
 }
 
 function pickExisting(branch) {
@@ -242,8 +338,134 @@ function startNewBranch() {
   newBranchName.value = "";
 }
 
+function pickTarget(t) {
+  picked.value = t.id;
+  if (CLI_AGENTS[t.agent]) loadCliModels(t.agent);
+}
+
+// A launch target's logo: its brand mark where brandMarks.js has one, else its glyph.
+function TargetMark({ t }) {
+  if (BRAND_MARKS[t.agent]) return <BrandMark brand={t.agent} class="launcher-target-mark" decorative />;
+  return <span class="launcher-target-mark" aria-hidden="true">{t.mode === "agent" ? AGENT_META[t.agent].glyph : "$"}</span>;
+}
+
+// One labelled row of option chips. `options` are ids or { id, label }.
+function ChipRow({ label, options, value, onPick, titleFor }) {
+  return (
+    <div class="launcher-section">
+      <div class="launcher-section-label">{label}</div>
+      <div class="launcher-branches">
+        {options.map((o) => {
+          const id = o.id ?? o;
+          return (
+            <button
+              key={id}
+              class={`launcher-branch${value === id ? " is-active" : ""}`}
+              aria-pressed={value === id}
+              title={titleFor?.(id)}
+              onClick={() => onPick(id)}
+            >
+              {o.label ?? o}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// The options of the picked launch target. Claude's pickers mean nothing to the
+// others: the server sets them only on a Claude agent window. `cliModels` is the
+// value of the target's cliAgents models signal. Exported for render tests.
+export function TargetOptions({ t, cliModels: models }) {
+  if (sendsProfile(t)) {
+    return (
+      <>
+        {multiAccount() && sendsAccount(t) && (
+          <ChipRow label="Account" options={accounts.value} value={account.value} onPick={(id) => { account.value = id; }} />
+        )}
+        <ChipRow
+          label="Profile"
+          options={PROFILES}
+          value={profile.value}
+          onPick={(id) => { profile.value = id; prefs.setLaunchProfile(id); }}
+          titleFor={(id) => (id === "full"
+            ? "full profile — enables the extended workflow plugin set and system prompt"
+            : "default profile — standard settings.json plugin configuration")}
+        />
+        <ChipRow
+          label="Model"
+          options={MODELS}
+          value={model.value}
+          onPick={(id) => { model.value = id; }}
+          titleFor={(id) => (id === "default"
+            ? "no override — whatever the account's settings.json picks (this launch only; the header pin is the standing default)"
+            : `spawn this launch on ${id} (ANTHROPIC_MODEL on the pane — a hand re-run claude there keeps it)`)}
+        />
+        <ChipRow
+          label="Effort"
+          options={PIN_EFFORTS}
+          value={effort.value}
+          onPick={(id) => { effort.value = id; }}
+          titleFor={(id) => (id === "default"
+            ? "no override — Claude's own choice for the model; /effort works in the pane (this launch only; the header pin is the standing default)"
+            : `spawn this launch at ${id} (--effort on the pane's claude; /effort can still change it later)`)}
+        />
+      </>
+    );
+  }
+  const spec = CLI_AGENTS[t.agent];
+  if (spec) {
+    const { cli } = spec;
+    const s = cliAgents[t.agent];
+    if (models == null) return <div class="launcher-empty">Loading {cli} models…</div>;
+    if (!models.length) return <div class="launcher-empty">{cli} lists no models. Launch runs {cli} on its own settings.</div>;
+    const levels = modelEfforts(models, s.model.value);
+    return (
+      <>
+        <ChipRow
+          label="Model"
+          options={[{ id: "default", label: "default" }, ...models]}
+          value={s.model.value}
+          onPick={(id) => {
+            s.model.value = id;
+            s.effort.value = nextEffort(models, id, s.effort.value);
+          }}
+          titleFor={(id) => (id === "default" ? `no override — ${cli}'s own model setting` : `${cli} ${spec.modelFlag}${id}`)}
+        />
+        {levels.length > 0 && (
+          <ChipRow
+            label="Effort"
+            options={["default", ...levels]}
+            value={s.effort.value}
+            onPick={(id) => { s.effort.value = id; }}
+            titleFor={(id) => (id === "default" ? `no override — ${cli}'s own setting` : `${cli} ${spec.effortFlag}${id}`)}
+          />
+        )}
+      </>
+    );
+  }
+  return (
+    <div class="launcher-empty">
+      {t.exec ? <>Runs <code>{t.exec}</code> in the branch's worktree.</> : "Opens a shell in the branch's worktree."}
+    </div>
+  );
+}
+
 export function LauncherModal() {
   useEscape(close, target.value != null);
+  const cardRef = useRef(null);
+  const launchRef = useRef(null);
+  // Launch takes the focus, so Enter starts the preselected target at once.
+  useModalFocus(cardRef, target.value != null, launchRef);
+  const [submitting, setSubmitting] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  useEffect(() => {
+    if (target.value != null) {
+      setSubmitting(false);
+      setCustomizeOpen(false);
+    }
+  }, [target.value]);
 
   // Register the window bridge so a rail track header's + can open it.
   useEffect(() => {
@@ -254,9 +476,17 @@ export function LauncherModal() {
   }, []);
 
   const trackId = target.value;
+  const commands = prefs.getCommands();
+  const targets = trackId == null ? [] : launchTargets(commands, installedAgents.value);
+  const current = targets.find((t) => t.id === picked.value) || targets[0] || null;
+  // If installedAgents arrives after openLauncher() and drops Claude, `current`
+  // falls back to a CLI agent without pickTarget() running — fetch its models.
+  useEffect(() => {
+    if (trackId != null && current && CLI_AGENTS[current.agent]) loadCliModels(current.agent);
+  }, [trackId, current?.agent]);
+
   if (trackId == null) return null;
 
-  const commands = prefs.getCommands();
   const bs = branches.value;
   // Branch picker shows when the track has live branches OR a repo on its
   // registry row (an EMPTY repo-backed goal track can still "+ new branch…" —
@@ -265,30 +495,18 @@ export function LauncherModal() {
   const trackRepo = trackRepoOf(trackId);
   const showBranchPicker = bs.length > 0 || newBranchName.value != null || !!trackRepo;
 
-  // `t` is a launchTargets() row. mode="agent" lets the server build the argv
-  // via config.build_agent_command(agent) for BOTH agents; mode="shell" carries
-  // a literal exec. Previously Claude went through the shell path with
-  // exec="claude" while only Codex used the agent path — same launch, two
-  // mechanisms.
   async function run(t) {
-    const qs = new URLSearchParams({
+    if (submitting) return;
+    setSubmitting(true);
+    const qs = launchQuery(t, {
       session: trackId,
-      agent: t.agent || "claude",
-      mode: t.mode,
+      account: account.value,
+      profile: profile.value,
+      model: model.value,
+      effort: effort.value,
+      cliModel: cliAgents[t.agent]?.model.value,
+      cliEffort: cliAgents[t.agent]?.effort.value,
     });
-    if (t.mode === "shell" && t.exec) qs.set("exec", t.exec);
-    // Always explicit, "default" included, like `model` below: the server
-    // re-runs the chooser when the param is ABSENT, so omitting it for
-    // account A (as accountQuery used to) let a launch the user pointed at A
-    // land on B whenever B was the chooser's answer.
-    if (sendsAccount(t)) qs.set("account", account.value);
-    const prof = sendsProfile(t) ? profileQuery(profile.value) : null;
-    if (prof) qs.set("profile", prof);
-    // Always explicit, "default" included: the server applies the header pin
-    // only when the param is ABSENT, so sending "default" is the per-launch
-    // opt-out. Omitting it would make the pin un-overridable from here.
-    if (sendsProfile(t)) qs.set("model", model.value);
-    if (sendsProfile(t)) qs.set("effort", effort.value);
     const nb = newBranchName.value;
     if (nb?.trim()) {
       qs.set("branch", nb.trim());
@@ -300,14 +518,14 @@ export function LauncherModal() {
       if (hit?.cwd) qs.set("cwd", hit.cwd);
       else if (hit) qs.set("branch", hit.branch);
     }
-    await apiCall("new window", `/api/window/new?${qs.toString()}`, { method: "POST" });
-    close();
+    try {
+      await apiCall("new window", `/api/window/new?${qs.toString()}`, { method: "POST" });
+      close();
+    } finally {
+      setSubmitting(false);
+    }
   }
 
-  const targets = launchTargets(commands);
-  // Enter (in the new-branch field or the branch search) launches the first
-  // target — Claude.
-  const defaultTarget = targets[0];
   const query = branchQuery.value.trim();
   const shown = query
     ? filterBranches(bs, query).slice(0, 24)
@@ -325,10 +543,10 @@ export function LauncherModal() {
       class="launcher-modal-overlay"
       onClick={(e) => { if (e.target.id === "launcher-modal") close(); }}
     >
-      <div class="launcher-modal-card">
+      <div class="launcher-modal-card" role="dialog" aria-modal="true" aria-labelledby="launcher-modal-title" tabIndex={-1} ref={cardRef}>
         <header class="launcher-modal-head">
-          <h2>+ New tab</h2>
-          <button id="launcher-close" title="close" onClick={close}>×</button>
+          <h2 id="launcher-modal-title">+ New pane</h2>
+          <button type="button" id="launcher-close" aria-label="Close launcher" title="close" onClick={close}>×</button>
         </header>
         <p class="launcher-modal-sub" id="launcher-session-name">Add to track: {trackLabel(trackId, windows.value, tracks.value)}</p>
         {showBranchPicker && (
@@ -338,6 +556,7 @@ export function LauncherModal() {
               <input
                 class="launcher-branch-search"
                 type="text"
+                aria-label="Search branches"
                 placeholder={bs.length > 1 ? `search ${bs.length} branches…` : "search branches…"}
                 value={branchQuery.value}
                 onInput={(e) => { branchQuery.value = e.target.value; }}
@@ -373,6 +592,7 @@ export function LauncherModal() {
                   class="launcher-branch-input is-active"
                   type="text"
                   placeholder="new-branch-name"
+                  aria-label="New branch name"
                   // Callback ref instead of the autoFocus attribute (Biome
                   // a11y/noAutofocus): focus the field the moment it mounts so
                   // the user can type the branch name without a second click.
@@ -380,7 +600,7 @@ export function LauncherModal() {
                   value={newBranchName.value}
                   onInput={(e) => { newBranchName.value = e.target.value; }}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && defaultTarget) run(defaultTarget);
+                    if (e.key === "Enter" && current) run(current);
                   }}
                 />
               )}
@@ -391,91 +611,87 @@ export function LauncherModal() {
           </div>
         )}
 
-        {multiAccount() && (
-          <div class="launcher-section">
-            <div class="launcher-section-label">Account</div>
-            <div class="launcher-branches">
-              {accounts.value.map((a) => (
-                <button
-                  key={a.id}
-                  class={`launcher-branch${account.value === a.id ? " is-active" : ""}`}
-                  onClick={() => { account.value = a.id; }}
-                >
-                  {a.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div class="launcher-section">
-          <div class="launcher-section-label">Profile</div>
-          <div class="launcher-branches">
-            {PROFILES.map((p) => (
-              <button
-                key={p.id}
-                class={`launcher-branch${profile.value === p.id ? " is-active" : ""}`}
-                title={p.id === "full"
-                  ? "the pipeline: superpowers, tom-workflow, codebase-health-check, plus the pipeline direction prompt"
-                  : "tom-core alone, on the plugin set settings.json enables"}
-                onClick={() => { profile.value = p.id; prefs.setLaunchProfile(p.id); }}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div class="launcher-section">
-          <div class="launcher-section-label">Model</div>
-          <div class="launcher-branches">
-            {MODELS.map((m) => (
-              <button
-                key={m.id}
-                class={`launcher-branch${model.value === m.id ? " is-active" : ""}`}
-                title={m.id === "default"
-                  ? "no override — whatever the account's settings.json picks (this launch only; the header pin is the standing default)"
-                  : `spawn this launch on ${m.label} (ANTHROPIC_MODEL on the pane — a hand re-run claude there keeps it)`}
-                onClick={() => { model.value = m.id; }}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div class="launcher-section">
-          <div class="launcher-section-label">Effort</div>
-          <div class="launcher-branches">
-            {PIN_EFFORTS.map((id) => (
-              <button
-                key={id}
-                class={`launcher-branch${effort.value === id ? " is-active" : ""}`}
-                title={id === "default"
-                  ? "no override — Claude's own choice for the model; /effort works in the pane (this launch only; the header pin is the standing default)"
-                  : `spawn this launch at ${id} (--effort on the pane's claude; /effort can still change it later)`}
-                onClick={() => { effort.value = id; }}
-              >
-                {id}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div class="launcher-section">
-          <div class="launcher-section-label">Run</div>
-          <div id="launcher-list">
-            {targets.map((t, i) => (
+        <div class="launcher-run">
+          <div class="launcher-targets" role="group" aria-label="Run">
+            <div class="launcher-section-label">Run</div>
+            {targets.map((t) => (
               <button
                 key={t.id}
-                class={`launcher-row${i === 0 ? " is-default" : ""}`}
+                class={`launcher-target${t.id === current?.id ? " is-active" : ""}`}
+                aria-pressed={t.id === current?.id}
                 data-label={t.label}
-                onClick={() => run(t)}
+                onClick={() => pickTarget(t)}
+                onDblClick={() => run(t)}
+                // Enter launches the focused target, as a double-click does.
+                // A chip keeps its native Enter, which picks it.
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  run(t);
+                }}
               >
-                <span class="launcher-row-label">{t.label}</span>
-                {i === 0 && <span class="launcher-row-hint">⏎</span>}
+                <TargetMark t={t} />
+                <span>{t.label}</span>
               </button>
             ))}
+          </div>
+          <div class="launcher-options">
+            {current ? (
+              <>
+                <div class="launcher-options-head">
+                  <TargetMark t={current} />
+                  <h3>{current.label}</h3>
+                </div>
+                {sendsProfile(current) && !customizeOpen ? (
+                  <div class="launcher-defaults-bar">
+                    <span class="launcher-defaults-summary">
+                      Defaults:{" "}
+                      <strong>
+                        {[
+                          multiAccount() && sendsAccount(current) && `Account ${accounts.value.find((a) => a.id === account.value)?.label || account.value}`,
+                          profile.value,
+                          model.value,
+                          effort.value,
+                        ].filter(Boolean).join(" · ")}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      class="launcher-customize-btn"
+                      aria-expanded="false"
+                      onClick={() => setCustomizeOpen(true)}
+                    >
+                      Customize ▾
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {sendsProfile(current) && (
+                      <div class="launcher-defaults-bar is-open">
+                        <span class="launcher-defaults-summary">Custom launch options</span>
+                        <button
+                          type="button"
+                          class="launcher-customize-btn"
+                          aria-expanded="true"
+                          onClick={() => setCustomizeOpen(false)}
+                        >
+                          Hide ▴
+                        </button>
+                      </div>
+                    )}
+                    <TargetOptions t={current} cliModels={cliAgents[current.agent]?.models.value} />
+                  </>
+                )}
+                <div class="launcher-options-foot">
+                  <span class="launcher-options-hint">⏎ on a service or Launch starts it · or double-click a service</span>
+                  <button type="button" ref={launchRef} class="launcher-launch" disabled={submitting} onClick={() => run(current)}>
+                    {submitting ? "Launching…" : `Launch ${current.label}`}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div class="launcher-empty">No agents or commands available.</div>
+            )}
           </div>
         </div>
       </div>

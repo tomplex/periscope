@@ -177,14 +177,39 @@ def test_build_agent_command_carries_effort_as_a_flag():
     assert "--effort" not in config.build_agent_command("claude", cwd="/x")
 
 
-def test_build_antigravity_command_carries_only_a_resume():
+def test_build_antigravity_command_carries_the_launchers_model_and_effort():
     sid = "0a451c69-bcf4-4df3-ba9a-2c8d02c7c348"
-    assert config.build_agent_command("antigravity", cwd="/repo", effort="high", session_id=sid) == ["agy"]
-    assert config.build_agent_command("antigravity", cwd="/repo", resume_id=sid) == ["agy", "--conversation", sid]
+    assert config.build_agent_command("antigravity", cwd="/repo", session_id=sid) == ["agy"]
+    assert config.build_agent_command("antigravity", cwd="/repo", model="gemini-4-neon", effort="none") == [
+        "agy",
+        "--model",
+        "gemini-4-neon",
+        "--effort",
+        "none",
+    ]
+    # "default" leaves the choice to agy; a level agy doesn't know would stop it at launch.
+    assert config.build_agent_command("antigravity", cwd="/repo", model="default", effort="ultra") == ["agy"]
+    # A resumed conversation keeps its own model.
+    assert config.build_agent_command("antigravity", cwd="/repo", resume_id=sid, model="gemini-4-neon") == [
+        "agy",
+        "--conversation",
+        sid,
+    ]
 
 
-def test_build_agent_command_never_gives_codex_an_effort():
-    assert "--effort" not in config.build_agent_command("codex", cwd="/x", effort="high")
+def test_build_codex_command_takes_the_launchers_model_and_effort(monkeypatch):
+    monkeypatch.setenv("PERISCOPE_CODEX_EXEC", "codex")
+    assert config.build_agent_command("codex", cwd="/x", model="gpt-6.2-sol", effort="xhigh") == [
+        "codex",
+        "-C",
+        "/x",
+        "-m",
+        "gpt-6.2-sol",
+        "-c",
+        "model_reasoning_effort=xhigh",
+    ]
+    # "default" leaves both to Codex's own config.toml.
+    assert config.build_agent_command("codex", cwd="/x", model="default", effort="default") == ["codex", "-C", "/x"]
 
 
 def test_build_agent_command_names_a_new_claude_session():

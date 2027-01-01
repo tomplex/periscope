@@ -1,41 +1,38 @@
 // Structured Claude-turn transcript for the split-view detail pane. Polls
-// /api/pane/turns for the selected pane (full message list per poll; reconcile
-// by uuid) and renders it like a richer version of Claude Code's own terminal
-// output: markdown-rendered prose, tool calls as `⏺ Name(arg)` rows with
-// collapsible `⎿` output, Edit diffs. No xterm/emulation — JSONL is already
-// structured. See the segmented-transcript design spec.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { openFileTab, paneTranscript, transcriptSeen } from "../store.js";
+// /api/pane/turns for the selected pane and renders it like a richer version of
+// Claude Code's own terminal output: markdown-rendered prose, tool calls as
+// `⏺ Name(arg)` rows with collapsible `⎿` output, Edit diffs. No
+// xterm/emulation — JSONL is already structured. See the segmented-transcript
+// design spec.
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { openFileTab, paneTranscript } from "../store.js";
 import { apiCall, targetQuery } from "../util.js";
 import { renderMarkdown } from "./markdown.jsx";
+import { addTurns, firstShown, openedLast } from "./transcriptPolicy.js";
 
 const TURNS_POLL_MS = 2000;
+let recentPids = [];
 
-// Poll /api/pane/turns while THIS pane is the current selection. Writes
-// the response to the shared `paneTranscript` signal (one entry per pid)
-// so both TranscriptView (rendered messages) and Inspector's Files section
-// (selected pane's messages) read from the same store. Also flips
-// transcriptSeen[pid] on first non-empty response — load-bearing for the
-// auto-promote toggle (see computeMode in Detail.jsx). Eviction lives in
-// Detail.jsx's openedTr pruning path.
-function useTranscriptPoll(target, pid, selected) {
+// Polls the transcript of the selected Claude pane into `paneTranscript`, which
+// the transcript view and the Inspector's Files section read. The first reply is
+// whole, and each later one brings only what is new.
+export function useTranscriptPoll(target, pid) {
   useEffect(() => {
-    if (!selected || !target) return;
+    if (!target) return;
+    recentPids = openedLast(recentPids, pid);
     let alive = true;
     let timer = null;
     async function tick() {
       try {
-        const res = await fetch(`/api/pane/turns?${targetQuery(target)}`);
-        const data = await res.json();
+        const held = paneTranscript.value[pid];
+        const since = held?.sessionId ? `&held_session=${held.sessionId}&read_to=${held.readTo}` : "";
+        const res = await fetch(`/api/pane/turns?${targetQuery(target)}${since}`);
+        if (!res.ok) throw new Error(`turns: ${res.status}`);
+        const next = addTurns(held, await res.json());
         if (!alive) return;
-        const msgs = data && data.turns === null ? [] : (data.messages || []);
-        const sessionId = data?.session_id || null;
-        paneTranscript.value = {
-          ...paneTranscript.value,
-          [pid]: { messages: msgs, sessionId },
-        };
-        if (msgs.length && !transcriptSeen.value[pid]) {
-          transcriptSeen.value = { ...transcriptSeen.value, [pid]: true };
+        if (next !== held) {
+          const all = { ...paneTranscript.value, [pid]: next };
+          paneTranscript.value = Object.fromEntries(recentPids.filter((p) => all[p]).map((p) => [p, all[p]]));
         }
       } catch (_) {
         /* transient; the next tick retries */
@@ -44,8 +41,7 @@ function useTranscriptPoll(target, pid, selected) {
     }
     tick();
     return () => { alive = false; if (timer) clearTimeout(timer); };
-  }, [target, pid, selected]);
-  // No return — consumers read from the signal directly.
+  }, [target, pid]);
 }
 
 // A short human-readable arg for a tool call, by tool name — the bit Claude's
@@ -133,9 +129,9 @@ function AskQuestions({ input }) {
   );
 }
 
-function ToolCall({ t }) {
+function ToolCall({ t, readonly = false }) {
   const [open, setOpen] = useState(false);
-  const running = t.result == null;
+  const running = !readonly && t.result == null;
   const isEdit = t.name === "Edit";
   const isAsk = t.name === "AskUserQuestion";
   const isAgent = t.name === "Agent" || t.name === "Task";
@@ -148,6 +144,7 @@ function ToolCall({ t }) {
   return (
     <div class={`tc${isAgent ? " tc-agent" : ""}`}>
       <button
+        type="button"
         class={`tc-head${expandable ? " expandable" : ""}`}
         onClick={expandable ? () => setOpen(!open) : undefined}
       >
@@ -156,8 +153,10 @@ function ToolCall({ t }) {
         {subtype && <span class="tc-agent-type">{subtype}</span>}
         {arg && (() => {
           const isFileTool =
-            t.name === "Read" || t.name === "Edit" || t.name === "Write" ||
-            t.name === "MultiEdit" || t.name === "NotebookEdit";
+            !readonly && (
+              t.name === "Read" || t.name === "Edit" || t.name === "Write" ||
+              t.name === "MultiEdit" || t.name === "NotebookEdit"
+            );
           if (!isFileTool) {
             return <span class="tc-arg">{arg}</span>;
           }
@@ -193,7 +192,7 @@ function ToolCall({ t }) {
   );
 }
 
-function Turn({ m, current }) {
+function Turn({ m, current, readonly = false }) {
   if (m.role === "user") {
     return (
       <div class={`turn turn-user${current ? " turn-current" : ""}`}>
@@ -208,10 +207,35 @@ function Turn({ m, current }) {
       {m.text && <div class="turn-prose">{renderMarkdown(m.text)}</div>}
       {tools.length > 0 && (
         <div class="turn-tools">
-          {tools.map((t, i) => <ToolCall key={t.id || i} t={t} />)}
+          {tools.map((t, i) => <ToolCall key={t.id || i} t={t} readonly={readonly} />)}
         </div>
       )}
     </div>
+  );
+}
+
+// Reusable structured turn list — shared between live Claude panes
+// (TranscriptView) and past/archived sessions (ArchivedSessionDetail).
+export function TranscriptMessages({
+  messages,
+  emptyText = "No transcript yet.",
+  readonly = false,
+  highlightLast = true,
+}) {
+  const list = messages || [];
+  if (list.length === 0) {
+    return <div class="transcript-empty">{emptyText}</div>;
+  }
+  let lastUuid = "";
+  if (highlightLast) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].role !== "system") { lastUuid = list[i].uuid; break; }
+    }
+  }
+  return list.map((m, i) =>
+    m.role === "system" && m.kind === "compact"
+      ? <div key={m.uuid || `c-${i}`} class="transcript-compact"><span>context compacted</span></div>
+      : <Turn key={m.uuid || `m-${i}`} m={m} current={highlightLast && m.uuid === lastUuid} readonly={readonly} />
   );
 }
 
@@ -291,6 +315,7 @@ function Composer({ target, composerRef }) {
       <textarea
         ref={inputRef}
         class="transcript-composer-input"
+        aria-label="Message Claude"
         placeholder="Message Claude…  (Enter to send · Shift+Enter for newline · paste screenshots)"
         value={text}
         rows={1}
@@ -302,24 +327,47 @@ function Composer({ target, composerRef }) {
   );
 }
 
-export function TranscriptView({ target, pid, selected, state, waitingFor, spinner }) {
-  useTranscriptPoll(target, pid, selected);
-  const messages = paneTranscript.value[pid]?.messages || [];
+export function TranscriptView({ target, pid, state, waitingFor, spinner }) {
+  const transcript = paneTranscript.value[pid];
+  const messages = transcript?.messages || [];
   const scrollRef = useRef(null);
   const composerRef = useRef(null);
   // Follow the conversation: open at the bottom and stay pinned as new turns
   // arrive — UNLESS the user has scrolled up to read, then leave them be.
   const stick = useRef(true);
   const lastKey = useRef("");
+  const shownSession = useRef(null);
+  if (shownSession.current !== transcript?.sessionId) {
+    shownSession.current = transcript?.sessionId;
+    stick.current = true;
+  }
+  const first = useRef(0);
+  first.current = firstShown(first.current, messages.length, stick.current);
+
+  // The earlier messages go in above what you read, which keeps its place.
+  const fromEnd = useRef(null);
+  const [, redraw] = useState(0);
+  function showEarlier() {
+    const el = scrollRef.current;
+    fromEnd.current = el.scrollHeight - el.scrollTop;
+    stick.current = false;
+    first.current = 0;
+    redraw((n) => n + 1);
+    el.focus({ preventScroll: true }); // the button goes away
+  }
+  useLayoutEffect(() => {
+    if (fromEnd.current == null) return;
+    scrollRef.current.scrollTop = scrollRef.current.scrollHeight - fromEnd.current;
+    fromEnd.current = null;
+  });
 
   const pin = () => {
     const el = scrollRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   };
 
-  // Pin ONLY when the content actually changed — not on every 2s poll (the
-  // message list is replaced each poll even when identical). Re-pinning on an
-  // unchanged poll is what yanked the view to the bottom while you were typing.
+  // Pin ONLY when a message or a tool call came: re-pinning on every change is
+  // what yanked the view to the bottom while you were typing.
   useEffect(() => {
     const last = messages[messages.length - 1];
     const key = `${messages.length}:${last ? last.uuid : ""}:${last ? (last.tool_uses || []).length : 0}`;
@@ -359,22 +407,15 @@ export function TranscriptView({ target, pid, selected, state, waitingFor, spinn
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   }
 
-  // Newest non-system message — gets a subtle highlight as the live turn.
-  let lastUuid = "";
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role !== "system") { lastUuid = messages[i].uuid; break; }
-  }
-
   return (
     <>
-      <div class="transcript" ref={scrollRef} onScroll={onScroll}>
-        {messages.length === 0
-          ? <div class="transcript-empty">No transcript yet.</div>
-          : messages.map((m) =>
-              m.role === "system" && m.kind === "compact"
-                ? <div key={m.uuid} class="transcript-compact"><span>context compacted</span></div>
-                : <Turn key={m.uuid} m={m} current={m.uuid === lastUuid} />
-            )}
+      <div class="transcript" ref={scrollRef} onScroll={onScroll} tabIndex={-1}>
+        {first.current > 0 && (
+          <button type="button" class="hist-btn transcript-earlier" onClick={showEarlier}>
+            Show {first.current.toLocaleString("en-US")} earlier message{first.current === 1 ? "" : "s"}
+          </button>
+        )}
+        <TranscriptMessages messages={messages.slice(first.current)} emptyText={transcript ? "No transcript yet." : "Loading…"} />
         {/* Live status banner at the transcript tail, sourced from the
             session-status file via /api/state — NOT the JSONL. It's the only
             in-transcript signal during the in-flight window: a pending turn

@@ -254,6 +254,21 @@ describe("nextWords", () => {
     expect(nextWords({ kind: "asks", w: pane, message: null }).lead).toBe("Waiting for your answer.");
   });
 
+  it("shows a live needs-input pane's verbatim question when available, and matches native banners", () => {
+    const pane = w({ state: "needs-input", waiting_for: "approve AskUserQuestion", question: "Which database should I use?" });
+    expect(nextWords({ kind: "asks", w: pane, message: null }))
+      .toEqual({ lead: "Which database should I use?", code: null, reason: "needs answer" });
+    expect(payloadFor({ kind: "needs_input", w: pane }).body).toBe("Which database should I use?");
+    // Explicit need_human message still beats w.question, and pending_permission beats both.
+    expect(nextWords({ kind: "asks", w: pane, message: "Explicit alert?" }).lead).toBe("Explicit alert?");
+    const permPane = w({
+      state: "needs-input", waiting_for: "permission prompt", question: "Do you want to create notes.md?",
+      pending_permission: { request_id: "r", tool: "Write", summary: "notes.md" },
+    });
+    expect(nextWords({ kind: "asks", w: permPane, message: null }))
+      .toEqual({ lead: "Allow Write:", code: "notes.md", reason: "needs approval" });
+  });
+
   it("says 'asked you something' for a need_human with no dialog open, or whose pane has closed", () => {
     expect(nextWords({ kind: "asks", w: w({ state: "idle" }), message: "help" }).reason).toBe("asked you something");
     expect(nextWords({ kind: "asks", w: null, message: "help" }))
@@ -300,9 +315,10 @@ describe("blipReason", () => {
     expect(blipReason(w({ pr: 12, ci: "✗" }), "broken")).toBe("CI failing");
   });
 
-  it("says done however long ago, and the state's own word otherwise", () => {
+  it("says done however long ago, state unknown for unobservable panes, and the state's own word otherwise", () => {
     expect(blipReason(w(), "done")).toBe("done");
     expect(blipReason(w(), "done-old")).toBe("done");
+    expect(blipReason(w({ state: "unknown", agent: "codex" }), "unknown")).toBe("state unknown");
     expect(blipReason(w(), "working")).toBe("working");
     expect(blipReason(w({ agent: null }), "shell")).toBe("shell");
   });

@@ -6,10 +6,6 @@ single-frame capture-pane glitches so the dashboard's "thinking"
 indicator and agent classification don't flicker. The focus dicts
 (`_focused_at`, `_acted_at`, etc.) drive the stream view's recency
 ordering.
-
-`_resuming` lives here too (pane-shaped state — used by /api/state for
-the resume-in-flight check and by routes/sessions / routes/history for
-the resume orchestration).
 """
 
 import hashlib
@@ -18,7 +14,7 @@ import time
 from itertools import dropwhile
 
 from periscope import tmux
-from periscope.config import INPUT_CTL_SESSION
+from periscope.config import AGY_EFFORT_LEVELS, INPUT_CTL_SESSION
 from periscope.tmux import _ANSI_SGR_RE
 
 # Server-tracked "last user-focused" per target.
@@ -51,7 +47,7 @@ _completed_at: dict[str, int] = {}
 _prev_state: dict[str, str | None] = {}
 # When the pane entered needs-input, stamped on that edge and cleared when it
 # leaves. Keyed by pid like `_prev_state`. Published as `needs_since` so a
-# question's age survives a browser reload (Clawd's red bell, 10 minutes in).
+# question's age survives a browser reload (the rail's wait colours, 10 minutes in).
 # Persisted per pid too (window_view): a restart that re-stamped a pane still
 # waiting gave it a new episode, and the native banner keyed on it replayed.
 _needs_since: dict[str, int] = {}
@@ -60,14 +56,6 @@ _needs_since: dict[str, int] = {}
 # stale work.  Values are (provider, session_id, turn_id, state).
 _agent_transition_baseline: dict[str, tuple[str, str, str, str]] = {}
 _active_per_session: dict[str, str] = {}
-
-# Active resume operations, keyed by session_id. Each entry tracks where a
-# `claude --resume <id>` is currently running so we can refuse concurrent
-# resume requests (they'd interleave appends into the same JSONL).
-_resuming: dict[str, dict] = {}
-# Forget a resume 30 min after it starts, even if its window still runs:
-# session_status sees its Claude by then.
-RESUME_EXPIRY_S = 30 * 60
 
 # Per-target spinner hysteresis. Tmux capture-pane occasionally catches Claude's
 # TUI mid-redraw, dropping the spinner line for one cycle even when Claude is
@@ -128,7 +116,14 @@ def smooth_parsed(*, pane_id: str, parsed: dict) -> dict:
     parsed["spinner"] = smooth_spinner(pane_id, parsed.get("spinner"))
     parsed["agent"] = smooth_agent(pane_id, parsed.get("agent"))
     if not parsed["agent"]:
-        parsed["state"] = "shell"
+        # Preserve capture errors so _view_cache never freezes a failed capture
+        # as a quiet shell and the frontend can label it unknown with w.error.
+        if parsed.get("state") != "error":
+            parsed["state"] = "shell"
+    elif parsed.get("state") in ("shell", "error"):
+        # Sticky agent identity survived a capture error or an unrecognized
+        # screen (no composer/status): state is unknown, never shell/idle.
+        parsed["state"] = "unknown"
     if parsed.get("agent") and parsed.get("spinner") and parsed.get("state") not in ("working", "needs-input"):
         parsed["state"] = "working"
     return parsed
@@ -238,8 +233,10 @@ def recency_stamps_for(target: str) -> dict:
     }
 
 
-# One statusLine script's output, the only one context % and model are read
-# from. Other scripts' (or none) fall back to the composer (THI-434):
+# One statusLine script's output — primary source for context % and model when
+# present. Other scripts' (or none) fall back to the composer for Claude
+# detection (THI-434) and to the cached transcript for context % and model
+# (usage.annotate_cost_pressure / activity._worker_tick, THI-437):
 #   "  24% | ↑235k ↓479 | $17.04 | Opus 4.7 (1M context)"
 STATUS_RE = re.compile(r"^\s*(?P<context>\d+)%\s*\|\s*↑\S+\s+↓\S+\s*\|\s*\$[\d.,]+\s*\|\s*(?P<model>.+?)\s*$")
 
@@ -330,6 +327,13 @@ _SCROLLBACK_RE = re.compile(r"^\s*[⏺✻⎿]")
 # Non-empty rows the question can sit above the footer: the options wrap
 # (Bash's "always allow access to <dir>" does), but not past this.
 _QUESTION_REACH = 16
+# Non-empty rows option `1.` can sit above a choice/AskUserQuestion footer:
+# four options with descriptions wrap taller than a permission prompt.
+_CHOICE_REACH = 24
+_CHOICE_OPT1_RE = re.compile(r"^\s*(?:❯\s*)?1\.\s+")
+# AskUserQuestion tab strip above the question (`☐ Database`, `← ☐ Q1 ☑ Q2 →`).
+_CHOICE_TAB_RE = re.compile(r"^\s*[☐☑✔←→]")
+_QUESTION_CHARS = 300
 # Rows the rule can sit above the question. A taller dialog (a long heredoc,
 # a big preview) gets no Allow: a 409 that reveals the pane.
 _RULE_REACH = 60
@@ -376,7 +380,7 @@ TOOL_CALL_RE = re.compile(r"^[^\x00-\x7f]\s+\w+\(")
 # (`  Called fdy 6 times (ctrl+o to expand)`) prints no `⎿` (THI-455); its
 # capital excludes a result's `… +3 lines` row and `› Message from @…`.
 TOOL_RESULT_RE = re.compile(r"^\s*⎿\s+")
-API_ERROR_RE = re.compile(r"^\s*[⎿⏺]\s+API Error:")
+API_ERROR_RE = re.compile(r"^\s*[⎿⏺]\s+API Error:(?:\s+(?:HTTP\s+)?(?P<code>[45]\d{2})\b)?")
 COLLAPSED_TOOL_GROUP_RE = re.compile(r"^\s+[A-Z]\w* .*\(ctrl\+o to expand\)\s*$")
 
 
@@ -426,7 +430,7 @@ def list_windows() -> list[dict]:
                 "window_id": p["window_id"],
                 "pane_pid": p["pane_pid"],
                 "current_command": p["pane_current_command"],
-                # "<epoch> <dir>" on windows an open created (pids.stamp_new_window);
+                # "<epoch> <dir>" on windows an open created (pids.stamp_options);
                 # open_ops trusts it over the live cwd while the pane is fresh.
                 "opened": p["@periscope_opened"],
                 "panes": int(p["window_panes"] or 0),
@@ -550,6 +554,17 @@ def _is_shallow(row: str) -> bool:
     return len(row) - len(row.lstrip()) < _COMMAND_INDENT
 
 
+def _find_dialog_rule(rows: list[str], anchor: int) -> int | None:
+    """Row index of the column-0 dialog rule above `anchor` within
+    `_RULE_REACH` rows, stopping at any scrollback marker."""
+    for i in range(anchor - 1, max(anchor - 1 - _RULE_REACH, -1), -1):
+        if DIALOG_RULE_RE.match(rows[i]):
+            return i
+        if _SCROLLBACK_RE.match(rows[i]):
+            return None
+    return None
+
+
 def parse_permission_dialog(content: str) -> dict | None:
     """The permission dialog ending a capture, or None. Returns its `text`
     (header row to footer row), `header` ("Bash command", "Create file", …),
@@ -580,13 +595,7 @@ def parse_permission_dialog(content: str) -> dict | None:
             return None
     if question is None or not PERMISSION_YES_RE.match(rows[question + 1]):
         return None
-    rule = None
-    for i in range(question - 1, max(question - 1 - _RULE_REACH, -1), -1):
-        if DIALOG_RULE_RE.match(rows[i]):
-            rule = i
-            break
-        if _SCROLLBACK_RE.match(rows[i]):
-            return None
+    rule = _find_dialog_rule(rows, question)
     if rule is None:
         return None
     inner = [i for i in filled if rule < i < question]
@@ -607,6 +616,46 @@ def permission_dialog(content: str) -> str | None:
     footer, or None (parse_permission_dialog)."""
     parsed = parse_permission_dialog(content)
     return parsed["text"] if parsed else None
+
+
+def _extract_choice_question(plain_rows: list[str]) -> str | None:
+    """The verbatim question shown in an AskUserQuestion / numbered-choice
+    dialog ending `plain_rows`, or None.
+
+    Bounded strictly between the column-0 dialog rule above and option `1.`
+    below, skipping AskUserQuestion's tab strip (`☐ …`) and chrome rows so
+    scrollback or footer lines can never leak through."""
+    rows = [row.rstrip() for row in plain_rows]
+    filled = [i for i, row in enumerate(rows) if row.strip()]
+    if not filled:
+        return None
+    footer = next((i for i in reversed(filled[-5:]) if NEEDS_INPUT_FOOTER_RE.search(rows[i])), None)
+    if footer is None:
+        return None
+    footer_pos = filled.index(footer)
+    opt1 = None
+    for i in reversed(filled[max(0, footer_pos - _CHOICE_REACH) : footer_pos]):
+        if _CHOICE_OPT1_RE.match(rows[i]):
+            opt1 = i
+            break
+        if DIALOG_RULE_RE.match(rows[i]) or _SCROLLBACK_RE.match(rows[i]):
+            return None
+    if opt1 is None:
+        return None
+    rule = _find_dialog_rule(rows, opt1)
+    if rule is None:
+        return None
+    parts = [
+        rows[i].strip()
+        for i in filled
+        if rule < i < opt1
+        and not _CHOICE_TAB_RE.match(rows[i])
+        and not _is_chrome_line(rows[i])
+        and not _is_turn_chrome(rows[i])
+    ]
+    if not parts:
+        return None
+    return " ".join(" ".join(parts).split())[:_QUESTION_CHARS] or None
 
 
 def dialog_matches(parsed: dict | None, tool: str, match_key: str | None) -> bool:
@@ -854,11 +903,11 @@ def _detect_composer(content: str) -> bool:
     return bool(rows) and rows[0][1].lstrip().startswith(("❯", "!"))
 
 
-def _last_rule_index(lines: list[str]) -> int:
+def _last_rule_index(lines: list[str], rule: re.Pattern[str] = DIALOG_RULE_RE) -> int:
     """Index of the last full-width rule in `lines`, the composer's lower one
     when _detect_composer found it; -1 when there is none."""
     for i in range(len(lines) - 1, -1, -1):
-        if DIALOG_RULE_RE.match(_strip_escapes(lines[i])):
+        if rule.match(_strip_escapes(lines[i])):
             return i
     return -1
 
@@ -977,9 +1026,13 @@ def _last_meaningful_line(rows: list[str]) -> str:
     return ""
 
 
-def _detect_asked_question(lines: list[str]) -> bool:
-    """True when Claude's last visible reply ends with `?` — the pane is
-    waiting on a human even without a permission dialog.
+def _is_right_aligned(line: str) -> bool:
+    return len(line) - len(line.lstrip()) >= _RIGHT_ALIGNED_INDENT
+
+
+def _extract_asked_question(rows: list[str]) -> str | None:
+    """The verbatim question paragraph ending Claude's last visible reply above
+    `IDLE_INDICATOR_RE`, or None when Claude didn't end with `?`.
 
     Anchors on the past-tense indicator (`✻ Brewed for Xs`): it always
     sits immediately after a finished assistant turn, with post-reply
@@ -988,20 +1041,23 @@ def _detect_asked_question(lines: list[str]) -> bool:
          user reply (`❯ <text>`), tool call (`⏺ Word(...)`), or tool
          result (`⎿ …`) below it means the conversation moved past the
          question and the indicator is stale (Claude is mid-new-turn).
-      2. The closest non-chrome line above the indicator must end with `?`.
+      2. The closest non-chrome line above the indicator must end with `?`
+         (stopping on `✻` or `⎿` so a tool-ending or empty turn cannot walk
+         back into an earlier turn's question) and not be a tool header.
     No indicator visible (rare — pane scrolled past the last turn) →
-    leave the flag off; better to miss the case than to false-positive on
-    something further up the buffer.
+    None; better to miss the case than to false-positive on something further
+    up the buffer.
 
-    Caller invokes this only for Claude panes with no dialog open.
+    Caller invokes this only for Claude panes with no dialog open, over
+    `body_rows` (above the composer's lower rule, preserving blank lines).
     """
     idle_idx = None
-    for i in range(len(lines) - 1, -1, -1):
-        if IDLE_INDICATOR_RE.match(lines[i]):
+    for i in range(len(rows) - 1, -1, -1):
+        if IDLE_INDICATOR_RE.match(rows[i]):
             idle_idx = i
             break
     if idle_idx is None:
-        return False
+        return None
     # Gate 1: nothing meaningful between the indicator and the bottom.
     # "Meaningful" is narrow on purpose — TodoWrite list rows render below
     # the indicator as end-of-turn chrome and must NOT count. Only three
@@ -1009,30 +1065,56 @@ def _detect_asked_question(lines: list[str]) -> bool:
     #   - `❯ <text>` — submitted user reply or pending typing.
     #   - `<glyph> Word(...)` — tool-call header.
     #   - `⎿ …` — tool-result indicator.
-    for line in lines[idle_idx + 1 :]:
-        s = line.strip()
+    for row in rows[idle_idx + 1 :]:
+        s = row.strip()
         if not s:
             continue
         if s.startswith("❯") and len(s) > 1 and s.lstrip("❯").strip():
-            return False
+            return None
         if s.startswith("⎿"):
-            return False
+            return None
         if TOOL_CALL_RE.match(s):
-            return False
+            return None
     # Gate 2: the closest non-chrome line above the indicator ends with `?`.
-    for line in reversed(lines[:idle_idx]):
-        s = line.strip()
-        if not s:
+    # Stop on `✻` and `⎿` rather than skipping them via `_is_turn_chrome` so a
+    # tool-ending or empty turn cannot walk back into an earlier turn's `?`.
+    end_idx = None
+    for i in range(idle_idx - 1, -1, -1):
+        row = rows[i]
+        s = row.strip()
+        if not s or _is_chrome_line(row) or _is_right_aligned(row):
             continue
-        if _is_chrome_line(line):
-            continue
-        return s.rstrip().endswith("?")
-    return False
+        if s.startswith(("✻", "⎿")) or IDLE_INDICATOR_RE.match(row):
+            return None
+        if s.endswith("?") and not TOOL_CALL_RE.match(s) and not any(m in s for m in _TOOL_HEADER_MARKS):
+            end_idx = i
+        break
+    if end_idx is None:
+        return None
+    para: list[str] = []
+    for i in range(end_idx, -1, -1):
+        row = rows[i]
+        s = row.strip()
+        if not s or _is_chrome_line(row) or _is_turn_chrome(row):
+            break
+        if TOOL_CALL_RE.match(s) or any(m in s for m in _TOOL_HEADER_MARKS):
+            break
+        if s.startswith("⏺"):
+            head = s.removeprefix("⏺").strip()
+            if head:
+                para.append(head)
+            break
+        para.append(s)
+    if not para:
+        return None
+    para.reverse()
+    return " ".join(" ".join(para).split())[:_QUESTION_CHARS] or None
 
 
-def _detect_api_error(lines: list[str]) -> bool:
-    """True when Claude has written nothing since the newest API Error
-    line: no `⎿` tool result, `⏺` line or collapsed tool group below it.
+def _detect_api_error(lines: list[str]) -> tuple[bool, int | None]:
+    """`(True, status_code | None)` when Claude has written nothing since the
+    newest API Error line: no `⎿` tool result, `⏺` line or collapsed tool
+    group below it.
 
     A rate-limit error ends the turn until the user nudges it (`keep
     going`); after a stream cut Claude Code may carry on by itself. Either
@@ -1043,16 +1125,21 @@ def _detect_api_error(lines: list[str]) -> bool:
     Error" in a shell pane (logs, grep output) must not trip it.
     """
     for line in reversed(lines):
-        if API_ERROR_RE.match(line):
-            return True
+        m = API_ERROR_RE.match(line)
+        if m:
+            code = m.group("code")
+            return True, int(code) if code else None
         if TOOL_RESULT_RE.match(line) or COLLAPSED_TOOL_GROUP_RE.match(line) or line.lstrip().startswith("⏺"):
-            return False
-    return False
+            return False, None
+    return False, None
 
 
 # The gaps in Antigravity's footer row: a hint, a gap, then a right-aligned
 # `mode · model · effort`. An indented hint has a gap before it too.
 _AGY_GAP_RE = re.compile(r"\s{2,}")
+# That footer's last part, which a statusLine script's row does not have.
+# ` · 1 task(s) · /tasks` follows the effort while a background task runs.
+_AGY_FOOTER_RE = re.compile(rf"^[^·]+ · [^·]+ · (?:{'|'.join(AGY_EFFORT_LEVELS)})(?: · |$)")
 # A braille spinner frame, two spaces, then the step text: the progress row
 # above the composer (`⣽  Running command... 1s`, `⡿  2/4 steps · …`).
 _AGY_SPINNER_RE = re.compile(r"^[⠁-⣿]\s{2}\S")
@@ -1106,27 +1193,41 @@ def antigravity_state(content: str) -> str:
 
       working  a progress row (spinner) above the composer
       idle     no progress row, and the footer hint "? for shortcuts" or
-               none (typing)
+               none (typing, or a statusLine script's row in place of the
+               footer)
 
     The screen is the source because Antigravity's own conversation index
     trails it by ~30 s in both directions. The hint cannot say working: "esc
     to cancel" showed for 2 s over an idle composer with no progress row
     (read as working, a false done), and a turn with a queued message shows
     "Press up to edit queued messages" instead. Every other screen is
-    "unknown", never a guess: window_view records no transition for it, so
-    chrome Antigravity redraws costs the state, not a false done."""
+    "unknown": window_view records no transition for it, so chrome
+    Antigravity redraws costs the state, not a false done. A script's row
+    weakens that: it hides the hint, so an overlay reads as idle."""
     layout = _agy_layout(content)
-    return "unknown" if layout is None else _agy_state(layout[0], layout[2])
+    return "unknown" if layout is None else _agy_state(*layout)
 
 
-def _agy_state(rows: list[str], progress: int | None) -> str:
+def antigravity_composer_shown(content: str) -> bool:
+    """True when agy draws its composer, which takes a paste. Its sign-in screen and its folder-trust dialog have
+    none: an Enter there picks an option."""
+    return _agy_layout(content) is not None
+
+
+def _agy_state(rows: list[str], top: int, progress: int | None) -> str:
     parts = _AGY_GAP_RE.split(rows[-1].strip())
-    if " · " not in parts[-1]:
-        return "unknown"
-    hint = parts[0] if len(parts) > 1 else ""
+    hint = parts[0] if len(parts) > 1 and _AGY_FOOTER_RE.match(parts[-1]) else ""
     if progress is not None:
         return "unknown" if hint == "? for shortcuts" else "working"
-    return "idle" if hint in ("? for shortcuts", "") else "unknown"
+    if hint:
+        return "idle" if hint == "? for shortcuts" else "unknown"
+    # No hint to contradict it: a progress row that _agy_layout could not reach is not idle.
+    for row in reversed(rows[:top]):
+        if _AGY_SPINNER_RE.match(row):
+            return "unknown"
+        if _AGY_WORK_ROW_RE.match(row):
+            break
+    return "idle"
 
 
 # The banner agy prints when it starts: a logo beside this line, the account
@@ -1142,7 +1243,8 @@ def antigravity_screen(content: str) -> tuple[list[str], list[str]] | None:
     """What a running Antigravity shows of its work, as (conversation rows,
     progress block), or None when the screen holds none that can be told
     apart: a state antigravity_state reads as unknown (no composer, an
-    overlay, a progress row it cannot find), or no work yet.
+    overlay over agy's own footer, a progress row it cannot find), or no work
+    yet.
 
     The conversation starts under the last banner in the capture: above it is
     the shell's output from before agy ran, or an earlier agy's last screen,
@@ -1158,7 +1260,7 @@ def antigravity_screen(content: str) -> tuple[list[str], list[str]] | None:
     if layout is None:
         return None
     rows, top, progress = layout
-    if _agy_state(rows, progress) == "unknown":
+    if _agy_state(*layout) == "unknown":
         return None
     end = top if progress is None else progress
     start = max((i + 1 for i in range(end) if _AGY_BANNER_RE.search(rows[i])), default=0)
@@ -1208,13 +1310,17 @@ def parse_pane(content: str) -> dict:
     # statusLine script's output, which can read as a spinner (a script's
     # line truncated to `🤖 op…`) or as the last reply. Content is above it.
     body = lines[: _last_rule_index(lines) + 1] if composer else lines
+    footer = "\n".join(lines[len(body) :])
 
-    spinner = _detect_spinner(body)
+    # Without the composer, where a long draft would use up the rows that it reads.
+    spinner = _detect_spinner(body[: _last_rule_index(body[:-1], _COMPOSER_TOP_RE)] if composer else body)
 
     # A permission dialog's footer ("Esc to cancel · Tab to amend" in 2.1.280)
     # is outside NEEDS_INPUT_FOOTER_RE's family, so it's read by its own shape
     # (THI-435); the loose "Esc to cancel" dialog_open takes also fires on toasts.
-    needs_input = _detect_needs_input(lines) or parse_permission_dialog(content) is not None
+    choice_dialog = _detect_needs_input(lines)
+    perm_dialog = parse_permission_dialog(content)
+    needs_input = choice_dialog or perm_dialog is not None
     # The dialog footer is Claude-specific UI; seeing it means the pane IS
     # Claude even if the composer and status line didn't show (the dialog
     # occupies the bottom rows where they normally live).
@@ -1227,10 +1333,20 @@ def parse_pane(content: str) -> dict:
 
     recap = _extract_recap(lines)
     # The same cut over every row: blank rows end the reply's first paragraph.
-    last_line = _last_meaningful_line(plain_rows[: _last_rule_index(plain_rows) + 1] if composer else plain_rows)
+    body_rows = plain_rows[: _last_rule_index(plain_rows) + 1] if composer else plain_rows
+    last_line = _last_meaningful_line(body_rows)
 
-    asked_question = _detect_asked_question(body) if agent == "claude" and not needs_input else False
-    api_error = _detect_api_error(body) if agent == "claude" else False
+    asked_q = _extract_asked_question(body_rows) if agent == "claude" and not needs_input else None
+    asked_question = asked_q is not None
+    api_error, api_error_code = _detect_api_error(body) if agent == "claude" else (False, None)
+
+    question: str | None = None
+    if choice_dialog:
+        question = _extract_choice_question(plain_rows)
+    elif perm_dialog is not None:
+        question = perm_dialog["question"][:_QUESTION_CHARS] if perm_dialog["shown_path"] else None
+    elif asked_q is not None:
+        question = asked_q
 
     state = _resolve_state(agent, needs_input, asked_question, spinner)
 
@@ -1238,12 +1354,17 @@ def parse_pane(content: str) -> dict:
         "agent": agent,
         "state": state,
         "spinner": spinner,
+        # The spinner line goes away while an answer streams.
+        "writing": spinner is None and "esc to interrupt" in footer,
+        "plan_mode": "plan mode on" in footer,
         "needs_input": needs_input or asked_question,
         "asked_question": asked_question,
+        "question": question,
         "pending_input": pending_input,
         "recap": recap,
         "last_line": last_line,
         "api_error": api_error,
+        "api_error_code": api_error_code,
         "context_pct": int(status["context"]) if status else None,
         "model": status["model"].strip() if status else None,
     }

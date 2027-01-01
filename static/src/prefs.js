@@ -106,6 +106,8 @@ export async function reorderCommands(labels) {
   return true;
 }
 
+let uiPatchSeq = 0;
+
 export async function patchUI(patch, writer) {
   if (!P().loaded) {
     // Try to load first; refuse the write if that still fails so we don't
@@ -113,7 +115,9 @@ export async function patchUI(patch, writer) {
     await loadPrefs();
     if (!P().loaded) return false;
   }
-  const previous = { ...P().ui };
+  const seq = ++uiPatchSeq;
+  const previous = {};
+  for (const k of Object.keys(patch)) previous[k] = P().ui[k];
   prefsSignal.value = { ...P(), ui: { ...P().ui, ...patch } };  // eager local update
   const data = await apiCall("save prefs", "/api/prefs/ui", {
     method: "PATCH",
@@ -121,10 +125,21 @@ export async function patchUI(patch, writer) {
     body: JSON.stringify(writer ? { ...patch, writer } : patch),
   });
   if (!data) {
-    prefsSignal.value = { ...P(), ui: previous };  // revert on failure
+    if (seq === uiPatchSeq) {
+      const reverted = { ...P().ui };
+      for (const [k, v] of Object.entries(previous)) {
+        if (v === undefined) delete reverted[k];
+        else reverted[k] = v;
+      }
+      prefsSignal.value = { ...P(), ui: reverted };
+    }
     return false;
   }
-  prefsSignal.value = { ...P(), ui: data.ui };
+  // Only the latest in-flight write adopts the server's full ui echo; a slower
+  // earlier response must not clobber newer optimistic writes.
+  if (seq === uiPatchSeq) {
+    prefsSignal.value = { ...P(), ui: data.ui };
+  }
   return true;
 }
 
@@ -368,7 +383,7 @@ export function setLaunchProfile(id) {
 }
 
 
-// The header tamagotchi's creature (chrome/critters.js), picked in Settings.
+// The critter (chrome/critters.js), picked in Settings.
 // Unset, or an id no longer in the list, is Clawd — the default nobody has to
 // opt out of.
 export function getTamaCritter() {
@@ -450,6 +465,18 @@ export function setBlipColumnWide(wide) {
   return patchUI({ blip_column_wide: wide });
 }
 
+// What a wide tile shows besides the pane name (Settings). The whole set is
+// written each time, as for the notify prefs.
+export const BLIP_TILE_DEFAULTS = { directory: true, branch: true, changes: true, pr: true, linear: false };
+
+export function getBlipTileFields() {
+  return { ...BLIP_TILE_DEFAULTS, ...(P().ui?.blip_tile_fields || {}) };
+}
+
+export function setBlipTileField(key, on) {
+  return patchUI({ blip_tile_fields: { ...getBlipTileFields(), [key]: on } });
+}
+
 // Per-pane detail-mode toggle (split view). Reactive via prefsSignal — read
 // directly in components for live updates. Map shape: { [pid]: "terminal" | "transcript" }.
 export function getDetailMode(pid) {
@@ -462,22 +489,11 @@ export function setDetailMode(pid, mode) {
   return patchUI({ detail_mode_by_pid: next });
 }
 
-// Clawd's day log (chrome/Tamagotchi.jsx): { merged, furious } → the local
-// "YYYY-MM-DDTHH:MM" it was last noted (tamagotchi.noteKey), so the evening
-// still knows after a reload. One ui key per kind (clawd_merged,
-// clawd_furious), so each write stands alone: no other window's note to drop.
-export function getClawdDay() {
-  const ui = P().ui || {};
-  return { merged: ui.clawd_merged, furious: ui.clawd_furious };
+// Local "YYYY-MM-DD" for which the morning idle-close toast was dismissed.
+export function getMorningToastDismissedDate() {
+  return P().ui?.morning_toast_dismissed_date || null;
 }
 
-// Once per kind per day: the first note's time is the one that counts, so a
-// later one can't move the evening it already booked. Loads first, so a write
-// before the first /api/prefs can't rewrite today's note. This cache only
-// knows this window's notes: the server keeps the day's first across windows
-// (routes/prefs.py), and patchUI adopts it from the reply.
-export async function noteClawdDay(kind, stamp) {
-  if (!P().loaded) await loadPrefs();
-  if (!P().loaded || getClawdDay()[kind]?.slice(0, 10) === stamp.slice(0, 10)) return false;
-  return patchUI({ [`clawd_${kind}`]: stamp });
+export function setMorningToastDismissedDate(dateKey) {
+  return patchUI({ morning_toast_dismissed_date: dateKey });
 }

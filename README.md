@@ -54,22 +54,30 @@ track also has a **+ New tab** launcher: pick a branch, then what to run
 
 Another app on this Mac can start work too. `POST /api/linear/start` takes a
 repo, a branch, a Linear issue and a prompt: periscope makes the worktree,
-starts Claude, sends it the prompt and links the issue to the card. With a
+starts the `agent`, sends it the prompt and links the issue to the card. The
+`agent` is `claude` (the default) or `antigravity`. With a
 pull request number (`pr`) in place of the branch, periscope checks the pull
 request out as `pr-<N>`, as ⌘K does, and links the PR too. A worktree already
 on `pr-<N>` moves to the PR's latest commit by a fast-forward. When the fetch
 fails, the worktree has local changes or the branch diverged, periscope uses
-the worktree as it is. It answers with the new Claude's `session_id` and its
-account's `email` (null when periscope cannot read it). A `warning` in the
-answer tells of a problem that did not stop the start, for example a worktree
-that stays behind its PR. If a Claude is already on that branch, it reports
-that pane and starts nothing. A start with no Linear issue (`ticket`) links
-none to the card.
+the worktree as it is. It answers with the `agent`, the new session's
+`session_id` and the Claude account's `email` (null for agy, or when periscope
+cannot read it). For agy, the `session_id` is the conversation that agy opens
+for the prompt, or null when none shows in 20 s. agy asks to trust each new
+folder, so periscope trusts the worktree for that run only. It does not trust
+the worktree of a fork's pull request, or of a pull request when GitHub does
+not answer: there the start fails with a 502, unless you trusted that folder
+in agy. A `warning` in
+the answer tells of a problem that did not stop the start, for example a
+worktree that stays behind its PR. If the same agent is already on that
+branch, periscope reports that pane and starts nothing. A start with no Linear
+issue (`ticket`) links none to the card.
 
 `POST /api/linear/resume` takes a Claude `session_id` and a Linear issue.
 Periscope resumes the session in the folder where it started, as the
 dashboard's resume does, and links the issue to the card. It answers mode
-`resumed` with the pane's `pid` and the account's `email`. If a Claude is
+`resumed` with the pane's `pid`, the `agent` (always `claude`), the
+`session_id` and the account's `email`. If a Claude is
 already on that folder's branch, it reports that pane and resumes nothing.
 `GET /api/open/catalog` gives each repo's `slug`, the `owner/name` of its
 origin on GitHub, so the app can find the repo of a pull request.
@@ -149,9 +157,11 @@ With one account all of this just hides.
   model and effort.
 - **Codex** - a launch target next to Claude, with working / idle state.
   Experimental, see [Codex](#codex).
-- **Clawd** - the pixel critter in the corner keeps a daily schedule, and when
-  something's waiting it holds up the most urgent thing and takes you there on
-  click. Settings has other critters.
+- **The critter** - it acts out what the open session does: it reads, edits,
+  runs commands, thinks, sends out its subagents, or asks you. The line under it
+  says so in words, and what other panes want is beside it: a click takes you
+  there. Settings has six critters. Its motions are
+  [busy-clawd](https://github.com/samyin999/busy-clawd)'s.
 
 ## Requirements
 

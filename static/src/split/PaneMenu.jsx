@@ -1,10 +1,10 @@
-// The pane menu, one per rail: a pane card's ⋯ button or a right-click on the
-// card opens it. It holds what the card's hover leaves out (the tab colour,
-// moving the session to another account, freezing the name, opening the
-// worktree in the editor) and pin and kill again, for the keyboard. Keys
-// follow paneMenuKey (paneMenuItems.js). While a swatch is under the pointer
-// or the cursor, the card already shows that colour (shownTabColour), so you
-// see it before you pick. The menu holds focus while open, so its keys never
+// The pane menu, one per page: a pane card's ⋯ button, or a right-click on
+// the card or on a lean tile, opens it. It holds what the card's hover leaves
+// out (the tab colour, moving the session to another account, freezing the
+// name, opening the worktree in the editor) and pin and kill again, for the
+// keyboard. Keys follow paneMenuKey (paneMenuItems.js). While a swatch is
+// under the pointer or the cursor, the card already shows that colour
+// (shownTabColour), so you see it before you pick. The menu holds focus while open, so its keys never
 // reach a terminal: it closes when focus leaves it, and gives focus back to
 // whatever had it when it opened.
 import { signal } from "@preact/signals";
@@ -30,6 +30,16 @@ const preview = signal(null);
 export function openPaneMenu(w, rect, actions) {
   menu.value = { pid: w.pid, w, rect, actions, returnFocus: document.activeElement };
   preview.value = null;
+}
+
+// Open the pane menu at a contextmenu event's pointer coordinates, unless the
+// right-click landed on a link or text field (which keep the browser's own
+// menu: Copy Link, Paste). Returns true when the menu opened.
+export function openPaneMenuAtEvent(w, e, actions) {
+  if (e.target?.closest?.("a, input, textarea")) return false;
+  e.preventDefault();
+  openPaneMenu(w, { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY }, actions);
+  return true;
 }
 
 // `refocus` is false when focus already went somewhere else on its own.
@@ -77,7 +87,7 @@ function placeMenu(rect, box) {
   };
 }
 
-const tabs = (n) => `${n} ${n === 1 ? "tab" : "tabs"}`;
+const panes = (n) => `${n} ${n === 1 ? "pane" : "panes"}`;
 
 function Menu({ m }) {
   const ref = useRef(null);
@@ -108,9 +118,9 @@ function Menu({ m }) {
   // cwd, so a pane in a subdirectory still opens the whole project.
   const titles = {
     move: move && `re-open this session on Claude account ${move.label}: spawns a resumed pane there and leaves this one running`,
-    name: w.name_pinned ? "name frozen: choose it to let periscope rename this tab again" : "freeze this name, so periscope won't rename this tab",
+    name: w.name_pinned ? "name frozen: choose it to let periscope rename this pane again" : "freeze this name, so periscope won't rename this pane",
     editor: editorName && openInEditorTitle(w, editorName),
-    kill: "kill this tab's tmux window (asks first)",
+    kill: "kill this pane's tmux window (asks first)",
   };
 
   // Measured, so the first frame is unseen; placed, then focused (a
@@ -118,18 +128,17 @@ function Menu({ m }) {
   useLayoutEffect(() => { setPos(placeMenu(m.rect, ref.current.getBoundingClientRect())); }, [m]);
   useEffect(() => { if (pos) ref.current.focus(); }, [pos]);
 
-  // A click elsewhere, a wheel over the rail or a resize closes it: its place
+  // A click elsewhere, a wheel outside it or a resize closes it: its place
   // would be stale. The wheel, not `scroll`: the browser's scroll anchoring
   // moves the rail on its own when a poll reshapes the rows above.
   useEffect(() => {
-    const rail = document.getElementById("rail");
     const outside = (e) => { if (!ref.current?.contains(e.target)) finish(); };
     document.addEventListener("pointerdown", outside, true);
-    rail?.addEventListener("wheel", outside, { passive: true });
+    document.addEventListener("wheel", outside, { passive: true });
     window.addEventListener("resize", finish);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
-      rail?.removeEventListener("wheel", outside);
+      document.removeEventListener("wheel", outside);
       window.removeEventListener("resize", finish);
     };
   });
@@ -254,7 +263,7 @@ function Menu({ m }) {
   return (
     <div {...root} role="menu" aria-label={`actions for ${label}`} onMouseLeave={() => { preview.value = null; }}>
       <div class="pane-menu-head">Actions for <b>{label}</b></div>
-      <div class="pane-menu-swatches" role="group" aria-label="tab color">
+      <div class="pane-menu-swatches" role="group" aria-label="pane color">
         {[...TAB_COLOURS.map((c) => c.id), null].map((id, i) => (
           <button
             key={id || "none"}
@@ -262,7 +271,7 @@ function Menu({ m }) {
             role="menuitemradio"
             aria-checked={current === id}
             aria-label={swatchName(id)}
-            title={id ? `${swatchName(id)}${names[id] ? ` (${hue(id)})` : ""} · ${tabs(counts[id] || 0)} · ${i + 1}` : "No color · 0"}
+            title={id ? `${swatchName(id)}${names[id] ? ` (${hue(id)})` : ""} · ${panes(counts[id] || 0)} · ${i + 1}` : "No color · 0"}
             tabIndex={-1}
             class={`pane-menu-swatch${current === id ? " active" : ""}${cursor === i ? " is-cursor" : ""}`}
             onMouseEnter={hover(id)}
@@ -275,7 +284,7 @@ function Menu({ m }) {
       <div class="pane-menu-readout" aria-hidden="true">
         <b>{swatchName(shown)}</b>
         {shown && names[shown] && <span>{hue(shown)}</span>}
-        {shown && <span>· {tabs(counts[shown] || 0)}</span>}
+        {shown && <span>· {panes(counts[shown] || 0)}</span>}
         <kbd class="ps-kbd">1–6</kbd>
       </div>
       {items.map((it, i) => (

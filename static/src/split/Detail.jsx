@@ -12,32 +12,40 @@
 // detail.js sameMount). `activeTarget` is set BEFORE any short-circuit so the
 // shared paste handler always targets the current selection.
 //
-// CSS contract preserved verbatim: detail-pane/-header/-body, detail-xterm,
-// detail-side, detail-empty,
-// hsep, header-pr/-linear/-ci/-git/-api-error, side-section/-label/-pending/
-// -prompt/-mono. No class renamed.
+// CSS contract: detail-pane/-header/-body, detail-xterm, detail-side,
+// detail-empty, hsep, header-pr/-linear/-ci/-git/-api-error.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { accountLabel, multiAccount } from "../accounts.js";
 import { fmtCpu, fmtMem } from "../chrome/resources.js";
 import { ChangesTab } from "../diff/ChangesTab.jsx";
+import { ArchivedSessionDetail } from "../history/ArchivedSessionDetail.jsx";
+import { HistoryView } from "../history/HistoryView.jsx";
 import { Inspector } from "../inspector/Inspector.jsx";
+import { unknownReason } from "../notify/copy.js";
+import { showToast } from "../overlays/Toast.jsx";
+import { poll } from "../poll.js";
 import { getDetailMode, setDetailMode, setLastSelected } from "../prefs.js";
 import { PreviewTab } from "../preview/PreviewTab.jsx";
 import { ReviewsQueue } from "../review/ReviewsQueue.jsx";
 import { Walkthrough } from "../review/Walkthrough.jsx";
-import {activeTarget, closeFileTab, openFileTab, paneActiveTab, 
-  paneTabs, paneTranscript,railSelection, reviews, setActiveTab,
-  windows, 
+import {
+  accounts, activeTarget, closeFileTab, moveTargets, openFileTab, paneActiveTab,
+  paneTabs, railSelection, reviews, setActiveTab,
+  tmuxLastSaveAt, tmuxRunning, windows,
 } from "../store.js";
 import { Terminal } from "../terminal/Terminal.jsx";
 import { TerminalSearch } from "../terminal/TerminalSearch.jsx";
 import { isTerminalAtBottom, scrollTerminalToBottom, setTerminalFileCallback, writeTerminalLine } from "../terminal/terminalCore.js";
 import { track } from "../track.js";
-import { memHint, paneLabel, prStateMeta, prUrl, relTime, targetQuery } from "../util.js";
+import { apiCall, memHint, paneLabel, prStateMeta, prUrl, relTime, targetQuery } from "../util.js";
+import { isStateUnknown } from "./attention.js";
+import { ctxHeaderText, ctxTitle } from "./ctxBand.js";
 import { linearTicket } from "./linearTicket.js";
 import { LEAN, sideHidden } from "./panels.js";
+import { movePaneAccount } from "./Rail.jsx";
 import { ResizeHandle } from "./ResizeHandle.jsx";
 import { SessionPickers } from "./SessionPickers.jsx";
-import { TranscriptView } from "./Transcript.jsx";
+import { TranscriptView, useTranscriptPoll } from "./Transcript.jsx";
 
 // Match the modal's /api/pane cadence so the two views feel identical.
 const DETAIL_POLL_MS = 1500;
@@ -51,15 +59,15 @@ function tabLabel(path) {
   return i >= 0 ? p.slice(i + 1) : p;
 }
 
-// Which way the pane tab shows a Claude pane. It lives at the tab bar's right
-// end, beside the tab list, rather than at the end of the pane header: that
-// corner is where the header's Clawd hangs down (styles.css, `.tama`).
+// Which way the pane tab shows a Claude pane, at the tab bar's right end.
 export function ModeToggle({ mode, onMode }) {
   return (
-    <span class="detail-mode-toggle">
-      <button class={mode === "transcript" ? "is-active" : ""}
+    <span class="detail-mode-toggle" role="group" aria-label="Output view">
+      <button type="button" class={mode === "transcript" ? "is-active" : ""}
+              aria-pressed={mode === "transcript"}
               onClick={() => onMode("transcript")}>Transcript</button>
-      <button class={mode === "terminal" ? "is-active" : ""}
+      <button type="button" class={mode === "terminal" ? "is-active" : ""}
+              aria-pressed={mode === "terminal"}
               onClick={() => onMode("terminal")}>Terminal</button>
     </span>
   );
@@ -103,23 +111,27 @@ export function TabStrip({ pid, paneLabel }) {
       {tabs.map((t) => {
         const key = `file:${t.path}`;
         const isActive = active === key;
+        const label = tabLabel(t.path);
         return (
-          <button
-            type="button"
-            role="tab"
-            key={key}
-            class={`detail-tab${isActive ? " is-active" : ""}`}
-            aria-selected={isActive}
-            onClick={() => setActiveTab(pid, key)}
-            title={t.path}
-          >
-            <span class="detail-tab-label">{tabLabel(t.path)}</span>
-            <span
+          <span class={`detail-tab-wrap${isActive ? " is-active" : ""}`} key={key}>
+            <button
+              type="button"
+              role="tab"
+              class={`detail-tab${isActive ? " is-active" : ""}`}
+              aria-selected={isActive}
+              onClick={() => setActiveTab(pid, key)}
+              title={t.path}
+            >
+              <span class="detail-tab-label">{label}</span>
+            </button>
+            <button
+              type="button"
               class="detail-tab-close"
-              title="Close tab"
-              onClick={(e) => { e.stopPropagation(); closeFileTab(pid, t.path); }}
-            >×</span>
-          </button>
+              aria-label={`Close ${label}`}
+              title={`Close ${label}`}
+              onClick={() => closeFileTab(pid, t.path)}
+            >×</button>
+          </span>
         );
       })}
     </div>
@@ -232,8 +244,9 @@ export function PaneHeader({ w }) {
   } else if (w.agent && w.model) {
     parts.push(<span>{w.model.replace(/\s*\(.*\)/, "")}</span>);
   }
-  if (w.agent && w.context_pct != null) {
-    parts.push(<span>{w.context_pct}%</span>);
+  const headerCtx = w.agent ? ctxHeaderText(w) : null;
+  if (headerCtx) {
+    parts.push(<span class="header-ctx" title={ctxTitle(w)}>{headerCtx}</span>);
   }
   const mh = w.agent === "claude" && memHint(w.mem);
   if (mh) {
@@ -241,6 +254,13 @@ export function PaneHeader({ w }) {
   }
   if (w.api_error) {
     parts.push(<span class="header-api-error" title="Claude hit an API error and has written nothing since">⚠ API error</span>);
+  }
+  if (isStateUnknown(w)) {
+    parts.push(
+      <span class="header-state-unknown" title={unknownReason(w)}>
+        state unknown
+      </span>
+    );
   }
   // After ↻ and API-error: its fixed width (styles.css .header-res) can't
   // shift either chip.
@@ -274,7 +294,7 @@ export function PaneHeader({ w }) {
       {w.status_line && (
         <span
           class="header-status"
-          title={w.status_at ? `as of ${relTime(w.status_at)} ago` : undefined}
+          title={w.status_at ? `${w.status_line} (as of ${relTime(w.status_at)} ago)` : w.status_line}
         >{w.status_line}</span>
       )}
     </header>
@@ -321,6 +341,86 @@ function SidePanel({ target }) {
       containerClass="detail-side"
       idPrefix="detail"
     />
+  );
+}
+
+// Contextual recovery banner when a Claude pane hits an API error or high
+// memory/context pressure, replacing passive badges with direct one-click
+// recovery actions.
+export function PaneRecoveryBar({ w }) {
+  const [busy, setBusy] = useState(false);
+  const mh = w.agent === "claude" && memHint(w.mem);
+  const highCtx = w.agent === "claude" && w.state === "idle" && ((w.context_pct ?? 0) >= 85 || mh?.cls === "mem-bad");
+  if (!w.api_error && !highCtx) return null;
+
+  const altIds = multiAccount() && w.agent === "claude" ? (moveTargets.value[w.pid] || []) : [];
+  const altAccounts = altIds.map((id) => ({ id, label: accounts.value.find((a) => a.id === id)?.label || accountLabel(id) }));
+
+  async function sendCommand(text) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const ok = await apiCall("send", `/api/send?${targetQuery(w.target)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paste: text }),
+      });
+      if (ok) {
+        await new Promise((r) => setTimeout(r, 200));
+        await apiCall("send", `/api/send?${targetQuery(w.target)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ keys: ["Enter"] }),
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moveTo(id) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await movePaneAccount(w, id);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (w.api_error) {
+    return (
+      <div class="detail-recovery-bar is-error" role="alert">
+        <span class="detail-recovery-msg">
+          <strong>API error</strong> — Claude stopped after an upstream API error.
+        </span>
+        <span class="detail-recovery-actions">
+          {altAccounts.map((a) => (
+            <button key={a.id} type="button" class="detail-recovery-btn is-primary" disabled={busy} onClick={() => moveTo(a.id)}>
+              Move to account {a.label}
+            </button>
+          ))}
+          <button type="button" class="detail-recovery-btn" disabled={busy} onClick={() => sendCommand("continue")}>
+            Send “continue”
+          </button>
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div class="detail-recovery-bar is-warn" role="status">
+      <span class="detail-recovery-msg">
+        {mh?.cls === "mem-bad"
+          ? <><strong>High memory ({mh.label})</strong> — compacting or cycling frees RSS.</>
+          : <><strong>Context at {ctxHeaderText(w)}</strong> — compacting keeps turns fast and cheap.</>}
+      </span>
+      <span class="detail-recovery-actions">
+        <button type="button" class="detail-recovery-btn" disabled={busy} onClick={() => sendCommand("/compact")}>
+          Run /compact
+        </button>
+      </span>
+    </div>
   );
 }
 
@@ -402,19 +502,20 @@ function PaneDetail({ w }) {
   // refines idle → done when there's an unacknowledged completion stamp
   // (window_view.py:120-121), so the visible-to-client transition is
   // almost always working → done. Watching both is correct.
-  const prevState = useRef(w.state);
+  const prevPane = useRef({ pid: w.pid, state: w.state });
   useEffect(() => {
-    const wasWorking = prevState.current === "working";
+    const samePane = prevPane.current.pid === w.pid;
+    const wasWorking = prevPane.current.state === "working";
     const isFinished = w.state === "idle" || w.state === "done";
-    if (wasWorking && isFinished && w.agent) {
+    if (samePane && wasWorking && isFinished && w.agent) {
       const el = document.getElementById("detail-xterm");
       if (el) {
         el.classList.add("bell-pulse");
         setTimeout(() => el.classList.remove("bell-pulse"), 400);
       }
     }
-    prevState.current = w.state;
-  }, [w.state, w.agent]);
+    prevPane.current = { pid: w.pid, state: w.state };
+  }, [w.pid, w.state, w.agent]);
 
   const tabs = paneTabs.value[w.pid] || [];
   const activeTab = paneActiveTab.value[w.pid] || "pane";
@@ -429,6 +530,7 @@ function PaneDetail({ w }) {
   return (
     <div id="detail-pane" class="detail-pane">
       <PaneHeader w={w} />
+      <PaneRecoveryBar w={w} />
       <div id="detail-tab-bar" class="detail-tab-bar">
         <TabStrip pid={w.pid} paneLabel={label} />
         {w.agent === "claude" && (
@@ -475,17 +577,19 @@ function PaneDetail({ w }) {
             </div>
           );
         })}
-        {/* Keyed on target so switching panes wipes paneData rather than
-            showing the previous pane's PR/notes for ~1.5s until the new tick
-            lands. SidePanel takes `target`, NOT `w`. */}
+        {/* Keyed on pid (not target) so switching panes wipes paneData while
+            tmux window renumbering never unmounts the Inspector or drops
+            unsaved Notes text. SidePanel takes `target`, NOT `w`. */}
         {/* Unmounted, not CSS-hidden, while the context column is toggled off:
             that also stops its 1.5s /api/pane poll. */}
-        {!sideHidden.value && <SidePanel key={w.target} target={w.target} />}
+        {!sideHidden.value && <SidePanel key={w.pid} target={w.target} />}
         {!sideHidden.value && <ResizeHandle which="side" />}
       </div>
       {paneTabActive && mode === "terminal" && !atBottom && (
         <button
+          type="button"
           class="term-scroll-bottom"
+          aria-label="Scroll to latest"
           title="Scroll to latest"
           onClick={scrollTerminalToBottom}
         >
@@ -497,7 +601,73 @@ function PaneDetail({ w }) {
   );
 }
 
+export async function restoreTmuxSessions() {
+  const res = await apiCall("restore sessions", "/api/tmux/restore", { method: "POST" });
+  if (!res) return null;
+  if (res.status === "started") {
+    showToast("tmux started — restoring sessions…", "good", 4000);
+  }
+  await poll();
+  return res;
+}
+
+function RestoreTmuxButton({ id, className = "" }) {
+  const [busy, setBusy] = useState(false);
+  async function onRestore() {
+    setBusy(true);
+    try {
+      await restoreTmuxSessions();
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button
+      type="button"
+      id={id}
+      class={`detail-recovery-btn is-primary${className ? ` ${className}` : ""}`}
+      disabled={busy}
+      onClick={onRestore}
+    >
+      {busy ? "Restoring…" : "Restore sessions"}
+    </button>
+  );
+}
+
+function TmuxStoppedBanner() {
+  const savedAt = tmuxLastSaveAt.value;
+  return (
+    <div class="detail-recovery-bar is-warn detail-tmux-banner">
+      <span class="detail-recovery-msg">
+        {/* role="alert" sits on the static headline only so the ticking
+            relTime(savedAt) and button label don't re-announce every poll. */}
+        <strong role="alert">tmux is not running</strong>
+        {savedAt ? ` — last save ${relTime(savedAt)} ago` : ""}
+      </span>
+      <span class="detail-recovery-actions">
+        <RestoreTmuxButton />
+      </span>
+    </div>
+  );
+}
+
 function EmptyDetail() {
+  if (!tmuxRunning.value) {
+    const savedAt = tmuxLastSaveAt.value;
+    return (
+      <div id="detail-empty" class="detail-empty">
+        <div class="detail-empty-card detail-tmux-stopped">
+          <p class="detail-tmux-title" role="alert">tmux is not running</p>
+          <p class="detail-tmux-sub">
+            {savedAt
+              ? `Last save ${relTime(savedAt)} ago. Start tmux to restore your sessions.`
+              : "Start tmux to restore saved sessions or open new ones."}
+          </p>
+          <RestoreTmuxButton id="tmux-restore-btn" className="detail-tmux-restore-btn" />
+        </div>
+      </div>
+    );
+  }
   // Markup matches vanilla detail.js:showEmpty verbatim, incl. the
   // #detail-empty-add button. It opens the unified open omnibox via the same
   // window bridge the +new header button uses (registered by OpenOmnibox when
@@ -506,7 +676,7 @@ function EmptyDetail() {
     <div id="detail-empty" class="detail-empty">
       <div class="detail-empty-card">
         <p>
-          Select a tab on the left, or{" "}
+          Select a pane on the left, or{" "}
           <button id="detail-empty-add" onClick={() => window.__periscopeOpenOmnibox?.()}>
             + open
           </button>{" "}
@@ -524,63 +694,74 @@ export function Detail() {
   const isPane = !!sel && sel.startsWith("pane:");
   const isReview = !!sel && sel.startsWith("review:");
   const isQueue = sel === "reviews";
+  const isHistory = sel === "history:all" || sel === "history:closed";
+  const isArchived = !!sel && sel.startsWith("archived:");
+  const archivedTarget = (() => {
+    if (!isArchived) return null;
+    const rest = sel.slice("archived:".length);
+    if (rest.startsWith("closed:")) return { fromTab: "closed", sessionId: rest.slice("closed:".length) };
+    if (rest.startsWith("all:")) return { fromTab: "all", sessionId: rest.slice("all:".length) };
+    return { fromTab: "all", sessionId: rest };
+  })();
   let reviewRow = null;
   if (isReview) {
     const [repo, slug] = (() => { const k = sel.slice("review:".length); const i = k.indexOf("/"); return i < 0 ? [k, ""] : [k.slice(0, i), k.slice(i + 1)]; })();
     reviewRow = (reviews.value || []).find((r) => r.repo === repo && r.slug === slug) || null;
   }
-  // A review or queue selection has no pane: paste/poll targets must not
-  // keep pointing at the previously selected one.
-  useEffect(() => { if (isReview || isQueue) activeTarget.value = null; }, [sel]);
+  // A review, queue, history, or archived selection has no live pane: paste/poll
+  // targets must not keep pointing at the previously selected one.
+  useEffect(() => { if (isReview || isQueue || isHistory || isArchived) activeTarget.value = null; }, [sel]);
 
   const paneW = isPane ? lookupWindow(sel.slice("pane:".length)) : null;
 
-  // Keep every opened Claude transcript mounted (CSS-hidden when not active) so
-  // scroll position + expanded segments survive pane switches. Pruned to pids still live in /api/state.
-  const openedTr = useRef(new Set());
-  if (isPane && paneW?.agent === "claude") openedTr.current.add(paneW.pid);
+  const isClaude = paneW?.agent === "claude";
+  useTranscriptPoll(isClaude ? paneW.target : null, paneW?.pid);
+
+  // A transcript is built when it first shows (not behind the terminal, nor
+  // behind a file tab). From then on it stays mounted, CSS-hidden, so that its
+  // draft, scroll position and open segments survive pane switches.
+  const paneTabActive = (paneActiveTab.value[paneW?.pid] || "pane") === "pane";
+  const shownPid = isClaude && paneTabActive && computeMode(paneW) === "transcript" ? paneW.pid : null;
+  const builtTr = useRef(new Set());
+  if (shownPid) builtTr.current.add(shownPid);
   const livePids = new Set(ws.map((x) => x.pid));
-  const selMode = computeMode(paneW);
-  for (const pid of [...openedTr.current]) {
-    const isSelected = isPane && paneW?.pid === pid;
-    if (!isSelected && !livePids.has(pid)) {
-      openedTr.current.delete(pid);
-      // Evict from the shared transcript store to bound memory across
-      // long sessions where many panes have been opened.
-      if (paneTranscript.value[pid]) {
-        const { [pid]: _drop, ...rest } = paneTranscript.value;
-        paneTranscript.value = rest;
-      }
-    }
-  }
-  const trPids = [...openedTr.current];
+  for (const pid of builtTr.current) if (!livePids.has(pid)) builtTr.current.delete(pid);
+
+  const showingEmpty = !sel || (isPane && !paneW) || (isReview && reviews.value !== null && !reviewRow);
 
   return (
-    <section id="detail">
-      {!sel && <EmptyDetail />}
-      {isPane && (paneW ? <PaneDetail w={paneW} /> : <EmptyDetail />)}
-      {isQueue && <ReviewsQueue />}
-      {isReview && (reviews.value === null ? <div class="wt-empty">loading…</div>
-        : reviewRow ? <Walkthrough key={`${reviewRow.repo}/${reviewRow.branch}`} repo={reviewRow.repo} branch={reviewRow.branch} pr={reviewRow.pr}
+    <main id="detail">
+      <h1 class="sr-only">{paneW ? paneLabel(paneW) : "periscope"}</h1>
+      {!tmuxRunning.value && !showingEmpty && <TmuxStoppedBanner />}
+      {showingEmpty ? (
+        <EmptyDetail />
+      ) : isPane ? (
+        <PaneDetail w={paneW} />
+      ) : isQueue ? (
+        <ReviewsQueue />
+      ) : isHistory ? (
+        <HistoryView tab={sel === "history:closed" ? "closed" : "all"} />
+      ) : isArchived ? (
+        <ArchivedSessionDetail key={sel} sessionId={archivedTarget.sessionId} fromTab={archivedTarget.fromTab} />
+      ) : isReview ? (
+        reviews.value === null ? (
+          <div class="wt-empty">loading…</div>
+        ) : (
+          <Walkthrough key={`${reviewRow.repo}/${reviewRow.branch}`} repo={reviewRow.repo} branch={reviewRow.branch} pr={reviewRow.pr}
             sig={`${reviewRow.walkthrough?.head}|${reviewRow.walkthrough?.stale_by}|${reviewRow.unresolved}|${reviewRow.comments}`} />
-        : <EmptyDetail />)}
-      {trPids.map((pid) => {
+        )
+      ) : null}
+      {[...builtTr.current].map((pid) => {
         const tw = lookupWindow(pid);
-        const isSelected = isPane && paneW?.pid === pid;
-        // Transcript host visibility is gated on the "pane" tab being
-        // active too — switching to a file preview tab must hide the
-        // transcript along with the terminal.
-        const paneTabActive = (paneActiveTab.value[pid] || "pane") === "pane";
-        const shown = isSelected && paneTabActive && selMode === "transcript";
         return (
           <div key={`tr:${pid}`} class="detail-transcript-host"
-               style={shown ? "display:flex" : "display:none"}>
-            <TranscriptView target={tw?.target} pid={pid} selected={isSelected}
+               style={pid === shownPid ? "display:flex" : "display:none"}>
+            <TranscriptView target={tw?.target} pid={pid}
                             state={tw?.state} waitingFor={tw?.waiting_for}
                             spinner={tw?.spinner} />
           </div>
         );
       })}
-    </section>
+    </main>
   );
 }

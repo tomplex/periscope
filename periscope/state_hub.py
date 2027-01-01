@@ -128,6 +128,10 @@ async def _run_loop(loop: asyncio.AbstractEventLoop, build_state: Callable[[], d
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(_wake.wait(), timeout=_IDLE_POLL_S)
             continue
+        # Clear BEFORE build_state so a kick() arriving mid-build isn't lost
+        # when we reach the sleep below — the next build runs at once instead of
+        # waiting out _TICK_INTERVAL_S with a stale snapshot.
+        _wake.clear()
         try:
             blob = await loop.run_in_executor(None, build_state)
             _broadcast(json.dumps(blob))
@@ -138,6 +142,5 @@ async def _run_loop(loop: asyncio.AbstractEventLoop, build_state: Callable[[], d
         except Exception:
             log.warning("state broadcast tick failed", exc_info=True)
         # Sleep the interval, but cut it short if an event kicks us.
-        _wake.clear()
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(_wake.wait(), timeout=_TICK_INTERVAL_S)

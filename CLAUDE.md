@@ -28,16 +28,17 @@ applies. Read the relevant doc before editing, not after the tests go red.
 
 | Touching | Read first |
 |---|---|
-| `pids.py`, `panes.py`, `tmux_mirror.py`, `routes/ws.py`, `tmux.py`, `store.py`, `channels.py`, `tracks.py`, `routes/send.py`, `routes/pane_actions.py` | `docs/invariants.md` — 20 numbered invariants, each citing the incident (cursor-before-body, `-N` on capture-pane, `@periscope_id` by window id, rebind TTLs, session-id-first identity, `report` always lands, a remote key press re-checked against the screen and sent by `%id`, …) |
+| `pids.py`, `panes.py`, `tmux_mirror.py`, `routes/ws.py`, `tmux.py`, `store.py`, `channels.py`, `prompt_spawn.py`, `tracks.py`, `routes/send.py`, `routes/pane_actions.py` | `docs/invariants.md` — 20 numbered invariants, each citing the incident (cursor-before-body, `-N` on capture-pane, `@periscope_id` by window id, rebind TTLs, session-id-first identity, `report` always lands, a remote key press re-checked against the screen and sent by `%id`, …) |
 | `app.py`, `server.py`, `periscope/__init__`, anything importing `server` | `docs/architecture-notes.md` — the `server.py`/`periscope/` split invariants (no `from server import`), `_STATE` rebind, frontend migration notes |
 | `open_ops.py`, `routes/open.py`, `routes/linear.py`, `branch_spawn.py`, `OpenOmnibox`, `LauncherModal`, `worktree_spawn.py` | `docs/unified-open.md` — the two open surfaces, cwd-based create-or-focus, server-side rail placement |
 | the `claude` zsh wrapper, `CLAUDE_WRAPPER_PROFILE`, `ANTHROPIC_MODEL`, `--effort`, `session_status.py`, `resurrect.py` | `docs/wrapper-profiles.md` — profile/account/model are env-carried, never argv; effort is the one flag (the env var locks `/effort`) |
 | `resurrect.py`, `tmux_persist.py`, `bin/periscope install-tmux` | `docs/tmux-persistence.md` — save-file rewrite, periscope-driven continuum save, healthz `resurrect` block |
 | `channels.py`, `channel_shim.py`, `turns.py`, `pane_session_hook.py`, `codex_pane_session_hook.py`, `pane_permission_hook.py` | `docs/channels.md` — MCP tools, shim reconnect protocol, pane→session mapping (live sid first, `pane_sessions` fallback), the `PermissionRequest` recorder behind a banner's Allow / Deny (its match key; prints nothing, fails open) |
 | `narrator.py`, `rename_ai.py`, `/api/rename`, `/api/name-pin` | `docs/narrator.md` — regeneration rules, humans win renames, name pinning |
-| `launch_policy.py`, `usage.py` (`choose_launch`), the spawn/resume paths in `routes/sessions.py` (incl. move-account), `open_ops.py`, `channels.py`, the `spawn_model` / `spawn_account` settings, header pin pickers, `usageRules.js` | `docs/account-routing.md` — plan usage comes from Headroom (no reading = route to the default account), earliest-reset routing, walls vs. session pressure, what `auto`/`default` mean, the move-anyway override |
+| `launch_policy.py`, `usage.py` (`choose_launch`), the spawn/resume paths in `routes/sessions.py` and `resume.py` (incl. move-account), `open_ops.py`, `channels.py`, `prompt_spawn.py`, the `spawn_model` / `spawn_account` settings, header pin pickers | `docs/account-routing.md` — plan usage comes from Headroom (no reading = route to the default account), earliest-reset routing, walls vs. session pressure, what `auto`/`default` mean, the move-anyway override |
 | `idle_close.py`, `closed_panes`, resume of a closed pane | `docs/superpowers/specs/2026-11-19-idle-close-design.md` — what counts as idle (never the transcript's mtime), the verdict order, the re-check before each kill, the chained pid stamp |
 | `reviews.py`, `routes/reviews.py`, `static/src/review/*`, `skills/walkthrough/SKILL.md` (symlinked into each account's `skills/` by `bin/periscope install-skill`) | `docs/superpowers/specs/2026-10-26-review-walkthrough-design.md` — D1 periscope never mutates git/GitHub, D2 files under `~/.claude/reviews` with one writer per file, D6 queue sourced from `gh` with panes joined on; the walkthrough view's layout and `reviewed.json`: `docs/superpowers/specs/2026-10-29-walkthrough-two-column-design.md` |
+| `static/src/critter/`, `static/src/chrome/{Tamagotchi,clawdDuty,clawdWatch,clawdClick,critters}.js*`, `GET /api/pane/work` (`turns.session_work`), `build_critters.py` | `docs/superpowers/specs/2026-12-29-critter-board-design.md` — the order of what the critter shows, which event sets off which motion, the text line; the engine is a copy of busy-clawd (`critter/engine/README.md`) |
 | `src-tauri/` | `docs/tauri-shell.md` — build via `.app` not `cargo tauri dev`, webview recycling |
 | `static/src/notify/`, `notifications.rs`, `tauri.js` `notify` / `onNotificationOpened` / `onNotificationAction`, `NotifySettings` | `docs/superpowers/specs/2026-10-21-native-notifications-design.md` (its revision sections first) — one pass per applied state (`stateSeq`), grace counted in passes, keys that survive a restart, webview/shell version skew; buttons: `2026-10-26-native-notifications-2b-design.md` (its "Revised in implementation (PR 2)" section first) — categories are data the webview registers, one per variant whose buttons all apply; Allow / Deny / Reply / Ask agent to fix POST to `routes/pane_actions.py`, which re-checks the pane when pressed |
 | `bin/periscope update`, `updater.py`, `bin/release`, `CHANGELOG.md`, the launchd plist | `docs/updating.md` — updates target the newest release tag (never `main`'s tip), why pull+restart is not `update`, the bootout guards |
@@ -131,7 +132,7 @@ would double-load every global.
 | `pids.py` | `@periscope_id` mint / stamp / rebind / resolve — pane identity |
 | `session_status.py` | Authoritative Claude-session state from `<config_dir>/sessions/<pid>.json` |
 | `resources.py` | Memory footprint + CPU per owner (each pane, server, webview, elsewhere) through libproc on the tick's process snapshot; `measure()` feeds `/api/state` |
-| `turns.py` | Pane transcript view (`GET /api/pane/turns`) |
+| `turns.py` | Pane transcript view (`GET /api/pane/turns`) and what a session does now, for the critter (`session_work`, `GET /api/pane/work`) |
 | `bg_commander.py` | Background command jobs + status sync |
 | `idle_close.py` | Nightly close of idle Claude panes: the rules, the 04:00 sweep and its tick, the closed records' retention, the preview; prod-only, off by default |
 | `backup.py` | Boot copy of `state.json` + `periscope.db` before boot deletes rows; prod-only. Recovery: `docs/tmux-persistence.md` |
@@ -139,7 +140,9 @@ would double-load every global.
 | `git_pr.py` / `usage.py` / `launch_policy.py` / `cost_pressure.py` | Git state + PR cache / plan usage read from Headroom + `choose_launch` shell / pure account-and-model routing policy / per-pane context-cost pressure |
 | `narrator.py` / `rename_ai.py` | Per-pane AI status lines + divergence renames / Anthropic SDK plumbing |
 | `open_ops.py` | Unified-open core (path/branch/PR descriptors → create-or-focus → rail placement); no HTTP |
-| `branch_spawn.py` | Claude with a prompt in a branch's worktree, once per (repo, branch): the spawn path and the one guard that `/api/reviews/prepare` and `/api/linear/start` share |
+| `resume.py` | Guarded Claude `--resume` path (`resume_claude`, `RESUME_SESSION`) shared by `routes/sessions.py`, `routes/linear.py`, and `channels.py` |
+| `prompt_spawn.py` | Spawn Claude or agy in a tmux window with an initial prompt (addressed by `#{window_id}` across waits) |
+| `branch_spawn.py` | Claude or agy with a prompt in a branch's worktree, once per (repo, branch): the spawn path and the one guard that `/api/reviews/prepare` and `/api/linear/start` share |
 | `updater.py` | Self-update: newest-release check (counts + changelog notes) + detached spawn of `bin/periscope update` |
 | `reviews.py` | Review walkthroughs: on-disk convention under `~/.claude/reviews/<repo>/<slug>`, GitHub-sourced queue (my PRs + review-requested, panes joined on), staleness, comments |
 | `routes/*.py` | One APIRouter per file |
@@ -154,6 +157,7 @@ commit `static/dist/` whenever `static/src/` changes** — boot has no build ste
 | entry / state | `main.jsx`, `store.js` (transient signals), `prefs.js` (server-prefs cache — the persistence boundary), `poll.js` (the single `/api/state` loop) |
 | chrome | `chrome/{Header,FilterBar,ResourcePill}.jsx` (`chrome/resources.js`: the resource pill's pure formatting) |
 | split view | `split/{Split,Rail,RailRows,Detail,…}.jsx` + `split/railTree.js` — the only view. Rail is TRACK-anchored: Track → (derived Branch) → Pane; branch rows are derived from live `w.branch`, not entities |
+| critter | `critter/{paneWork,news,session,words,draw}.js` + `CritterScene.jsx` (what the open session does, played by the picked critter), `critter/engine/` (busy-clawd's engine), `chrome/Tamagotchi.jsx` (the button and its text line) |
 | review | `review/{Walkthrough,ReviewsQueue}.jsx` + `walkthrough.js` (the PR walkthrough view, the cross-track reviews queue, their pure helpers) |
 | terminal | `terminal/{Terminal,TerminalSearch}.jsx` + `terminalCore.js` (imperative xterm + `/ws/pane`) |
 | overlays | `overlays/*.jsx` + `hooks/useEscape.js`; `OpenOmnibox` (⌘K) is the command palette, `open/classify.js` its pure classifier |
@@ -172,8 +176,9 @@ without that status line looks like a shell** — fix `_composer_rows` /
 
 A pane is Codex or Antigravity when its process tree holds `codex` or `agy`
 (`agent_processes.agent_process_for_pane`). **An Antigravity pane stuck on
-`unknown` means agy redrew its composer chrome**: `panes.antigravity_state`
-reads only the screens under `tests/fixtures/antigravity/<agy version>/`.
+`unknown` means agy redrew its composer chrome**, or that its `statusLine`
+script prints more than one row: `panes.antigravity_state` reads only the
+screens under `tests/fixtures/antigravity/<agy version>/`.
 Capture the new screen there (`tmux capture-pane -p -e`) and add its case to
 `tests/test_panes.py`. The screen stays the source: agy's own conversation
 index trails it by ~30 s.

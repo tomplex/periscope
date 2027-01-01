@@ -16,6 +16,8 @@ router = APIRouter()
 _VALID_LAYOUTS = ("sibling", "inline")
 # A Linear team key, as git_pr.linear_ticket_for reads one off a PR title.
 _TEAM_KEY = re.compile(r"[A-Z][A-Z0-9]{1,9}")
+# An effort as agy and Codex list them (`high`, `xhigh`, `none`); each CLI checks its own levels.
+_AGENT_EFFORT = re.compile(r"[a-z]+")
 
 
 @router.get("/api/settings")
@@ -39,6 +41,9 @@ class SettingsPatch(BaseModel):
     spawn_account: str | None = None
     spawn_model: str | None = None
     spawn_effort: str | None = None
+    spawn_agent: config.Agent | None = None
+    spawn_agent_model: str | None = None
+    spawn_agent_effort: str | None = None
     editor: str | None = None
     repo_roots: list[str] | None = None
     linear_team_keys: list[str] | None = None
@@ -129,6 +134,28 @@ def settings_patch(body: SettingsPatch):
             patch["spawn_effort"] = v
         else:
             raise HTTPException(400, f"spawn_effort {v!r} is not an effort level")
+
+    if "spawn_agent" in sent:
+        # Claude is stored as unset: every reader takes a set pin for another agent.
+        agent = None if body.spawn_agent == "claude" else body.spawn_agent
+        patch["spawn_agent"] = agent
+        # The model and effort pins name one CLI's ids, which another agent refuses.
+        if agent != get_settings().get("spawn_agent"):
+            patch["spawn_agent_model"] = None
+            patch["spawn_agent_effort"] = None
+    if "spawn_agent_model" in sent:
+        v = body.spawn_agent_model
+        # The same character-set check as spawn_model: the id lands on the agent's command line.
+        if v is None or v == "default" or config.model_env(v):
+            patch["spawn_agent_model"] = v
+        else:
+            raise HTTPException(400, f"spawn_agent_model {v!r} is not a model id")
+    if "spawn_agent_effort" in sent:
+        v = body.spawn_agent_effort
+        if v is None or v == "default" or _AGENT_EFFORT.fullmatch(v):
+            patch["spawn_agent_effort"] = v
+        else:
+            raise HTTPException(400, f"spawn_agent_effort {v!r} is not an effort level")
 
     if "repo_roots" in sent:
         v = body.repo_roots

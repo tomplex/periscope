@@ -77,6 +77,12 @@ _MODEL_OK = re.compile(r"^[A-Za-z0-9._:\[\]-]+$")
 # pane periscope launched. `--effort` only seeds the session's starting level.
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 
+# `agy --effort` levels, from agy's own error for an unknown one; agy's list, not
+# Claude's. A model offers only some of them (`agy models` lists one line per
+# model and level), and agy refuses a level its model lacks, so the launcher
+# offers only the listed ones.
+AGY_EFFORT_LEVELS = ("none", "low", "medium", "high", "xhigh", "max")
+
 
 def profile_env(profile_id: str | None) -> str:
     """The PROFILE_ENV_VAR value for a profile id; "" for the default profile.
@@ -181,10 +187,12 @@ def build_agent_command(
     resume_id: str | None = None,
     effort: str | None = None,
     session_id: str | None = None,
+    model: str | None = None,
 ) -> list[str]:
     """Build a typed agent argv. Shell serialization belongs at the tmux edge.
-    `effort` is the pin value and `session_id` names a new Claude session: both are Claude's alone, and the
-    other kinds run on their own settings. agy takes no directory flag; it works in the window's cwd."""
+    `session_id` names a new Claude session. `effort` goes to Claude, agy and Codex; `model` goes to agy and Codex,
+    because Claude's model rides the env (MODEL_ENV_VAR). "default" sends no flag. agy takes no directory flag;
+    it works in the window's cwd."""
     if agent == "claude":
         argv = shlex.split(claude_exec())
         if resume_id:
@@ -199,9 +207,20 @@ def build_agent_command(
         if resume_id:
             argv.extend(["resume", resume_id])
         argv.extend(["-C", cwd])
+        if model and model != "default":
+            argv.extend(["-m", model])
+        if effort and effort != "default":
+            argv.extend(["-c", f"model_reasoning_effort={effort}"])
         return argv
     if agent == "antigravity":
-        return ["agy", "--conversation", resume_id] if resume_id else ["agy"]
+        if resume_id:
+            return ["agy", "--conversation", resume_id]
+        argv = ["agy"]
+        if model and model != "default":
+            argv.extend(["--model", model])
+        if effort in AGY_EFFORT_LEVELS:
+            argv.extend(["--effort", effort])
+        return argv
     raise ValueError(f"unsupported agent: {agent}")
 
 
@@ -237,6 +256,24 @@ def is_prod() -> bool:
     tests that monkeypatch `config.PORT` observe the new value — the same
     live-access contract PORT itself documents above."""
     return PORT == PROD_PORT and not DEV
+
+
+def is_allowed_origin(origin: str | None) -> bool:
+    """True when `origin` is absent (CLI, curl, same-host macOS app) or one of
+    periscope's own local origins. Rejects remote websites and `Origin: null`
+    (sandboxed iframes) so no webpage can fire CORS-simple POSTs or hijack
+    local WebSockets."""
+    if origin is None:
+        return True
+    allowed = {
+        f"http://127.0.0.1:{PORT}",
+        f"http://localhost:{PORT}",
+        f"http://[::1]:{PORT}",
+        "tauri://localhost",
+    }
+    if not is_prod():
+        allowed.update({"http://127.0.0.1:5174", "http://localhost:5174", "http://[::1]:5174"})
+    return origin in allowed
 
 
 def config_dir() -> Path:

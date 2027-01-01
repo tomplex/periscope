@@ -50,16 +50,17 @@ export function TerminalSearch() {
         class="term-search-input"
         value={query}
         placeholder="find in terminal"
+        aria-label="Find in terminal"
         onInput={(e) => { setQuery(e.currentTarget.value); }}
       />
       <button type="button" class="term-search-btn"
-              title="Previous (Shift+Enter)"
+              title="Previous (Shift+Enter)" aria-label="Previous match"
               onClick={() => query && searchPrev(query)}>‹</button>
       <button type="button" class="term-search-btn"
-              title="Next (Enter)"
+              title="Next (Enter)" aria-label="Next match"
               onClick={() => query && searchNext(query)}>›</button>
       <button type="button" class="term-search-btn"
-              title="Close (Esc)"
+              title="Close (Esc)" aria-label="Close search"
               onClick={close}>✕</button>
     </form>
   );

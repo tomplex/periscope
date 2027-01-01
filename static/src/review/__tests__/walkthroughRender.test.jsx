@@ -1,14 +1,15 @@
 // Render-path tests for the walkthrough page (THI-443). render-to-string runs
 // no effects, so these drive the pure WalkthroughView with fixed data, and
 // press the pure pieces (ReviewedToggle) by calling them, as hunk.test.jsx does.
-import { options } from "preact";
+import { options, render as mount } from "preact";
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { highlightCode } from "../../preview/highlightCode.jsx";
 import { parseCite } from "../../split/mdMeta.js";
 import {
-  CommentForm, commentOutcome, drafts, Evidence, MemoHunk, ReviewedToggle, reveal, sendHint, WalkthroughView,
+  CommentForm, commentOutcome, drafts, Evidence, MemoHunk, ReviewedToggle, reveal, sendHint, Walkthrough, WalkthroughView,
 } from "../Walkthrough.jsx";
-import { evidenceFor, parseWalkthrough, stopSig } from "../walkthrough.js";
+import { evidenceFor, parseWalkthrough, reuseDiff, stopSig } from "../walkthrough.js";
 
 const DOC = `# Gauge
 
@@ -399,5 +400,259 @@ describe("walkthrough pieces", () => {
     expect(commentOutcome({ ok: false, status: 422, data: { detail: list } })).toEqual({ close: false, note: "HTTP 422" });
     expect(commentOutcome({ ok: false, status: 409, data: { detail: list } })).toEqual({ close: true, note: "saved, not delivered" });
     expect(commentOutcome({ ok: false, status: 400, data: { detail: "bad stop" } })).toEqual({ close: false, note: "bad stop" });
+  });
+});
+
+// Minimal DOM shim so preact's real `render()` runs shouldComponentUpdate,
+// useMemo and useEffect across re-renders in Node without jsdom.
+function fakeDom() {
+  class Node {
+    constructor(type) {
+      this.nodeType = type;
+      this.parentNode = null;
+      this.childNodes = [];
+    }
+    get firstChild() { return this.childNodes[0] || null; }
+    get nextSibling() {
+      const s = this.parentNode?.childNodes;
+      if (!s) return null;
+      const i = s.indexOf(this);
+      return i >= 0 ? s[i + 1] || null : null;
+    }
+    get textContent() { return this.nodeType === 3 ? this.data : this.childNodes.map((c) => c.textContent).join(""); }
+    insertBefore(child, before) {
+      if (child.parentNode) child.parentNode.removeChild(child);
+      child.parentNode = this;
+      const i = before ? this.childNodes.indexOf(before) : -1;
+      if (i >= 0) this.childNodes.splice(i, 0, child);
+      else this.childNodes.push(child);
+      return child;
+    }
+    appendChild(child) { return this.insertBefore(child, null); }
+    removeChild(child) {
+      const i = this.childNodes.indexOf(child);
+      if (i >= 0) this.childNodes.splice(i, 1);
+      child.parentNode = null;
+      return child;
+    }
+  }
+  class Element extends Node {
+    constructor(tag) {
+      super(1);
+      this.localName = tag;
+      this.tagName = tag.toUpperCase();
+      this.attrs = {};
+      this.style = {};
+      this.className = "";
+    }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    removeAttribute(k) { delete this.attrs[k]; }
+    addEventListener() {}
+    removeEventListener() {}
+  }
+  class Text extends Node {
+    constructor(data) { super(3); this.data = String(data); }
+  }
+  const doc = {
+    createElement: (tag) => new Element(tag),
+    createElementNS: (_ns, tag) => new Element(tag),
+    createTextNode: (t) => new Text(t),
+  };
+  return { doc, root: new Element("div") };
+}
+
+describe("refetch avoids re-highlighting unchanged hunks (THI-447)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("does not re-highlight any hunk across a 13-stop ~10k-line refetch with fresh JSON", () => {
+    const { doc, root } = fakeDom();
+    vi.stubGlobal("document", doc);
+
+    // 13 stops x 3 files x 250 lines = 9,750 shown lines (each file <= COLLAPSE_LINES).
+    const stops = [];
+    const files = [];
+    for (let s = 0; s < 13; s++) {
+      const refs = [];
+      for (let f = 0; f < 3; f++) {
+        const path = `pkg/s${s}_f${f}.py`;
+        refs.push(path);
+        const lines = Array.from({ length: 250 }, (_, k) => ({ kind: "add", text: `v_${s}_${f}_${k} = ${k}` }));
+        files.push({ path, status: "added", additions: 250, deletions: 0, sig: `sig_${s}_${f}`, hunks: [{ old_start: 0, new_start: 1, header: "", lines }] });
+      }
+      stops.push(`## Stop ${s + 1}\n> kind: extension · refs: ${refs.join(", ")}\n\nProse for stop ${s + 1}.\n`);
+    }
+    const data = {
+      text: `# Big PR\n\n> branch: feat/big · head: abc1234\n\nProblem.\n\n${stops.join("\n")}`,
+      comments: [],
+      diff: { base: "deadbeef", truncated: 0, files },
+      stale_by: 0,
+    };
+    const hl = vi.fn((code) => code);
+    const draw = (d) => mount(
+      <WalkthroughView data={d} repo="fdy" branch="feat/big" pr={null} hl={hl}
+        reviewed={{}} toggleErrors={{}} error={null} onToggleReviewed={() => {}} onPosted={() => {}} />,
+      root,
+    );
+
+    draw(data);
+    expect(hl).toHaveBeenCalledTimes(13 * 3 * 250);
+
+    // Simulate a refetch delivering brand-new parsed JSON with a new comment and unchanged diff.
+    const refetched = JSON.parse(JSON.stringify(data));
+    refetched.diff = reuseDiff(data.diff, refetched.diff);
+    refetched.comments.push({ ts: "2026-10-29T12:00", stop: "Stop 1", resolved: false, body: "looks good" });
+    draw(refetched);
+    expect(hl).toHaveBeenCalledTimes(13 * 3 * 250);
+    expect(root.textContent).toContain("looks good");
+
+    mount(null, root);
+  });
+
+  it("re-highlights only the changed file and updates when hunk offsets or headers shift", () => {
+    const { doc, root } = fakeDom();
+    vi.stubGlobal("document", doc);
+
+    const text = [
+      "# Multi",
+      "",
+      "> branch: feat/m · head: abc",
+      "",
+      "## First",
+      "> kind: reuse · refs: pkg/a.py",
+      "",
+      "Prose A.",
+      "",
+      "## Second",
+      "> kind: reuse · refs: pkg/b.py",
+      "",
+      "Prose B.",
+    ].join("\n");
+    const makeData = (aHunk, bHunk) => ({
+      text,
+      comments: [],
+      stale_by: 0,
+      diff: {
+        base: "base",
+        truncated: 0,
+        files: [
+          { path: "pkg/a.py", status: "modified", sig: "aaa", hunks: [aHunk] },
+          { path: "pkg/b.py", status: "modified", sig: "bbb", hunks: [bHunk] },
+        ],
+      },
+    });
+    const a0 = { old_start: 1, new_start: 1, header: "def a():", lines: [{ kind: "ctx", text: "a1" }, { kind: "add", text: "a2" }] };
+    const b0 = { old_start: 1, new_start: 1, header: "def b():", lines: [{ kind: "ctx", text: "b1" }, { kind: "add", text: "b2" }] };
+
+    const seen = [];
+    const hl = vi.fn((code) => { seen.push(code); return code; });
+    const draw = (d) => mount(
+      <WalkthroughView data={d} repo="fdy" branch="feat/m" pr={null} hl={hl}
+        reviewed={{}} toggleErrors={{}} error={null} onToggleReviewed={() => {}} onPosted={() => {}} />,
+      root,
+    );
+
+    const d0 = makeData(a0, b0);
+    draw(d0);
+    expect(seen).toEqual(["a1", "a2", "b1", "b2"]);
+
+    // Change only b.py's line: a.py must not re-highlight, b.py must.
+    seen.length = 0;
+    const b1 = { old_start: 1, new_start: 1, header: "def b():", lines: [{ kind: "ctx", text: "b1" }, { kind: "add", text: "b2_new" }] };
+    const d1 = makeData(JSON.parse(JSON.stringify(a0)), b1);
+    d1.diff = reuseDiff(d0.diff, d1.diff);
+    draw(d1);
+    expect(seen).toEqual(["b1", "b2_new"]);
+    expect(root.textContent).toContain("b2_new");
+
+    // Shift only a.py's new_start (same lines & file.sig): a.py must redraw with @@ 25, b.py must not.
+    seen.length = 0;
+    const aShifted = { ...JSON.parse(JSON.stringify(a0)), new_start: 25, header: "def a_moved():" };
+    const d2 = makeData(aShifted, JSON.parse(JSON.stringify(b1)));
+    d2.diff = reuseDiff(d1.diff, d2.diff);
+    draw(d2);
+    expect(seen).toEqual(["a1", "a2"]);
+    expect(root.textContent).toContain("@@ 25");
+    expect(root.textContent).toContain("def a_moved():");
+
+    mount(null, root);
+  });
+
+  it("Walkthrough reuses unchanged diff across sig refetches and keeps prior content on failed refetches", async () => {
+    const { doc, root } = fakeDom();
+    vi.stubGlobal("document", doc);
+
+    const payloadA = (comments = []) => ({
+      text: "# A\n\n> branch: feat/a · head: 111\n\n## Stop A\n> kind: reuse · refs: pkg/a.py\n\nBody A.\n",
+      comments,
+      reviewed: {},
+      stale_by: 0,
+      diff: {
+        base: "base-a",
+        truncated: 0,
+        files: [{ path: "pkg/a.py", status: "modified", sig: "sa", hunks: [{ old_start: 1, new_start: 1, header: "def a", lines: [{ kind: "add", text: "alpha = 1" }] }] }],
+      },
+    });
+
+    const first = payloadA([]);
+    const firstHunk = first.diff.files[0].hunks[0];
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => first })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => payloadA([{ ts: "2026-10-29T12:00", stop: "Stop A", resolved: false, body: "reply landed" }]),
+      })
+      .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ detail: "boom" }) })
+      .mockRejectedValueOnce(new Error("offline"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const renderSpy = vi.spyOn(MemoHunk.prototype, "render");
+    const scuSpy = vi.spyOn(MemoHunk.prototype, "shouldComponentUpdate");
+    mount(<Walkthrough repo="fdy" branch="feat/a" pr={null} sig="s1" />, root);
+    // Wait until both the initial fetch and the lazy highlightCode import have
+    // settled so a late setHl can't muddy the refetch assertions below.
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(root.textContent).toContain("alpha = 1");
+      expect(renderSpy.mock.calls.some(([p]) => p.hl === highlightCode)).toBe(true);
+    });
+    const afterInitial = renderSpy.mock.calls.length;
+    scuSpy.mockClear();
+
+    // Poll-driven refetch (sig changed, new comment, identical diff in fresh JSON):
+    // comment updates, reuseDiff preserves hunk identity, zero extra MemoHunk renders.
+    mount(<Walkthrough repo="fdy" branch="feat/a" pr={null} sig="s2" />, root);
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(root.textContent).toContain("reply landed");
+    });
+    expect(scuSpy).toHaveBeenCalled();
+    expect(scuSpy.mock.calls.at(-1)[0].hunk).toBe(firstHunk);
+    expect(renderSpy.mock.calls.length).toBe(afterInitial);
+
+    // Failed refetch (!res.ok): keeps prior content, shows error, zero extra MemoHunk renders.
+    mount(<Walkthrough repo="fdy" branch="feat/a" pr={null} sig="s3" />, root);
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(root.textContent).toContain("refresh failed: boom");
+    });
+    expect(root.textContent).toContain("alpha = 1");
+    expect(root.textContent).toContain("reply landed");
+    expect(renderSpy.mock.calls.length).toBe(afterInitial);
+
+    // Rejected fetch: keeps prior content, shows error, zero extra MemoHunk renders.
+    mount(<Walkthrough repo="fdy" branch="feat/a" pr={null} sig="s4" />, root);
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(root.textContent).toContain("refresh failed: Error: offline");
+    });
+    expect(root.textContent).toContain("alpha = 1");
+    expect(root.textContent).toContain("reply landed");
+    expect(renderSpy.mock.calls.length).toBe(afterInitial);
+
+    mount(null, root);
   });
 });

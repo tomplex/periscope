@@ -11,8 +11,10 @@ subprocess.
 from __future__ import annotations
 
 import ctypes
+import errno
 import os
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from periscope.agent_processes import ProcessInfo, descendants
@@ -79,7 +81,7 @@ class _SwapUsage(ctypes.Structure):
     ]
 
 
-_libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+_libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
 _libproc.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
 _libproc.proc_name.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
 _libsystem = ctypes.CDLL("/usr/lib/libSystem.dylib")
@@ -100,6 +102,15 @@ class Reading:
     start: int  # ns on _now()'s clock; (pid, start) is a process's identity
 
 
+class _Unreadable:
+    pass
+
+
+# Sentinel for proc_pid_rusage returning EPERM (alive, owned by another user,
+# e.g. launchd or setuid /usr/bin/login) as distinct from ESRCH (vanished).
+_UNREADABLE = _Unreadable()
+
+
 def _read(pid: int) -> Reading | None:
     """One process's rusage, or None when it is gone or not the user's
     (root-owned processes refuse)."""
@@ -112,6 +123,15 @@ def _read(pid: int) -> Reading | None:
         int((info.child_user_time + info.child_system_time) * _NS_PER_TICK),
         int(info.proc_start_abstime * _NS_PER_TICK),
     )
+
+
+def _probe(pid: int) -> Reading | _Unreadable | None:
+    """`_read(pid)`, distinguishing EPERM (alive, another user) from ESRCH (gone)."""
+    ctypes.set_errno(0)
+    reading = _read(pid)
+    if reading is not None:
+        return reading
+    return _UNREADABLE if ctypes.get_errno() == errno.EPERM else None
 
 
 def _responsible(pid: int) -> int:
@@ -241,6 +261,163 @@ def _cpu_pcts(prev: _Sample | None, cur: _Sample, groups: dict[str, set[int]]) -
     return out
 
 
+def _read_order(snapshot: dict[int, ProcessInfo]) -> tuple[list[int], dict[int, list[int]]]:
+    """Parent-before-child DFS order over `snapshot`, plus the child map.
+
+    Reading every parent before its children prevents the double-count race
+    where a child is read alive and then reaped before its parent is read
+    (including across PID wraparound, where a child's pid is lower than its
+    parent's). DFS keeps parent and child microseconds apart.
+    """
+    children: dict[int, list[int]] = {}
+    roots: list[int] = []
+    for pid, proc in snapshot.items():
+        if proc.ppid in snapshot and proc.ppid != pid:
+            children.setdefault(proc.ppid, []).append(pid)
+        else:
+            roots.append(pid)
+    order: list[int] = []
+    seen: set[int] = set()
+
+    def walk(starts: list[int]) -> None:
+        stack = list(reversed(starts))
+        while stack:
+            pid = stack.pop()
+            if pid in seen:
+                continue
+            seen.add(pid)
+            order.append(pid)
+            if pid in children:
+                stack.extend(reversed(children[pid]))
+
+    walk(roots)
+    if len(order) < len(snapshot):
+        walk([pid for pid in snapshot if pid not in seen])
+    return order, children
+
+
+def _surviving_ancestor(pid: int, readings: dict[int, Reading], ppid_of: Callable[[int], int | None]) -> int | None:
+    """Nearest ancestor of `pid` currently in `readings`, or None."""
+    seen = {pid}
+    ancestor = ppid_of(pid)
+    while ancestor is not None and ancestor not in seen:
+        if ancestor in readings:
+            return ancestor
+        seen.add(ancestor)
+        ancestor = ppid_of(ancestor)
+    return None
+
+
+def _read_snapshot(snapshot: dict[int, ProcessInfo], prev: _Sample | None) -> dict[int, Reading]:
+    """Read every readable process in `snapshot` consistently across in-pass reaps.
+
+    If a child is reaped between its parent's read and its own, the parent's
+    reading lacks the child's CPU while the child is absent: that tick floors
+    the ancestor's children delta at 0, and the next tick sees the child's whole
+    lifetime jump in with nothing left to subtract. Re-reading the nearest
+    surviving ancestor of each vanished pid pulls the reaped CPU into this pass
+    without re-reading the whole machine; re-checking that ancestor's surviving
+    direct children prevents the re-read from double-counting a sibling reaped
+    in between.
+    """
+    order, children = _read_order(snapshot)
+    readings: dict[int, Reading] = {}
+    unreadable: set[int] = set()
+    for pid in order:
+        res = _probe(pid)
+        if isinstance(res, Reading):
+            readings[pid] = res
+        elif res is _UNREADABLE:
+            unreadable.add(pid)
+
+    def ppid_snap(pid: int) -> int | None:
+        return snapshot[pid].ppid if pid in snapshot else None
+
+    def ppid_prev(pid: int) -> int | None:
+        return prev.procs[pid].ppid if prev is not None and pid in prev.procs else None
+
+    def apply(pid: int, fresh: Reading | _Unreadable | None) -> None:
+        if isinstance(fresh, Reading):
+            readings[pid] = fresh
+            unreadable.discard(pid)
+        elif fresh is _UNREADABLE:
+            readings.pop(pid, None)
+            unreadable.add(pid)
+        else:
+            readings.pop(pid, None)
+            unreadable.discard(pid)
+
+    def evict(root: int, fresh: Reading | _Unreadable | None) -> None:
+        """Apply a vanish/reuse update to `root`, then drop descendants that
+        also vanished (they may have been reaped by `root` before it exited;
+        leaving earlier readings would double-count them against `root`'s reaper).
+        A descendant still alive with the same `start` (or still EPERM) was
+        orphaned to launchd, not reaped."""
+        apply(root, fresh)
+        stack = list(children.get(root, ()))
+        while stack:
+            pid = stack.pop()
+            if pid in unreadable:
+                probe = _probe(pid)
+                if probe is not _UNREADABLE:
+                    apply(pid, probe)
+                    stack.extend(children.get(pid, ()))
+            elif (old := readings.get(pid)) is not None:
+                probe = _probe(pid)
+                if not isinstance(probe, Reading) or probe.start != old.start:
+                    apply(pid, probe)
+                    stack.extend(children.get(pid, ()))
+
+    dirty: set[int] = set()
+    for pid in snapshot:
+        if (
+            pid not in readings
+            and pid not in unreadable
+            and (anc := _surviving_ancestor(pid, readings, ppid_snap)) is not None
+        ):
+            dirty.add(anc)
+    if prev is not None:
+        for pid, p in prev.procs.items():
+            if (pid in unreadable or (pid in readings and readings[pid].start != p.start)) and (
+                anc := _surviving_ancestor(pid, readings, ppid_prev)
+            ) is not None:
+                dirty.add(anc)
+
+    for _ in range(len(snapshot) + 1):
+        if not dirty:
+            break
+        next_dirty: set[int] = set()
+        for anc in [pid for pid in order if pid in dirty]:
+            old = readings.get(anc)
+            if old is None:
+                continue
+            fresh = _probe(anc)
+            if not isinstance(fresh, Reading) or fresh.start != old.start:
+                evict(anc, fresh)
+                if (upper := _surviving_ancestor(anc, readings, ppid_snap)) is not None:
+                    next_dirty.add(upper)
+                continue
+            readings[anc] = fresh
+            # Re-reading `anc` moved its timestamp past surviving direct children
+            # read in pass 1. Verify each is still alive; keep a live child's
+            # pass-1 reading so it stays earlier than its own children (no cascade).
+            for child in children.get(anc, ()):
+                if child in dirty:
+                    continue
+                if child in unreadable:
+                    c_fresh = _probe(child)
+                    if c_fresh is not _UNREADABLE:
+                        evict(child, c_fresh)
+                        next_dirty.add(anc)
+                elif (c_old := readings.get(child)) is not None:
+                    c_fresh = _probe(child)
+                    if not isinstance(c_fresh, Reading) or c_fresh.start != c_old.start:
+                        evict(child, c_fresh)
+                        next_dirty.add(anc)
+        dirty = next_dirty
+    return readings
+
+
 @dataclass(frozen=True)
 class Measurement:
     panes: dict[str, dict]  # pane_id → {mem_mb, cpu_pct}
@@ -269,7 +446,7 @@ def measure(snapshot: dict[int, ProcessInfo] | None, panes: dict[str, int]) -> M
         named, per_pane = _assign(snapshot, panes)
         # Stamped here, not before _assign: the sample is when it was read.
         now = _now()
-        readings = {pid: r for pid in snapshot if (r := _read(pid)) is not None}
+        readings = _read_snapshot(snapshot, _prev)
         cur = _Sample(
             now, {pid: _Proc(r.start, r.own_ns, r.children_ns, snapshot[pid].ppid) for pid, r in readings.items()}
         )

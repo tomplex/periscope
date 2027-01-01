@@ -47,6 +47,7 @@ export function SpawnModelPicker() {
           type="button"
           key={m.id}
           class={`spawn-acct-btn${cur === m.id ? " is-active" : ""}`}
+          aria-pressed={cur === m.id}
           title={m.id === "auto" ? auto?.reason : undefined}
           onClick={() => pick(m.id)}
         >

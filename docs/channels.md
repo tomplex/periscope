@@ -230,7 +230,7 @@ The payload carries no `tool_use_id`, so `request_id` is a hash of the session, 
 - **`pane_session_hook.py`'s entry ends in `|| true` too.** A nonzero `UserPromptSubmit` blocks the prompt.
 
 **Who reads it.**
-- **`window_view.pending_permission_for`** publishes `w.pending_permission = {request_id, tool, summary}` when exactly one row was stamped no earlier than 5 s before the wait's `needs_since` (no upper bound) and that row has a key.
+- **`window_view.pending_permission_for`** publishes `w.pending_permission = {request_id, tool, summary}` when exactly one unretired row was stamped no earlier than 5 s before the wait's `needs_since` (no upper bound) and that row has a key. Rows seen in an earlier wait (once the pane leaves `needs-input`) or answered through `/api/pane/permission` are retired so back-to-back prompts under 5 s apart don't collide.
 - **`POST /api/pane/permission`** (`routes/pane_actions.py`) recomputes the row, key included, and checks it against a fresh capture before sending `1` or Escape (`docs/invariants.md`, invariant 20).
 
 **Gaps:**

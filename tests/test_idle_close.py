@@ -457,7 +457,7 @@ def test_sweep_closes_the_real_window(night, monkeypatch, tmux_test_server):
     from periscope import panes, tmux
 
     def on_test_server(*args):
-        return subprocess.run(["tmux", "-L", tmux_test_server, *args], capture_output=True, text=True).stdout.strip()
+        return subprocess.run(tmux._tmux_argv(*args), capture_output=True, text=True).stdout.strip()
 
     on_test_server("new-session", "-d", "-s", "main", "cat")
     pane_id = on_test_server("new-window", "-t", "main:", "-P", "-F", "#{pane_id}", "cat")

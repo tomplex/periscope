@@ -2,6 +2,7 @@
 Windows come from a patched state_hub.current_windows and the spawn is an AsyncMock (docs/testing.md).
 The tests of a reused PR worktree run real git in tmp_path."""
 
+import dataclasses
 import json
 import os
 import subprocess
@@ -11,9 +12,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from fastapi import HTTPException
 
-from periscope import branch_spawn, channels, state_hub, store
-from periscope.config import CLAUDE_EXEC
+from periscope import branch_spawn, prompt_spawn, state_hub, store
 
 BODY = {
     "repo": "/repos/api",
@@ -63,6 +64,12 @@ def _env(monkeypatch, mocker, windows):
 
 
 @pytest.fixture(autouse=True)
+def pr_meta(mocker):
+    """GitHub's answer for a PR whose worktree is reused; never a live gh."""
+    return mocker.patch("periscope.projects._resolve_pr_metadata", return_value={"isCrossRepository": False})
+
+
+@pytest.fixture(autouse=True)
 def email(mocker):
     """The spawned Claude's account email; never the real ~/.claude.json."""
     return mocker.patch("periscope.store.account_email", return_value="you@example.com")
@@ -84,7 +91,7 @@ def worktree(mocker):
 
 @pytest.fixture
 def spawn(mocker):
-    return mocker.patch("periscope.channels.spawn_claude_with_prompt", new=AsyncMock(return_value=dict(SPAWNED)))
+    return mocker.patch("periscope.prompt_spawn.spawn_claude_with_prompt", new=AsyncMock(return_value=dict(SPAWNED)))
 
 
 @pytest.fixture
@@ -145,6 +152,7 @@ def test_start_spawns_claude_in_the_worktree(client, worktree, spawn, place, ema
         "pid": "k",
         "path": "/repos/api-wt",
         "reused": False,
+        "agent": "claude",
         "session_id": SID,
         "email": "you@example.com",
     }
@@ -165,9 +173,9 @@ def test_a_name_goes_to_the_spawn(client, worktree, spawn, place):
 
 def test_a_claude_on_the_branch_is_reported_not_prompted(client, windows, worktree, spawn, place):
     windows.return_value = [_win()]
-    branch_spawn._recent_spawn[KEY] = time.monotonic()
+    branch_spawn._recent_spawn[(*KEY, "claude")] = time.monotonic()
     r = client.post("/api/linear/start", json=BODY)
-    assert r.status_code == 200 and r.json() == {"mode": "existing", "pid": "p1"}
+    assert r.status_code == 200 and r.json() == {"mode": "existing", "pid": "p1", "agent": "claude"}
     assert branch_spawn._recent_spawn == {}
     worktree.assert_not_called()
     spawn.assert_not_called()
@@ -177,7 +185,98 @@ def test_a_claude_on_the_branch_is_reported_not_prompted(client, windows, worktr
 def test_a_claude_without_a_channel_on_the_branch_is_reported(client, windows, worktree, spawn):
     # Started by hand, or spawned a moment ago: a second Claude would edit the same worktree.
     windows.return_value = [_win(channel_attached=False)]
-    assert client.post("/api/linear/start", json=BODY).json() == {"mode": "existing", "pid": "p1"}
+    assert client.post("/api/linear/start", json=BODY).json() == {"mode": "existing", "pid": "p1", "agent": "claude"}
+    spawn.assert_not_called()
+
+
+AGY_SID = "9c1c308f-2e51-4796-86de-d7e118ff8749"
+
+
+@pytest.fixture
+def agy_spawn(mocker):
+    return mocker.patch(
+        "periscope.prompt_spawn.spawn_antigravity_with_prompt",
+        new=AsyncMock(return_value={**SPAWNED, "session_id": AGY_SID, "account": None}),
+    )
+
+
+def test_an_antigravity_start_spawns_agy_and_answers_its_conversation(client, worktree, spawn, agy_spawn, place, email):
+    r = client.post("/api/linear/start", json={**BODY, "agent": "antigravity"})
+    assert r.status_code == 200
+    assert r.json() == {
+        "mode": "spawned",
+        "pid": "k",
+        "path": "/repos/api-wt",
+        "reused": False,
+        "agent": "antigravity",
+        "session_id": AGY_SID,
+        "email": None,  # agy runs on no Claude account
+    }
+    spawn.assert_not_called()
+    email.assert_not_called()
+    assert agy_spawn.call_args.args == ("/repos/api-wt", "/repos/api", "Read Linear ticket ENG-1.")
+    assert agy_spawn.call_args.kwargs["trusted"] is True  # agy asks to trust each new folder
+    assert store.get_window("k") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it"}
+
+
+@pytest.mark.parametrize(("is_fork", "trusted"), [(False, True), (True, False)])
+def test_agy_trusts_a_pr_worktree_only_when_the_pr_is_not_from_a_fork(
+    client, no_pr_worktree, fetch, agy_spawn, place, is_fork, trusted
+):
+    fetch.return_value = dataclasses.replace(fetch.return_value, is_fork=is_fork)
+    assert client.post("/api/linear/start", json={**PR_BODY, "agent": "antigravity"}).status_code == 200
+    assert agy_spawn.call_args.kwargs["trusted"] is trusted
+
+
+@pytest.mark.parametrize(
+    ("meta", "trusted"),
+    [({"isCrossRepository": False}, True), ({"isCrossRepository": True}, False), (HTTPException(400, "gh"), False)],
+)
+def test_agy_trusts_a_reused_pr_worktree_only_when_github_says_it_is_no_fork(
+    client, mocker, agy_spawn, place, pr_meta, meta, trusted
+):
+    mocker.patch("periscope.worktrees.for_branch", return_value="/repos/api-pr")
+    mocker.patch("periscope.routes.linear._run", return_value=(0, ""))
+    if isinstance(meta, Exception):
+        pr_meta.side_effect = meta
+    else:
+        pr_meta.return_value = meta
+    assert client.post("/api/linear/start", json={**PR_BODY, "agent": "antigravity"}).status_code == 200
+    pr_meta.assert_called_once_with("/repos/api", 812)
+    assert agy_spawn.call_args.kwargs["trusted"] is trusted
+
+
+def test_an_agy_on_the_branch_is_reported_to_an_antigravity_start(client, windows, worktree, agy_spawn):
+    windows.return_value = [_win(agent="antigravity", channel_attached=False)]
+    r = client.post("/api/linear/start", json={**BODY, "agent": "antigravity"})
+    assert r.json() == {"mode": "existing", "pid": "p1", "agent": "antigravity"}
+    agy_spawn.assert_not_called()
+
+
+def test_a_claude_on_the_branch_does_not_stop_an_antigravity_start(client, windows, worktree, agy_spawn, place):
+    # Starting agy is a choice of agent, for example when Claude has no usage left.
+    windows.return_value = [_win()]
+    assert client.post("/api/linear/start", json={**BODY, "agent": "antigravity"}).json()["mode"] == "spawned"
+
+
+def test_an_agy_start_right_after_a_claude_start_on_the_branch_spawns(
+    client, windows, worktree, spawn, agy_spawn, place
+):
+    assert client.post("/api/linear/start", json=BODY).json()["mode"] == "spawned"
+    windows.return_value = [_win()]  # the new Claude shows
+    assert client.post("/api/linear/start", json={**BODY, "agent": "antigravity"}).json()["mode"] == "spawned"
+
+
+def test_a_claude_start_right_after_an_agy_start_on_the_branch_spawns(
+    client, windows, worktree, spawn, agy_spawn, place
+):
+    assert client.post("/api/linear/start", json={**BODY, "agent": "antigravity"}).json()["mode"] == "spawned"
+    windows.return_value = [_win(agent="antigravity", channel_attached=False)]  # the new agy shows
+    assert client.post("/api/linear/start", json=BODY).json()["mode"] == "spawned"
+
+
+def test_an_agent_periscope_cannot_start_with_a_prompt_is_422(client, worktree, spawn):
+    assert client.post("/api/linear/start", json={**BODY, "agent": "codex"}).status_code == 422
     spawn.assert_not_called()
 
 
@@ -194,7 +293,7 @@ def test_a_claude_in_another_repo_with_the_same_folder_name_does_not_count(clien
 def test_a_repo_path_with_a_trailing_slash_finds_the_claude(client, windows, worktree, spawn):
     windows.return_value = [_win()]
     r = client.post("/api/linear/start", json={**BODY, "repo": "/repos/api/"})
-    assert r.json() == {"mode": "existing", "pid": "p1"}
+    assert r.json() == {"mode": "existing", "pid": "p1", "agent": "claude"}
     worktree.assert_not_called()
 
 
@@ -202,7 +301,7 @@ def test_a_start_before_the_spawned_claude_shows_is_refused(client, worktree, sp
     assert client.post("/api/linear/start", json=BODY).status_code == 200
     r = client.post("/api/linear/start", json=BODY)
     assert r.status_code == 409 and "attached" in r.json()["detail"] and spawn.call_count == 1
-    branch_spawn._recent_spawn[KEY] = time.monotonic() - branch_spawn.RECENT_SPAWN_S
+    branch_spawn._recent_spawn[(*KEY, "claude")] = time.monotonic() - branch_spawn.RECENT_SPAWN_S
     assert client.post("/api/linear/start", json=BODY).status_code == 200 and spawn.call_count == 2
 
 
@@ -218,7 +317,7 @@ def test_a_start_that_sees_its_claude_before_it_attaches_keeps_the_record(
     # Clearing it there would let a prepare, which needs an attached Claude, spawn a twin.
     assert client.post("/api/linear/start", json=BODY).json()["mode"] == "spawned"
     windows.return_value = [_win(pid="k", channel_attached=False)]
-    assert client.post("/api/linear/start", json=BODY).json() == {"mode": "existing", "pid": "k"}
+    assert client.post("/api/linear/start", json=BODY).json() == {"mode": "existing", "pid": "k", "agent": "claude"}
     r = prepare([_win(pid="k", channel_attached=False)])
     assert r.status_code == 409 and "attached" in r.json()["detail"] and spawn.call_count == 1
 
@@ -237,7 +336,7 @@ def test_concurrent_starts_spawn_once(mocker, worktree, place):
             await gate.wait()
             return dict(SPAWNED)
 
-        spawn = mocker.patch("periscope.channels.spawn_claude_with_prompt", new=AsyncMock(side_effect=slow_spawn))
+        spawn = mocker.patch("periscope.prompt_spawn.spawn_claude_with_prompt", new=AsyncMock(side_effect=slow_spawn))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_mod.app), base_url="http://t") as c:
             first = asyncio.create_task(c.post("/api/linear/start", json=BODY))
             while not spawn.call_count and not first.done():
@@ -265,7 +364,7 @@ def test_a_worktree_git_cannot_read_is_502(client, mocker, worktree, spawn):
 
 
 def test_a_failed_spawn_is_502(client, worktree, spawn, place):
-    spawn.side_effect = channels.SpawnFailed("no server")
+    spawn.side_effect = prompt_spawn.SpawnFailed("no server")
     r = client.post("/api/linear/start", json=BODY)
     assert r.status_code == 502 and r.json()["detail"] == "spawn failed: no server"
     place.assert_not_called()
@@ -273,7 +372,7 @@ def test_a_failed_spawn_is_502(client, worktree, spawn, place):
 
 def test_a_retry_right_after_a_failed_spawn_spawns(client, worktree, spawn, place):
     # The failed spawn left no Claude: a record of it would answer every retry 409 for 60 s.
-    spawn.side_effect = channels.SpawnFailed("no server")
+    spawn.side_effect = prompt_spawn.SpawnFailed("no server")
     assert client.post("/api/linear/start", json=BODY).status_code == 502
     assert branch_spawn._recent_spawn == {} and branch_spawn._in_flight == set()
     spawn.side_effect = None
@@ -301,6 +400,7 @@ def test_a_pr_start_checks_the_pr_out_and_links_it(client, no_pr_worktree, fetch
         "pid": "k",
         "path": "/repos/api-pr",
         "reused": False,
+        "agent": "claude",
         "session_id": SID,
         "email": "you@example.com",
     }
@@ -338,20 +438,24 @@ def test_a_pr_start_uses_the_worktree_already_on_the_pr(client, mocker, fetch, s
     assert "warning" not in r.json()
     assert git.call_args_list[0].args[0] == ["git", "-C", "/repos/api-pr", "fetch", "origin", "pull/812/head"]
     fetch.assert_not_called()
-    # Only a fetch asks GitHub whether the PR comes from a fork.
-    assert store.get_window("k") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it", "linked_pr": 812}
+    assert store.get_window("k") == {
+        "linked_linear": "ENG-1",
+        "linked_linear_title": "Fix it",
+        "linked_pr": 812,
+        "is_fork": False,
+    }
 
 
 def test_a_claude_on_the_pr_branch_is_reported(client, windows, no_pr_worktree, fetch, spawn):
     windows.return_value = [_win(branch="pr-812")]
-    assert client.post("/api/linear/start", json=PR_BODY).json() == {"mode": "existing", "pid": "p1"}
+    assert client.post("/api/linear/start", json=PR_BODY).json() == {"mode": "existing", "pid": "p1", "agent": "claude"}
     fetch.assert_not_called()
     spawn.assert_not_called()
 
 
 def test_a_second_pr_start_before_the_claude_shows_is_refused(client, no_pr_worktree, fetch, spawn, place):
     assert client.post("/api/linear/start", json=PR_BODY).status_code == 200
-    assert PR_KEY in branch_spawn._recent_spawn
+    assert (*PR_KEY, "claude") in branch_spawn._recent_spawn
     r = client.post("/api/linear/start", json=PR_BODY)
     assert r.status_code == 409 and spawn.call_count == 1
 
@@ -368,8 +472,6 @@ def test_a_start_takes_a_branch_or_a_pr(client, worktree, fetch, spawn, target):
 
 def test_a_pr_fetch_conflict_is_400_and_a_missing_pr_stays_404(client, no_pr_worktree, fetch, spawn):
     # This route's 409 means only that a start is running.
-    from fastapi import HTTPException
-
     fetch.side_effect = HTTPException(409, "local branch 'pr-812' already in use — remove the existing worktree")
     r = client.post("/api/linear/start", json=PR_BODY)
     assert r.status_code == 400 and "already in use" in r.json()["detail"]
@@ -471,6 +573,7 @@ RESUMED = {
     "session": "resumes",
     "index": 3,
     "target": "resumes:3",
+    "pid": "r1",
     "mode": "resume",
     "resumed_session_id": SID,
 }
@@ -494,43 +597,77 @@ def git(mocker):
 
 
 @pytest.fixture
-def stamp(mocker):
-    return mocker.patch("periscope.pids.stamp_new_window", return_value="r1")
-
-
-@pytest.fixture
-def resume(mocker, stamp):
+def resume(mocker):
     """The dashboard's resume path; it never reaches tmux."""
     from periscope.launch_policy import Launch
 
     mocker.patch("periscope.usage.choose_launch", return_value=Launch("b", None, ""))
-    return mocker.patch("periscope.routes.sessions._window_new_resume", return_value=dict(RESUMED))
+    return mocker.patch("periscope.resume.resume_claude", return_value=dict(RESUMED))
 
 
-def test_resume_opens_the_session_again_and_links_the_ticket(client, transcript, git, resume, stamp, email, tmp_path):
+def test_resume_opens_the_session_again_and_links_the_ticket(client, transcript, git, resume, email, tmp_path):
     r = client.post("/api/linear/resume", json=RESUME_BODY)
     assert r.status_code == 200
-    assert r.json() == {"mode": "resumed", "pid": "r1", "session_id": SID, "email": "you@example.com"}
+    assert r.json() == {
+        "mode": "resumed",
+        "pid": "r1",
+        "agent": "claude",
+        "session_id": SID,
+        "email": "you@example.com",
+    }
     args, kwargs = resume.call_args
-    assert args == ("resumes", f"{CLAUDE_EXEC} --resume {SID}", SID, "resume")
+    assert args == ("resumes", SID)
     assert kwargs == {"account": "b"}
     git.assert_called_once_with(str(tmp_path))
-    stamp.assert_called_once_with("resumes:3")
     email.assert_called_once_with("b")
     assert store.get_window("r1") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it"}
 
 
-def test_an_idle_closed_session_comes_back_with_its_pid(client, transcript, git, resume, stamp):
+def test_an_idle_closed_session_comes_back_with_its_pid(client, transcript, git, resume):
     resume.return_value = {**RESUMED, "pid": "old1"}
     assert client.post("/api/linear/resume", json=RESUME_BODY).json()["pid"] == "old1"
-    stamp.assert_not_called()
     assert store.get_window("old1") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it"}
+
+
+def test_linear_resume_chains_stamp_through_resume_claude(client, git, email, tmp_path, mocker):
+    """End-to-end wiring: `/api/linear/resume` → real `resume.resume_claude`
+    → `tmux.open_window` chains `set-option -w -t =resumes: @periscope_id <pid>`
+    and issues no standalone `set-option`."""
+    import os
+    import time
+
+    from periscope import turns
+    from periscope.launch_policy import Launch
+
+    path = tmp_path / f"{SID}.jsonl"
+    path.write_text(json.dumps({"type": "user", "cwd": str(tmp_path)}) + "\n")
+    os.utime(path, (time.time() - 300, time.time() - 300))
+
+    calls: list[tuple] = []
+    mocker.patch("periscope.turns.jsonl_for_session", return_value=path)
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=path)
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    mocker.patch("periscope.usage.choose_launch", return_value=Launch("b", None, ""))
+    mocker.patch("periscope.resume.mint_pid", return_value="lin12345")
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", side_effect=lambda *a: (calls.append(a), (True, "3"))[1])
+    mocker.patch("periscope.tmux.send_launch_cmd")
+    mocker.patch.dict(turns._resuming, clear=True)
+
+    r = client.post("/api/linear/resume", json=RESUME_BODY)
+
+    assert r.status_code == 200 and r.json()["pid"] == "lin12345"
+    spawn = next(list(c) for c in calls if c[0] in ("new-window", "new-session"))
+    assert spawn[-7:] == [";", "set-option", "-w", "-t", "=resumes:", "@periscope_id", "lin12345"]
+    assert not any(c[0] == "set-option" for c in calls)
+    assert store.get_window("lin12345") == {"linked_linear": "ENG-1", "linked_linear_title": "Fix it"}
 
 
 def test_a_claude_on_the_start_branch_is_reported_not_resumed(client, windows, transcript, git, resume):
     windows.return_value = [_win()]
     r = client.post("/api/linear/resume", json=RESUME_BODY)
-    assert r.status_code == 200 and r.json() == {"mode": "existing", "pid": "p1"}
+    assert r.status_code == 200 and r.json() == {"mode": "existing", "pid": "p1", "agent": "claude"}
     resume.assert_not_called()
 
 

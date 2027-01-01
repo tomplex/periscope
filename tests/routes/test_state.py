@@ -1,6 +1,9 @@
 """Tests for GET /api/state — the big aggregator."""
 
 import time
+from types import SimpleNamespace
+
+import pytest
 
 
 def _patch(mocker, name, **kwargs):
@@ -16,14 +19,25 @@ def test_state_empty(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
 
     r = client.get("/api/state")
     assert r.status_code == 200
     body = r.json()
     assert body["windows"] == []
     assert "ts" in body
-    assert "usage_plan" in body
+
+
+def test_state_offers_only_the_agents_a_pane_can_run(client, mocker, clean_state):
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    mocker.patch("periscope.config.codex_exec", return_value="codex")
+    found = {"claude": "/opt/bin/claude", "agy": "/opt/bin/agy"}
+    mocker.patch("periscope.session_status.pane_which", side_effect=found.get)
+
+    r = client.get("/api/state")
+
+    assert r.json()["installed_agents"] == ["claude", "antigravity"]
 
 
 def test_state_with_window(client, mocker, clean_state):
@@ -46,7 +60,6 @@ def test_state_with_window(client, mocker, clean_state):
     _patch(mocker, "parse_pane", return_value={"agent": None, "spinner": None, "state": "shell"})
     _patch(mocker, "cached_git_state", return_value={"branch": "main"})
     _patch(mocker, "cached_pr_state", return_value={"pr": None})
-    _patch(mocker, "cached_plan_usage", return_value={})
     _patch(mocker, "all_pane_ids", return_value={"%7", "%8"})
     gc = _patch(mocker, "_channel_gc")
 
@@ -70,7 +83,6 @@ def test_state_skips_channel_gc_when_no_panes(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
     _patch(mocker, "all_pane_ids", return_value=set())
     gc = _patch(mocker, "_channel_gc")
 
@@ -80,17 +92,94 @@ def test_state_skips_channel_gc_when_no_panes(client, mocker, clean_state):
 
 def test_state_resume_gc_drops_stale(client, mocker, clean_state):
     """_resuming entries pointing at dead targets get cleaned up."""
-    from periscope.panes import _resuming
+    from periscope import turns
 
-    _resuming.clear()
-    _resuming["sid-1"] = {"target": "dead:0", "started_at": 0}  # ancient + missing
+    mocker.patch.dict(turns._resuming, clear=True)
+    turns._resuming["sid-1"] = {"target": "dead:0", "started_at": 0}  # ancient + missing
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
 
     client.get("/api/state")
-    assert "sid-1" not in _resuming
+    assert "sid-1" not in turns._resuming
+
+
+def test_state_resume_gc_spares_pending_reservation_until_finalized_or_expired(client, mocker, clean_state):
+    """A pre-spawn pending `_resuming` entry has no tmux window yet and must
+    not be pruned by `/api/state` while the spawn is in flight; once finalized
+    with a dead target (or expired past RESUME_EXPIRY_S), it IS pruned."""
+    from periscope import turns
+
+    now = time.time()
+    mocker.patch.dict(
+        turns._resuming,
+        {
+            "sid-pending": {"target": "resumes", "started_at": now - 1, "pending": True},
+            "sid-leaked": {"target": "resumes", "started_at": 0, "pending": True},
+            "sid-dead": {"target": "resumes:9", "started_at": now - 1},
+        },
+        clear=True,
+    )
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "cached_claude_usage", return_value={})
+
+    client.get("/api/state")
+    assert "sid-pending" in turns._resuming
+    assert "sid-leaked" not in turns._resuming
+    assert "sid-dead" not in turns._resuming
+
+    # Once finalized to a concrete target that is not live, GC prunes it.
+    turns._resuming["sid-pending"] = {"target": "resumes:4", "started_at": time.time() - 1}
+    client.get("/api/state")
+    assert "sid-pending" not in turns._resuming
+
+
+def test_state_resume_gc_spares_entry_finalized_mid_poll(client, mocker, clean_state, tmp_path):
+    """A real `resume_claude` call that finalizes AFTER `build_state` took
+    `list_windows` (even within the same integer second) is absent from
+    `live_targets` only because the snapshot predates it — GC must spare it on
+    that stale poll and judge it normally on the next one."""
+    import json
+    import os
+
+    from periscope import resume, turns
+
+    jsonl = tmp_path / "sid-mid.jsonl"
+    jsonl.write_text(json.dumps({"type": "user", "cwd": str(tmp_path)}) + "\n")
+    os.utime(jsonl, (700.0, 700.0))  # 300s before the 1000.x clock below
+
+    clock = [1000.2]
+    mocker.patch("periscope.routes.state.time.time", side_effect=lambda: clock[0])
+    mocker.patch("periscope.turns.time.time", side_effect=lambda: clock[0])
+    mocker.patch("periscope.resume.jsonl_for_session", return_value=jsonl)
+    mocker.patch("periscope.tmux._run", return_value=(0, ""))
+    mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, "5"))
+    mocker.patch("periscope.tmux.send_launch_cmd")
+    mocker.patch("periscope.resume.list_windows", return_value=[])
+    mocker.patch("periscope.session_status.claude_proc_for", return_value=None)
+    mocker.patch.dict(turns._resuming, clear=True)
+
+    def mid_poll_resume(_windows):
+        clock[0] = 1000.5
+        resume.resume_claude("resumes", "sid-mid")
+
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows", side_effect=mid_poll_resume)
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "cached_claude_usage", return_value={})
+
+    client.get("/api/state")
+    assert "sid-mid" in turns._resuming
+    assert turns._resuming["sid-mid"]["target"] == "resumes:5"
+    assert not turns._resuming["sid-mid"].get("pending")
+
+    # Next poll starts after sid-mid finalized (still in second 1000) with empty live_targets → pruned.
+    clock[0] = 1000.8
+    _patch(mocker, "update_focus_from_windows")
+    client.get("/api/state")
+    assert "sid-mid" not in turns._resuming
 
 
 def test_state_preserves_window_order_across_fanout(client, mocker, clean_state):
@@ -178,10 +267,6 @@ def test_state_merges_narrator_status_lines(client, mocker, clean_state, fresh_a
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
     _patch(mocker, "all_projects", return_value={})
-    # Hermeticity: left unmocked, the first call walks the real
-    # ~/.claude/projects and starts a real Headroom read thread (same patches
-    # as test_state_empty / test_state_with_window).
-    _patch(mocker, "cached_plan_usage", return_value=None)
     _patch(
         mocker,
         "build_window_view",
@@ -218,8 +303,6 @@ def test_state_merges_status_rail_when_present(client, mocker, clean_state, fres
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
     _patch(mocker, "all_projects", return_value={})
-    # Hermeticity: same usage patches as test_state_merges_narrator_status_lines.
-    _patch(mocker, "cached_plan_usage", return_value=None)
     _patch(
         mocker,
         "build_window_view",
@@ -241,7 +324,6 @@ def test_state_includes_workspaces(client, mocker, clean_state, fresh_activity_d
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
 
     body = client.get("/api/state").json()
     ids = [w["id"] for w in body["workspaces"]]
@@ -259,7 +341,6 @@ def test_state_includes_tracks_registry(client, mocker, clean_state, fresh_activ
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
 
     body = client.get("/api/state").json()
     rows = {t["id"]: t for t in body["tracks"]}
@@ -273,7 +354,6 @@ def test_state_includes_alerts_so_the_dashboard_needs_no_alert_poll(client, mock
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
     mocker.patch(
         "periscope.channels.recent_alerts",
         return_value=[{"id": "a1", "kind": "need_human", "message": "blocked"}],
@@ -289,11 +369,9 @@ def test_state_publishes_the_chooser_answer(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
     body = client.get("/api/state").json()
-    # The chooser reads usage.cached_plan_usage directly (the _patch above only
-    # covers the route's own binding); under clean_state + the autouse
-    # no-refresh guard that is {available: False} per account → default, no override.
+    # Under clean_state + the autouse no-refresh guard, no account has a
+    # reading → default, no override.
     assert body["launch_default"] == {
         "account": "default",
         "model": None,
@@ -310,7 +388,6 @@ def test_state_publishes_the_effort_pin(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
     assert client.get("/api/state").json()["spawn_effort"] is None
     store.update_settings({"spawn_effort": "high"})
     body = client.get("/api/state").json()
@@ -343,26 +420,16 @@ def test_state_has_no_move_targets_with_one_account(client, mocker, clean_state)
     assert body["move_targets"] == {}
 
 
-def test_state_keeps_the_walls_stretch_past_the_refresh_that_drops_them(client, mocker, clean_state):
-    # Clawd plans its half hours from `wall_spans`: `walls` goes null at the
-    # first usage refresh past the reset, and the knock-off half under way
-    # then would have been re-read as a day never walled.
+def test_state_has_the_walls_of_all_accounts(client, mocker, clean_state):
     from periscope import usage
 
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
     walls = mocker.patch.object(usage, "walls", return_value={"until": 1_792_603_799})
-    mocker.patch.object(usage.time, "time", return_value=1_792_598_410)
-    body = client.get("/api/state").json()
-    assert body["walls"] == {"until": 1_792_603_799}
-    assert body["wall_spans"] == [{"since": 1_792_598_460, "until": 1_792_603_799}]
+    assert client.get("/api/state").json()["walls"] == {"until": 1_792_603_799}
     walls.return_value = None
-    usage.time.time.return_value = 1_792_604_000
-    body = client.get("/api/state").json()
-    assert body["walls"] is None
-    assert body["wall_spans"] == [{"since": 1_792_598_460, "until": 1_792_603_799}]
+    assert client.get("/api/state").json()["walls"] is None
 
 
 def _patch_one_window(mocker):
@@ -386,7 +453,6 @@ def _patch_one_window(mocker):
     _patch(mocker, "parse_pane", return_value={"agent": None, "spinner": None, "state": "shell"})
     _patch(mocker, "cached_git_state", return_value={"branch": "main"})
     _patch(mocker, "cached_pr_state", return_value={"pr": None})
-    _patch(mocker, "cached_plan_usage", return_value={})
     _patch(mocker, "all_pane_ids", return_value={"%7"})
     _patch(mocker, "_channel_gc")
 
@@ -423,7 +489,6 @@ def test_state_reports_what_the_poll_cost(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
     _patch(mocker, "all_pane_ids", return_value=set())
 
     r = client.get("/api/state").json()["build_stats"]
@@ -431,11 +496,50 @@ def test_state_reports_what_the_poll_cost(client, mocker, clean_state):
     assert 0 <= r["build_s"] <= r["build_max_s"]
 
 
+@pytest.mark.parametrize(
+    ("slow", "step"),
+    [
+        ("list_windows", "window list"),
+        ("_attach_git_then_resolve_pids", "git and pids"),
+        ("annotate_cost_pressure", "pane views"),
+        ("pane_status_lines", "stores"),
+        ("usage.walls", "usage and settings"),
+    ],
+)
+def test_state_times_each_step_of_a_poll(client, mocker, clean_state, monkeypatch, slow, step):
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr("periscope.routes.state.time", SimpleNamespace(monotonic=lambda: clock.now, time=time.time))
+
+    def wait(result):
+        clock.now += 4
+        return result
+
+    results = {
+        "list_windows": [],
+        "_attach_git_then_resolve_pids": None,
+        "annotate_cost_pressure": None,
+        "pane_status_lines": {},
+        "usage.walls": None,
+    }
+    for name, result in results.items():
+        _patch(
+            mocker,
+            name,
+            side_effect=lambda *a, name=name, result=result, **kw: wait(result) if name == slow else result,
+        )
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "all_pane_ids", return_value=set())
+    record_build = mocker.patch("periscope.routes.state.forks.record_build")
+
+    client.get("/api/state")
+    seconds, steps = record_build.call_args.args
+    assert seconds == 4
+    assert {name: s for name, s in steps.items() if s} == {step: 4}
+
+
 def test_a_poll_slower_than_the_ttls_forks_ps_and_list_panes_once(client, mocker, clean_state, monkeypatch):
     # A loaded poll runs 3–13 s: the fan-out's process readers and
     # all_pane_ids after it must still read the snapshots the poll took.
-    from types import SimpleNamespace
-
     from periscope import agent_processes, tmux
 
     clock = SimpleNamespace(now=1000.0)
@@ -461,7 +565,6 @@ def test_a_poll_slower_than_the_ttls_forks_ps_and_list_panes_once(client, mocker
     capture = mocker.patch("periscope.window_view.capture", side_effect=slow_capture)
     _patch(mocker, "cached_git_state", return_value={"branch": "main"})
     _patch(mocker, "cached_pr_state", return_value={"pr": None})
-    _patch(mocker, "cached_plan_usage", return_value={})
     gc = _patch(mocker, "_channel_gc")
 
     assert client.get("/api/state").status_code == 200
@@ -483,7 +586,6 @@ def test_a_select_request_rides_the_state_blob(client, mocker, clean_state):
     _patch(mocker, "list_windows", return_value=[])
     _patch(mocker, "update_focus_from_windows")
     _patch(mocker, "_attach_git_then_resolve_pids")
-    _patch(mocker, "cached_plan_usage", return_value={})
 
     assert client.get("/api/state").json()["select"] is None
     assert client.post("/api/select", json={"pid": "a"}).json() == {"ok": True}
@@ -497,3 +599,126 @@ def test_a_select_request_rides_the_state_blob(client, mocker, clean_state):
 
 def test_select_needs_a_pid(client):
     assert client.post("/api/select", json={"pid": ""}).status_code == 422
+
+
+def test_state_reports_tmux_not_running_with_last_save(client, mocker, clean_state):
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "cached_claude_usage", return_value={})
+    _patch(mocker, "tmux_server_status", return_value="stopped")
+    mocker.patch("periscope.tmux_persist.last_save_at", return_value=1717240000)
+
+    r = client.get("/api/state")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["windows"] == []
+    assert body["tmux_running"] is False
+    assert body["tmux_last_save_at"] == 1717240000
+
+
+@pytest.mark.parametrize("probe", ["running", "unknown"])
+def test_state_reports_tmux_running_when_empty_windows_not_stopped(client, mocker, clean_state, probe):
+    _patch(mocker, "list_windows", return_value=[])
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "cached_claude_usage", return_value={})
+    _patch(mocker, "tmux_server_status", return_value=probe)
+    last_save = mocker.patch("periscope.tmux_persist.last_save_at", return_value=1717240000)
+
+    body = client.get("/api/state").json()
+    assert body["tmux_running"] is True
+    assert body["tmux_last_save_at"] is None
+    last_save.assert_not_called()
+
+
+def test_state_skips_tmux_probe_when_windows_are_present(client, mocker, clean_state):
+    fake_windows = [
+        {
+            "session": "main",
+            "index": 0,
+            "name": "x",
+            "active": True,
+            "cwd": "/tmp",
+            "pid_raw": "",
+            "pane_id": "%7",
+            "pid": "abc123",
+        },
+    ]
+    _patch(mocker, "list_windows", return_value=fake_windows)
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "capture", return_value="$ ls\n")
+    _patch(mocker, "parse_pane", return_value={"agent": None, "spinner": None, "state": "shell"})
+    _patch(mocker, "cached_git_state", return_value={"branch": "main"})
+    _patch(mocker, "cached_pr_state", return_value={"pr": None})
+    _patch(mocker, "cached_claude_usage", return_value={})
+    probe = _patch(mocker, "tmux_server_status", return_value="stopped")
+
+    body = client.get("/api/state").json()
+    assert body["tmux_running"] is True
+    assert body["tmux_last_save_at"] is None
+    probe.assert_not_called()
+
+
+def test_state_populates_context_pct_and_model_from_transcript_fallback(client, mocker, clean_state):
+    """THI-437: a Claude pane whose statusLine doesn't match STATUS_RE still
+    gets context_pct and model from the cached transcript sample; a shell pane
+    gets neither."""
+    from periscope import cost_pressure, usage
+
+    fake_windows = [
+        {
+            "session": "main",
+            "index": 0,
+            "name": "claude-no-status",
+            "active": True,
+            "cwd": "/tmp",
+            "pid_raw": "",
+            "pane_id": "%7",
+            "pid": "abc123",
+        },
+        {
+            "session": "main",
+            "index": 1,
+            "name": "zsh",
+            "active": False,
+            "cwd": "/tmp",
+            "pid_raw": "",
+            "pane_id": "%8",
+            "pid": "def456",
+        },
+    ]
+    _patch(mocker, "list_windows", return_value=fake_windows)
+    _patch(mocker, "update_focus_from_windows")
+    _patch(mocker, "_attach_git_then_resolve_pids")
+    _patch(mocker, "cached_claude_usage", return_value={})
+    _patch(mocker, "all_pane_ids", return_value={"%7", "%8"})
+    _patch(mocker, "_channel_gc")
+    _patch(
+        mocker,
+        "build_window_view",
+        side_effect=[
+            ({"pane_id": "%7", "agent": "claude", "context_pct": None, "model": None}, None),
+            ({"pane_id": "%8", "agent": None, "context_pct": None, "model": None}, None),
+        ],
+    )
+    mocker.patch.object(
+        usage,
+        "pane_cost_pressure",
+        return_value={
+            "%7": cost_pressure.CostSample(
+                cur_ctx=235_000, base_ctx=50_000, pace=1.0, last_ts=time.time(), model="claude-opus-4-7"
+            ),
+            "%8": cost_pressure.CostSample(
+                cur_ctx=235_000, base_ctx=50_000, pace=1.0, last_ts=time.time(), model="claude-opus-4-7"
+            ),
+        },
+    )
+
+    body = client.get("/api/state").json()
+    by_pane = {w["pane_id"]: w for w in body["windows"]}
+    assert by_pane["%7"]["context_pct"] == 24
+    assert by_pane["%7"]["model"] == "Opus 4.7 (1M context)"
+    assert by_pane["%8"]["context_pct"] is None
+    assert by_pane["%8"]["model"] is None

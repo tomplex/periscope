@@ -573,7 +573,7 @@
       {
         "name": "compact",
         "value": "1100px",
-        "purpose": "Below this width the modal sidebar and Clawd's device hide."
+        "purpose": "Below this width the modal sidebar hides and the critter's device gets smaller."
       }
     ]
   },
@@ -661,7 +661,7 @@
   ],
   "narrative": {
     "northStar": "The Sonar Screen",
-    "overview": "periscope is a quiet grey field that agents show up on. Most of the time nothing on it is lit: surfaces, rules and text all sit in one cool, nearly colourless grey (hue 250, chroma under 0.010). When an agent has something to report, it appears as a coloured blip: an orange ping when it needs you, a green contact when it is done, an amber sweep while it works. The field exists so those blips can't be missed, and a screen that adds colour for any other reason has broken the instrument.\n\nThe density is that of a tool you live in all day. Body text is 13px, metadata 10–11px, rows have 3–9px of vertical padding, and the whole dashboard is one split view: the rail on the left, the live pane on the right, a header strip above. Controls are compact and tactile: small pills, keycaps with a thicker bottom edge, segmented pins. They stay muted until hovered or chosen. The interface is dark only; there is no light theme.\n\nThe one place the instrument lets personality in is Clawd's device in the header's top-right corner. It is a pixel-art critter inside its own bezel that keeps a daily schedule, holds up the most urgent item and takes you there when clicked. It is part of the identity, not a decoration. Its frame keeps it visibly separate from the work around it.\n\n**Rejected looks** (confirmed): SaaS analytics dashboards (KPI tiles, decorative charts, gradient hero cards, airy spacing); neon hacker terminals (green on black, glow, scanlines); colour used as decoration.",
+    "overview": "periscope is a quiet grey field that agents show up on. Most of the time nothing on it is lit: surfaces, rules and text all sit in one cool, nearly colourless grey (hue 250, chroma under 0.010). When an agent has something to report, it appears as a coloured blip: an orange ping when it needs you, a green contact when it is done, an amber sweep while it works. The field exists so those blips can't be missed, and a screen that adds colour for any other reason has broken the instrument.\n\nThe density is that of a tool you live in all day. Body text is 13px, metadata 10–11px, rows have 3–9px of vertical padding, and the whole dashboard is one split view: the rail on the left, the live pane on the right, a header strip above. Controls are compact and tactile: small pills, keycaps with a thicker bottom edge, segmented pins. They stay muted until hovered or chosen. The interface is dark only; there is no light theme.\n\nThe one place the instrument lets personality in is the critter's device at the bottom of the rail. It is a pixel-art critter inside its own bezel that acts out what the open session does, says it in words on a line under it, and takes you to the pane that wants you when clicked. It is part of the identity, not a decoration. Its frame keeps it visibly separate from the work around it.\n\n**Rejected looks** (confirmed): SaaS analytics dashboards (KPI tiles, decorative charts, gradient hero cards, airy spacing); neon hacker terminals (green on black, glow, scanlines); colour used as decoration.",
     "keyCharacteristics": [
       "A cool grey field, made of one hue at very low chroma, with depth built from tonal steps.",
       "Colour means a state or a kind of thing, never ornament.",
@@ -670,7 +670,7 @@
       "Sans for labels and prose, mono for anything you could paste: refs, paths and commands.",
       "Compact, tactile controls: pills, keycaps, segmented pins.",
       "Unicode glyphs instead of an icon set (◆ ◇ $ ✻ ⬡ ⎇ ★), each coloured by the kind of thing it marks.",
-      "Clawd lives in a bezel: personality is welcome but framed."
+      "The critter lives in a bezel: personality is welcome but framed."
     ],
     "rules": [
       {

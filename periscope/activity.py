@@ -12,6 +12,7 @@ happens at import time — the connection opens lazily on first use.
 
 import asyncio
 import contextlib
+import itertools
 import json
 import os
 import sqlite3
@@ -366,28 +367,46 @@ def prune_pane_sessions(alive_pane_ids: set[str]) -> int:
 # hook; it also prunes). The reader is window_view.pending_permission_row.
 
 
-def pane_permissions_since(pane_id: str, since: float) -> list[tuple[str, str, str, str | None]]:
-    """(request_id, tool, summary, match_key) of this pane's permission
-    requests stamped at or after `since`, oldest first — at most two: the
-    caller only needs to know whether exactly one fits."""
+def pane_permissions_since(
+    pane_id: str, since: float, *, after: float | None = None
+) -> list[tuple[str, str, str, str | None, float]]:
+    """(request_id, tool, summary, match_key, created_at) of this pane's
+    permission requests stamped at or after `since` (and strictly after `after`,
+    when given), newest first — at most two: the caller needs to know whether
+    exactly one fits, plus the newest timestamp across ALL matching rows so
+    retiring a multi-row wait never leaves a 3rd row behind."""
     if not pane_id:
         return []
     with _LOCK:
         c = _conn()
+        if after is not None and after >= since:
+            return c.execute(
+                "SELECT request_id, tool, summary, match_key, created_at FROM pane_permissions "
+                "WHERE pane_id=? AND created_at>? ORDER BY created_at DESC LIMIT 2",
+                (pane_id, after),
+            ).fetchall()
         return c.execute(
-            "SELECT request_id, tool, summary, match_key FROM pane_permissions "
-            "WHERE pane_id=? AND created_at>=? ORDER BY created_at LIMIT 2",
+            "SELECT request_id, tool, summary, match_key, created_at FROM pane_permissions "
+            "WHERE pane_id=? AND created_at>=? ORDER BY created_at DESC LIMIT 2",
             (pane_id, since),
         ).fetchall()
 
 
-def pane_permissions_between(pane_id: str, start: float, end: float) -> int:
+def pane_permissions_between(pane_id: str, start: float, end: float, *, after: float | None = None) -> int:
     """How many of this pane's permission requests were stamped in [start,
-    end): the rows a too-narrow window would have missed (calibration)."""
+    end) (and strictly after `after`, when given): the rows a too-narrow
+    window would have missed (calibration)."""
     if not pane_id:
+        return 0
+    if after is not None and after >= end:
         return 0
     with _LOCK:
         c = _conn()
+        if after is not None and after >= start:
+            return c.execute(
+                "SELECT COUNT(*) FROM pane_permissions WHERE pane_id=? AND created_at>? AND created_at<?",
+                (pane_id, after, end),
+            ).fetchone()[0]
         return c.execute(
             "SELECT COUNT(*) FROM pane_permissions WHERE pane_id=? AND created_at>=? AND created_at<?",
             (pane_id, start, end),
@@ -905,36 +924,40 @@ def _encode_cwd(cwd: str) -> str:
     return cwd.replace("/", "-").replace(".", "-")
 
 
-def _transcript_cwd(jsonl_path: Path) -> str | None:
-    """The `cwd` recorded in a transcript. Scans the first 15 lines — a
-    transcript opens with cwd-less entries (file-history-snapshot,
-    queue-operation, last-prompt) before the first real turn."""
+def transcript_cwd(jsonl_path: Path) -> str:
+    """The first `cwd` recorded in a Claude transcript, or "" when it has none.
+
+    Scans up to 50 lines (a transcript opens with cwd-less entries like
+    file-history-snapshot, queue-operation, last-prompt before the first real
+    turn, while an unbounded scan on a cwd-less transcript would read a
+    multi-MB file). Must be the START cwd, not wherever the pane later cd'd
+    to: `claude --resume` resolves the id against the cwd-encoded project dir,
+    which is fixed at session start."""
     try:
-        with jsonl_path.open() as fh:
-            for _ in range(15):
-                line = fh.readline()
-                if not line:
-                    break
+        with open(jsonl_path, encoding="utf-8", errors="replace") as fh:
+            for line in itertools.islice(fh, 50):
                 try:
-                    cwd = json.loads(line).get("cwd")
-                except Exception:
+                    rec = json.loads(line)
+                except ValueError:
                     continue
-                if cwd:
-                    return cwd
-    except Exception:
-        return None
-    return None
+                if isinstance(rec, dict) and rec.get("cwd"):
+                    return str(rec["cwd"])
+    except OSError:
+        pass
+    return ""
 
 
 def live_transcript_for(cwd: str) -> Path | None:
     """The live transcript JSONL for a pane at `cwd`: newest-mtime file in
     the encoded projects dir whose recorded `cwd` matches. None if absent."""
+    if not cwd:
+        return None
     d = _PROJECTS_DIR / _encode_cwd(cwd)
     if not d.is_dir():
         return None
     files = sorted(d.glob("*.jsonl"), key=lambda f: f.stat().st_mtime, reverse=True)
     for f in files:
-        if _transcript_cwd(f) == cwd:
+        if transcript_cwd(f) == cwd:
             return f
     return None
 
@@ -1003,14 +1026,53 @@ def _compact_or_clear(cwd: str) -> tuple[str, str]:
     return "cleared", "context cleared (/clear)"
 
 
-def _check_reset(pane_id: str, cwd: str, context_pct, last_ctx: dict) -> bool:
-    """Compare context_pct to the last reading for pane_id. A drop between
-    two non-None readings is a context reset — record it. Returns True if
-    a reset was recorded. last_ctx is the worker's per-pane memory."""
-    prev = last_ctx.get(pane_id)
-    if context_pct is not None:
-        last_ctx[pane_id] = context_pct
-    if prev is None or context_pct is None or context_pct >= prev:
+# Consecutive transcript-only ticks before a pane that previously matched
+# STATUS_RE drops its status baseline (90s at the 30s tick cadence): absorbs a
+# dialog briefly hiding the status line while letting a user who disables their
+# statusLine script transition cleanly without restarting periscope.
+_STATUS_GRACE_TICKS = 3
+# Transcript reset detection compares raw cur_ctx tokens (immune to 200k→1M
+# window flips and model switches); require a >5% drop so minor dynamic-prompt
+# jitter doesn't fire a false /clear reset.
+_TRANSCRIPT_DROP_RATIO = 0.95
+
+
+def _check_reset(
+    pane_id: str,
+    cwd: str,
+    reading: int | None,
+    last_ctx: dict[str, tuple[str, int, int]],
+    *,
+    source: str = "status",
+) -> bool:
+    """Compare a pane's context reading to its previous reading.
+
+    For `source="status"`, `reading` is the integer percentage from STATUS_RE
+    and any drop records a reset. For `source="transcript"`, `reading` is raw
+    `cur_ctx` tokens from the cached transcript and a drop past
+    `_TRANSCRIPT_DROP_RATIO` records a reset.
+
+    Status-line and transcript readings are never compared across sources:
+    the transcript cache refreshes every 60 s and can lag a live status line,
+    so a dialog obscuring the status line for 1–2 ticks keeps the status
+    baseline; after `_STATUS_GRACE_TICKS` consecutive transcript-only ticks the
+    pane re-baselines onto transcript without firing a false reset."""
+    if reading is None:
+        return False
+    prev_entry = last_ctx.get(pane_id)
+    if prev_entry is None:
+        last_ctx[pane_id] = (source, reading, 0)
+        return False
+    prev_source, prev, misses = prev_entry
+    if prev_source != source:
+        if source == "status" or misses + 1 >= _STATUS_GRACE_TICKS:
+            last_ctx[pane_id] = (source, reading, 0)
+        else:
+            last_ctx[pane_id] = (prev_source, prev, misses + 1)
+        return False
+    last_ctx[pane_id] = (source, reading, 0)
+    dropped = reading < prev * _TRANSCRIPT_DROP_RATIO if source == "transcript" else reading < prev
+    if not dropped:
         return False
     detail, text = _compact_or_clear(cwd)
     record("pane", pane_id, "reset", text, detail=detail)
@@ -1044,7 +1106,7 @@ def _heal_tmux_conf() -> None:
         log.warning("tmux plugin declarations drifted; regenerated %s", tmux_persist.owned_conf())
 
 
-def _worker_tick(last_ctx: dict) -> None:
+def _worker_tick(last_ctx: dict[str, tuple[str, int, int]]) -> None:
     """One worker pass. Blocking (tmux + git subprocesses) — run off-loop."""
     panes: list[tuple[dict, dict]] = []
     for w in list_windows():
@@ -1065,7 +1127,28 @@ def _worker_tick(last_ctx: dict) -> None:
                 panes.append((w, {"agent": "antigravity", "screen": content, "started_at": started}))
             continue
         panes.append((w, parsed))
-        _check_reset(w.get("pane_id") or "", w.get("cwd") or "", parsed.get("context_pct"), last_ctx)
+    claude_panes = [(w, p) for w, p in panes if p.get("agent") == "claude"]
+    fallback_samples: dict = {}
+    if any(p.get("context_pct") is None for _, p in claude_panes):
+        try:
+            # Function-level import — usage imports activity; a top-level import
+            # here would be a cycle.
+            from periscope import usage
+
+            claude_ids = [w["pane_id"] for w, _ in claude_panes if w.get("pane_id")]
+            if claude_ids:
+                fallback_samples = usage.pane_cost_pressure(claude_ids)
+        except Exception:
+            log.exception("transcript context fallback failed")
+    for w, parsed in claude_panes:
+        pane_id = w.get("pane_id") or ""
+        ctx_pct = parsed.get("context_pct")
+        if ctx_pct is not None:
+            _check_reset(pane_id, w.get("cwd") or "", ctx_pct, last_ctx, source="status")
+        else:
+            sample = fallback_samples.get(pane_id)
+            cur_ctx = sample.cur_ctx if sample is not None and sample.cur_ctx > 0 else None
+            _check_reset(pane_id, w.get("cwd") or "", cur_ctx, last_ctx, source="transcript")
     # Narrator: one semantic-status pass over the same agent panes.
     try:
         # Function-level import — narrator imports activity; a top-level
@@ -1095,11 +1178,13 @@ def _worker_tick(last_ctx: dict) -> None:
         _heal_tmux_conf()
     except Exception:
         log.exception("tmux conf heal failed")
-    # How far behind origin this checkout is, for the header's update pill.
-    # Self-throttled to hourly; the tick is just a convenient heartbeat.
+    # How far behind origin this checkout is, for the header's update pill,
+    # plus whether HEAD on disk has moved past what this process booted on.
+    # check() is self-throttled to hourly; refresh_checkout() is local-only.
     try:
         from periscope import updater
 
+        updater.refresh_checkout()
         updater.check()
     except Exception:
         log.exception("update check failed")
@@ -1117,7 +1202,7 @@ def _worker_tick(last_ctx: dict) -> None:
 async def run_worker() -> None:
     """Lifespan task: drive _worker_tick every 30s. The blocking tick runs
     in a thread so it never stalls the event loop."""
-    last_ctx: dict = {}
+    last_ctx: dict[str, tuple[str, int, int]] = {}
     while True:
         try:
             await asyncio.to_thread(_worker_tick, last_ctx)

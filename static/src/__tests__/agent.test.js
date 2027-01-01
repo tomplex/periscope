@@ -4,9 +4,14 @@ import { describe, expect, it } from "vitest";
 import { passesFilter } from "../filter.js";
 import { Inspector } from "../inspector/Inspector.jsx";
 import { computeMode, ModeToggle, PaneHeader, TabStrip } from "../split/Detail.jsx";
-import { AGENT_META, paneLabel } from "../util.js";
+import { AGENT_META, paneLabel, splitTarget, targetQuery } from "../util.js";
 
 describe("agent presentation", () => {
+  it("splits targets on the last colon so session names containing colons survive", () => {
+    expect(splitTarget("work:main:12")).toEqual(["work:main", "12"]);
+    expect(targetQuery("work:main:12")).toBe("session=work%3Amain&index=12");
+  });
+
   it("labels null and shell panes safely", () => {
     expect(paneLabel(null)).toBe("shell");
     expect(paneLabel({})).toBe("shell");

@@ -64,7 +64,7 @@ def test_a_reading_older_than_two_headroom_refetches_is_no_reading(monkeypatch, 
 
 def test_an_answer_not_shaped_like_headrooms_is_a_failed_read(monkeypatch, clean_state, caplog):
     # Another program on Headroom's port. A list once made cached_plan_usage
-    # raise on every poll; a string reset reached state.json's wall_spans.
+    # raise on every poll; a string reset breaks the order of the accounts.
     for body in (
         [1],
         "x",
@@ -264,75 +264,6 @@ def test_choose_launch_falls_back_to_default_when_nothing_is_known(monkeypatch, 
     assert usage.choose_launch().account == "default"
     monkeypatch.setattr(usage, "cached_plan_usage", dict)
     assert usage.choose_launch().account == "default"
-
-
-# --- the walls' stretches: when every account was walled, dated -----------
-
-T0 = 1_792_598_400  # on a minute
-DAY = 24 * 3600
-
-
-def test_wall_spans_date_a_landing_to_the_minute_after_the_poll_that_saw_it():
-    assert usage.next_wall_spans([], None, now=T0) == []
-    held = {"since": T0 + 60, "until": T0 + 3600, "holding": True}
-    assert usage.next_wall_spans([], {"until": T0 + 3600}, now=T0 + 10) == [held]
-    # Strictly after: a poll on the minute itself may come after a scene drawn on it.
-    assert usage.next_wall_spans([], {"until": T0 + 3600}, now=T0) == [held]
-
-
-def test_wall_spans_keep_the_landing_and_follow_the_reset_while_the_walls_hold():
-    held = [{"since": T0, "until": T0 + 3600, "holding": True}]
-    assert usage.next_wall_spans(held, {"until": T0 + 7200}, now=T0 + 600) == [
-        {"since": T0, "until": T0 + 7200, "holding": True}
-    ]
-    assert usage.next_wall_spans(held, {"until": None}, now=T0 + 600) == [{"since": T0, "until": None, "holding": True}]
-
-
-def test_wall_spans_keep_the_reset_once_the_next_refresh_drops_the_walls():
-    # launch_policy.walls holds them until a usage refresh past the reset (minutes
-    # later); the stretch ends at the reset all the same.
-    held = [{"since": T0, "until": T0 + 3599, "holding": True}]
-    assert usage.next_wall_spans(held, None, now=T0 + 3600 + 200) == [
-        {"since": T0, "until": T0 + 3599, "holding": False}
-    ]
-
-
-def test_wall_spans_end_walls_dropped_before_their_reset_at_the_minute_after_the_poll():
-    # A model pin changed, an account added: the walls go long before the reset.
-    held = [{"since": T0, "until": T0 + 3600, "holding": True}]
-    assert usage.next_wall_spans(held, None, now=T0 + 130) == [{"since": T0, "until": T0 + 180, "holding": False}]
-    # No walling meter reported a reset: they held until that poll.
-    held = [{"since": T0, "until": None, "holding": True}]
-    assert usage.next_wall_spans(held, None, now=T0 + 130) == [{"since": T0, "until": T0 + 180, "holding": False}]
-
-
-def test_wall_spans_open_a_new_stretch_when_the_walls_land_again():
-    lifted = [{"since": T0, "until": T0 + 600, "holding": False}]
-    assert usage.next_wall_spans(lifted, None, now=T0 + 900) == lifted
-    assert usage.next_wall_spans(lifted, {"until": T0 + 7200}, now=T0 + 900) == [
-        *lifted,
-        {"since": T0 + 960, "until": T0 + 7200, "holding": True},
-    ]
-
-
-def test_wall_spans_keep_a_lifted_stretch_for_a_day_and_a_held_one_for_good():
-    old = {"since": T0 - 2 * DAY, "until": T0 - DAY - 60, "holding": False}
-    recent = {"since": T0 - 3600, "until": T0 - 600, "holding": False}
-    assert usage.next_wall_spans([old, recent], None, now=T0) == [recent]
-    held = {"since": T0 - 9 * DAY, "until": T0 + DAY, "holding": True}
-    assert usage.next_wall_spans([held], {"until": T0 + DAY}, now=T0) == [held]
-
-
-def test_wall_spans_record_each_poll_and_publish_the_stretches(monkeypatch, clean_state):
-    clock = [T0 + 10]
-    monkeypatch.setattr(usage.time, "time", lambda: clock[0])
-    assert usage.wall_spans({"until": T0 + 3599}) == [{"since": T0 + 60, "until": T0 + 3599}]
-    clock[0] = T0 + 300
-    assert usage.wall_spans({"until": T0 + 3599}) == [{"since": T0 + 60, "until": T0 + 3599}]
-    # Past the reset the walls are gone; their stretch isn't.
-    clock[0] = T0 + 3700
-    assert usage.wall_spans(None) == [{"since": T0 + 60, "until": T0 + 3599}]
-    assert store.get_wall_spans() == [{"since": T0 + 60, "until": T0 + 3599, "holding": False}]
 
 
 # --- per-pane cost pressure: transcript readers and the refresh cache -----
@@ -558,3 +489,321 @@ def test_annotate_ignores_shell_panes(monkeypatch):
     views = [{"pane_id": "%1", "agent": None}]
     usage.annotate_cost_pressure(views)
     assert "ctx_class" not in views[0]
+
+
+def test_refresh_cost_into_cache_records_latest_model(tmp_path, monkeypatch):
+    from periscope import turns
+
+    now = time.time()
+    jsonl = tmp_path / "sess.jsonl"
+    jsonl.write_text(
+        "\n".join(
+            [
+                _assistant_line(_iso(now - 600), {"cache_creation_input_tokens": 50_000}, model="claude-opus-4-7"),
+                _assistant_line(_iso(now - 60), {"cache_read_input_tokens": 120_000}, model="claude-sonnet-4-6"),
+            ]
+        )
+        + "\n"
+    )
+    monkeypatch.setattr(turns, "session_id_for_pane", lambda pid: "sess")
+    monkeypatch.setattr(turns, "jsonl_for_session", lambda sid: jsonl)
+    monkeypatch.setattr(usage, "_base_ctx_cache", {})
+    monkeypatch.setattr(usage, "_cost_in_flight", True)
+
+    usage._refresh_cost_into_cache(["%1"])
+
+    assert usage._cost_cache[1]["%1"].model == "claude-sonnet-4-6"
+
+
+def test_annotate_fills_missing_context_pct_and_model_even_on_fresh_session(monkeypatch):
+    """THI-437: a fresh session has debt == 0 so score() returns None, yet
+    context_pct and model must still populate when STATUS_RE left them None."""
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=50_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-opus-4-7"
+            ),
+        },
+    )
+    views = [{"pane_id": "%1", "agent": "claude", "context_pct": None, "model": None}]
+    usage.annotate_cost_pressure(views)
+    assert views[0]["context_pct"] == 5
+    assert views[0]["model"] == "Opus 4.7 (1M context)"
+    assert "ctx_class" not in views[0]
+
+
+def test_annotate_preserves_status_line_context_pct_and_model(monkeypatch):
+    """STATUS_RE always wins when present; transcript is fallback only."""
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=500_000, base_ctx=50_000, pace=2.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+        },
+    )
+    views = [
+        {
+            "pane_id": "%1",
+            "agent": "claude",
+            "context_pct": 24,
+            "model": "Opus 4.7 (1M context)",
+        }
+    ]
+    usage.annotate_cost_pressure(views)
+    assert views[0]["context_pct"] == 24
+    assert views[0]["model"] == "Opus 4.7 (1M context)"
+    assert views[0]["ctx_tokens"] == 500_000
+
+
+def test_annotate_uses_session_model_then_launch_env_for_1m_window(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%2": cost_pressure.CostSample(
+                cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+        },
+    )
+    monkeypatch.setattr(usage.session_status, "pane_models", lambda: {"%1": "sonnet[1m]", "%2": "sonnet[1m]"})
+    views = [
+        # %1 switched away from [1m] via session_model; session_model takes precedence over ANTHROPIC_MODEL
+        {"pane_id": "%1", "agent": "claude", "context_pct": None, "model": None, "session_model": "sonnet"},
+        # %2 has no session_model, so ANTHROPIC_MODEL=sonnet[1m] applies
+        {"pane_id": "%2", "agent": "claude", "context_pct": None, "model": None, "session_model": None},
+    ]
+    usage.annotate_cost_pressure(views)
+    assert (views[0]["context_pct"], views[0]["model"]) == (50, "Sonnet 4.6")
+    assert (views[1]["context_pct"], views[1]["model"]) == (10, "Sonnet 4.6 (1M context)")
+
+
+def test_annotate_never_stamps_non_claude_panes_even_with_stale_cache(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=400_000, base_ctx=50_000, pace=4.0, last_ts=now, model="claude-opus-4-7"
+            ),
+            "%2": cost_pressure.CostSample(
+                cur_ctx=400_000, base_ctx=50_000, pace=4.0, last_ts=now, model="claude-opus-4-7"
+            ),
+            "%3": cost_pressure.CostSample(
+                cur_ctx=400_000, base_ctx=50_000, pace=4.0, last_ts=now, model="claude-opus-4-7"
+            ),
+        },
+    )
+    views = [
+        {"pane_id": "%1", "agent": "claude", "context_pct": None, "model": None},
+        {"pane_id": "%2", "agent": "codex", "context_pct": None, "model": None},
+        {"pane_id": "%3", "agent": None, "context_pct": None, "model": None},
+    ]
+    usage.annotate_cost_pressure(views)
+    assert views[0]["context_pct"] == 40
+    assert views[1]["context_pct"] is None and views[1]["model"] is None and "ctx_class" not in views[1]
+    assert views[2]["context_pct"] is None and views[2]["model"] is None and "ctx_class" not in views[2]
+
+
+def test_refresh_cost_into_cache_keeps_live_claude_panes_missed_by_caller(tmp_path, monkeypatch):
+    """If activity._worker_tick triggers a refresh without a pane whose screen
+    was momentarily obscured, _refresh_cost_into_cache still unions in live
+    Claude panes from pane_claude_pids so it never evicts them for 60s."""
+    from periscope import turns
+
+    now = time.time()
+    jsonl1 = tmp_path / "s1.jsonl"
+    jsonl2 = tmp_path / "s2.jsonl"
+    jsonl1.write_text(
+        _assistant_line(_iso(now - 60), {"cache_read_input_tokens": 120_000}, model="claude-opus-4-7") + "\n"
+    )
+    jsonl2.write_text(
+        _assistant_line(_iso(now - 60), {"cache_read_input_tokens": 250_000}, model="claude-sonnet-4-6") + "\n"
+    )
+    sids = {"%1": "s1", "%2": "s2"}
+    files = {"s1": jsonl1, "s2": jsonl2}
+    monkeypatch.setattr(turns, "session_id_for_pane", sids.get)
+    monkeypatch.setattr(turns, "jsonl_for_session", files.get)
+    monkeypatch.setattr(usage.session_status, "pane_claude_pids", lambda: {"%1": 100, "%2": 200})
+    monkeypatch.setattr(usage, "_base_ctx_cache", {})
+    monkeypatch.setattr(usage, "_cost_in_flight", True)
+
+    # Caller only passed %1 (e.g. %2 was showing a dialog or scrollback)
+    usage._refresh_cost_into_cache(["%1"])
+
+    assert set(usage._cost_cache[1]) == {"%1", "%2"}
+    assert usage._cost_cache[1]["%2"].cur_ctx == 250_000
+
+
+def test_annotate_respects_fresh_session_model_until_post_switch_turn(monkeypatch, clean_state):
+    """Switching models via SessionPickers records set_at; while that switch is
+    newer than the cached transcript's last_ts, v['model'] stays None so
+    modelShown(w) displays session_model instead of snapping back."""
+    sample = cost_pressure.CostSample(
+        cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=1000.0, model="claude-opus-4-7"
+    )
+    monkeypatch.setattr(usage, "pane_cost_pressure", lambda ids: {"%1": sample})
+    clean_state["windows"]["pid1"] = {"session_model": {"value": "sonnet", "claude_pid": 42, "set_at": 1010.0}}
+    view = {
+        "pane_id": "%1",
+        "pid": "pid1",
+        "agent": "claude",
+        "context_pct": None,
+        "model": None,
+        "session_model": "sonnet",
+    }
+
+    usage.annotate_cost_pressure([view])
+    assert view["context_pct"] == 10  # context % still populates
+    assert view["model"] is None  # picker keeps showing session_model="sonnet"
+
+    # Once a post-switch turn lands (last_ts > set_at), transcript model resumes.
+    newer = cost_pressure.CostSample(
+        cur_ctx=110_000, base_ctx=50_000, pace=1.0, last_ts=1020.0, model="claude-sonnet-4-6"
+    )
+    monkeypatch.setattr(usage, "pane_cost_pressure", lambda ids: {"%1": newer})
+    view2 = {
+        "pane_id": "%1",
+        "pid": "pid1",
+        "agent": "claude",
+        "context_pct": None,
+        "model": None,
+        "session_model": "sonnet",
+    }
+    usage.annotate_cost_pressure([view2])
+    assert view2["context_pct"] == 55
+    assert view2["model"] == "Sonnet 4.6"
+    assert view2["ctx_window"] == 200_000
+
+
+def test_annotate_stamps_ctx_window_and_names_it_in_ctx_hint(monkeypatch):
+    """THI-427: annotate_cost_pressure stamps ctx_window (1M vs 200k) and
+    includes the denominator in ctx_hint for both STATUS_RE and fallback panes."""
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=600_000, base_ctx=50_000, pace=8.0, last_ts=now, model="claude-opus-4-7"
+            ),
+            "%2": cost_pressure.CostSample(
+                cur_ctx=180_000, base_ctx=20_000, pace=0.5, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%3": cost_pressure.CostSample(
+                cur_ctx=120_000, base_ctx=40_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%4": cost_pressure.CostSample(
+                cur_ctx=50_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+        },
+    )
+    views = [
+        {"pane_id": "%1", "agent": "claude", "context_pct": 60, "model": "Opus 4.7 (1M context)"},
+        {"pane_id": "%2", "agent": "claude", "context_pct": None, "model": None},
+        {"pane_id": "%3", "agent": "claude", "context_pct": None, "model": None},
+        # Fresh session (debt == 0, no ctx_class/ctx_hint) still gets ctx_window
+        {"pane_id": "%4", "agent": "claude", "context_pct": None, "model": None},
+    ]
+    usage.annotate_cost_pressure(views)
+    assert views[0]["ctx_window"] == 1_000_000
+    assert "600k of a 1M context" in views[0]["ctx_hint"]
+    assert views[1]["ctx_window"] == 200_000
+    assert "180k of a 200k context" in views[1]["ctx_hint"]
+    assert views[2]["ctx_window"] == 200_000
+    assert "(120k of 200k)" in views[2]["ctx_hint"]
+    assert views[3]["ctx_window"] == 200_000
+    assert "ctx_hint" not in views[3]
+
+
+def test_annotate_upgrades_bare_display_model_when_observed_ctx_or_config_proves_1m(monkeypatch):
+    """THI-427 regression: a bare STATUS_RE label (pre-stamped ctx_window=200k
+    or unrecognized custom label) must upgrade to 1M when cur_ctx > 200k or a
+    matching [1m] config applies, while explicit (200k/1M context) tags hold."""
+    now = time.time()
+    monkeypatch.setattr(
+        usage,
+        "pane_cost_pressure",
+        lambda ids: {
+            "%1": cost_pressure.CostSample(
+                cur_ctx=350_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%2": cost_pressure.CostSample(
+                cur_ctx=150_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%3": cost_pressure.CostSample(
+                cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+            "%4": cost_pressure.CostSample(
+                cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-opus-4-7"
+            ),
+            "%5": cost_pressure.CostSample(
+                cur_ctx=100_000, base_ctx=50_000, pace=1.0, last_ts=now, model="claude-sonnet-4-6"
+            ),
+        },
+    )
+    monkeypatch.setattr(usage.session_status, "pane_models", lambda: {"%3": "sonnet[1m]", "%4": "opus[1m]"})
+    views = [
+        # Bare "Sonnet 4.6" pre-stamped with 200k, but observed cur_ctx=350k proves 1M
+        {
+            "pane_id": "%1",
+            "agent": "claude",
+            "context_pct": 35,
+            "model": "Sonnet 4.6",
+            "ctx_window": 200_000,
+        },
+        # Bare "claude-sonnet-4-6" with session_model="sonnet[1m]" and cur_ctx=150k -> 1M
+        {
+            "pane_id": "%2",
+            "agent": "claude",
+            "context_pct": 15,
+            "model": "claude-sonnet-4-6",
+            "session_model": "sonnet[1m]",
+            "ctx_window": 200_000,
+        },
+        # need_fallback=False with unrecognized "custom-proxy" and pane_models returning sonnet[1m]
+        {
+            "pane_id": "%3",
+            "agent": "claude",
+            "context_pct": 10,
+            "model": "custom-proxy",
+            "ctx_window": None,
+        },
+        # Explicit (200k context) with cur_ctx <= 200k stays 200k despite stale Opus 4.7 sample
+        {
+            "pane_id": "%4",
+            "agent": "claude",
+            "context_pct": 50,
+            "model": "Sonnet 4.6 (200k context)",
+            "ctx_window": 200_000,
+        },
+        # Pre-stamped 1M with explicit (1M context) stays 1M despite stale Sonnet sample
+        {
+            "pane_id": "%5",
+            "agent": "claude",
+            "context_pct": 10,
+            "model": "Opus 4.7 (1M context)",
+            "ctx_window": 1_000_000,
+        },
+    ]
+    usage.annotate_cost_pressure(views)
+    assert views[0]["ctx_window"] == 1_000_000
+    assert "350k of a 1M context" in views[0]["ctx_hint"]
+    assert views[1]["ctx_window"] == 1_000_000
+    assert "(150k of 1M)" in views[1]["ctx_hint"]
+    assert views[2]["ctx_window"] == 1_000_000
+    assert "(100k of 1M)" in views[2]["ctx_hint"]
+    assert views[3]["ctx_window"] == 200_000
+    assert "(100k of 200k)" in views[3]["ctx_hint"]
+    assert views[4]["ctx_window"] == 1_000_000
+    assert "(100k of 1M)" in views[4]["ctx_hint"]

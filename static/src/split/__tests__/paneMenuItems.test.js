@@ -21,9 +21,10 @@ describe("paneMenuItems", () => {
     expect(BARE.map((it) => it.id)).toEqual(["rename", "pin", "name", "kill"]);
   });
 
-  it("says Unpin on a pinned tab and checks Freeze name on a frozen one", () => {
-    expect(BARE.find((it) => it.id === "pin").label).toBe("Unpin tab");
-    expect(ALL.find((it) => it.id === "pin").label).toBe("Pin tab");
+  it("says Unpin on a pinned pane and checks Freeze name on a frozen one", () => {
+    expect(BARE.find((it) => it.id === "pin").label).toBe("Unpin pane");
+    expect(ALL.find((it) => it.id === "pin").label).toBe("Pin pane");
+    expect(ALL.find((it) => it.id === "kill").label).toBe("Kill pane");
     expect(BARE.find((it) => it.id === "name").checked).toBe(true);
     expect(ALL.find((it) => it.id === "name").checked).toBe(false);
   });

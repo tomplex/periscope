@@ -148,7 +148,7 @@ export function awaitingReplyByPid(windows, alertItems, dismissedIds = new Set()
 // pane sits waiting), and the rail lists both. A pane waits since the earlier
 // of the server's needs-input stamp (needs_since, which survives a reload) and
 // its oldest unanswered event, the rail's own urgency tier
-// (awaitingReplyByPid). Next's asks (and through them Clawd's bell) and the
+// (awaitingReplyByPid). Next's asks (and through them the critter's line) and the
 // dock badge all count these, so none can disagree with the rail. Map of
 // key -> { row, since, message }; a live row wins over an event row for the
 // same pane, and `message` is the newest unanswered need_human's: the agent's
@@ -183,7 +183,7 @@ export function isCiFailing(w) {
 
 // Why a pane is broken, or null: "api" (an API error) or "ci" (its open PR's
 // checks are red). The blip, its words (notify/copy.js blipReason), Next's one
-// card per PR and Clawd all ask this.
+// card per PR and the critter all ask this.
 export function brokenCause(w) {
   if (w.api_error) return "api";
   if (isCiFailing(w)) return "ci";
@@ -194,18 +194,30 @@ export function brokenCause(w) {
 // stays in Next until it's seen.
 const DONE_FRESH_S = 3600;
 
+// Whether the dashboard cannot currently observe this pane's state — either an
+// agent whose screen/session cannot be read ("unknown") or a capture/build
+// failure ("error"). Shared by paneBlip, Header counts, and Detail header.
+export function isStateUnknown(w) {
+  return w?.state === "unknown" || w?.state === "error";
+}
+
 // What a pane's blip says (DESIGN.md's blips), one word per pane: "asks",
-// "working", "broken", "done", "done-old", "idle" or "shell". `asks` is
-// whether Next lists the pane as asking (waitingPanes): a live question, less
-// a soft one you've opened, or an unanswered need_human, which asks even once
-// the pane has gone idle. A spinner beats broken: an agent retrying after an
-// API error, or fixing its red CI, doesn't need you yet.
+// "working", "broken", "done", "done-old", "unknown", "idle" or "shell".
+// `asks` is whether Next lists the pane as asking (waitingPanes): a live
+// question, less a soft one you've opened, or an unanswered need_human, which
+// asks even once the pane has gone idle. A spinner beats broken: an agent
+// retrying after an API error, or fixing its red CI, doesn't need you yet.
+// An unobservable pane (`state === "unknown"` or `"error"`) never falls
+// through to "idle" or "shell" — "dashboard can't see the agent" is distinct
+// from quiet, while explicit asks / broken signals still keep priority so the
+// rail and Next never disagree.
 export function paneBlip(w, nowS, asks = false) {
-  if (!w.agent) return "shell";
+  if (!w.agent && w.state !== "error") return "shell";
   if (asks) return "asks";
   if (w.state === "working") return "working";
   if (brokenCause(w)) return "broken";
   if (w.state === "done") return nowS - (w.completed_at || 0) < DONE_FRESH_S ? "done" : "done-old";
+  if (isStateUnknown(w)) return "unknown";
   return "idle";
 }
 
@@ -216,7 +228,7 @@ export function paneBlip(w, nowS, asks = false) {
 // (null for broken), which says how opening it behaves
 // (alertFeed.openNextEntry). `w` is null for an event whose pane has closed.
 // `message` is an asking pane's newest need_human (waitingPanes), or a done
-// event's. A PR failing CI is one entry however many panes show it, as Clawd
+// event's. A PR failing CI is one entry however many panes show it, as the critter
 // counts it, opening the pane that speaks for it (prSpeaker); its other panes
 // still show broken in the strip and the tree, and keep their own done news.
 // A pane that sent notify(done) and went back to work keeps its done entry
@@ -266,6 +278,79 @@ function prSpeaker(w) {
 export function nextToOpen(entries, selectedPid, opened) {
   const elsewhere = entries.filter((e) => !e.w || String(e.w.pid) !== String(selectedPid));
   return elsewhere.find((e) => !opened.has(e.key)) || elsewhere[0] || null;
+}
+
+// Which inline control an attention entry offers:
+// - "permission": Allow / Deny (server named a verifiable permission prompt)
+// - "reply": inline reply input (live Claude pane with no blocking dialog:
+//   a need_human event or a soft asked_question)
+// - null: open-only (closed/non-Claude pane, or a blocking non-permission
+//   dialog such as AskUserQuestion where /api/pane/reply always 409s)
+export function cardActionKind(e) {
+  if (e?.kind !== "asks" || !e.w?.pid || e.w.agent !== "claude") return null;
+  if (e.w.pending_permission?.request_id) return "permission";
+  if (e.w.state !== "needs-input" || isSoftQuestion(e.w)) return "reply";
+  return null;
+}
+
+// Step the keyboard attention cursor forward (+1) or backward (-1) across
+// `entries`, wrapping cleanly at both ends. When unset or pointing at an entry
+// that has since left the queue, forward lands on the first entry and backward
+// lands on the last.
+export function stepNextCursor(entries, currentKey, delta) {
+  if (!entries?.length) return null;
+  const idx = currentKey ? entries.findIndex((e) => e.key === currentKey) : -1;
+  if (idx < 0) return delta < 0 ? entries[entries.length - 1].key : entries[0].key;
+  const nextIdx = (idx + delta + entries.length) % entries.length;
+  return entries[nextIdx].key;
+}
+
+export function resolveAttentionEntry(entries, cursorKey) {
+  if (!cursorKey || !entries?.length) return null;
+  return entries.find((e) => e.key === cursorKey) || null;
+}
+
+// Drop "answered" permission entries whose request_id is no longer live on any
+// window (keeping in-flight "allow"/"deny" entries intact) so the status map
+// never grows unbounded across long sessions.
+export function prunedPermActionStatus(statusMap, windows) {
+  const liveIds = new Set(
+    (windows || []).map((w) => w.pending_permission?.request_id).filter(Boolean),
+  );
+  let changed = false;
+  const next = {};
+  for (const [id, state] of Object.entries(statusMap || {})) {
+    if (state === "answered" && !liveIds.has(id)) {
+      changed = true;
+      continue;
+    }
+    next[id] = state;
+  }
+  return changed ? next : statusMap;
+}
+
+// Which entry keyboard `a` approves: when the cursor is set, ONLY that entry
+// (never silently falling through to another pane if it vanished); when no
+// cursor is set, the top entry only if it is a verifiable permission.
+export function permissionTargetFor(entries, cursorKey) {
+  if (!entries?.length) return null;
+  if (cursorKey) {
+    const active = resolveAttentionEntry(entries, cursorKey);
+    return active && cardActionKind(active) === "permission" ? active : null;
+  }
+  return cardActionKind(entries[0]) === "permission" ? entries[0] : null;
+}
+
+// Which entry keyboard `r` focuses for reply: when the cursor is set, ONLY
+// that entry if replyable (never silently jumping to another pane if it
+// vanished); when no cursor is set, the first replyable entry.
+export function replyTargetFor(entries, cursorKey) {
+  if (!entries?.length) return null;
+  if (cursorKey) {
+    const active = resolveAttentionEntry(entries, cursorKey);
+    return active && cardActionKind(active) === "reply" ? active : null;
+  }
+  return entries.find((e) => cardActionKind(e) === "reply") || null;
 }
 
 // Live "working" panes, in /api/state order. A pure mirror of pane state —

@@ -6,6 +6,8 @@ import logging
 import time as _time
 from pathlib import Path
 
+import anthropic
+import httpx
 import pytest
 
 from periscope import activity, narrator
@@ -93,29 +95,45 @@ def test_parse_response_with_name():
 
 def test_parse_response_strips_code_fences():
     out = narrator.parse_response('```json\n{"status": "s", "name": null}\n```')
-    assert out is not None and out.status == "s"
+    assert out.status == "s"
 
 
-def test_parse_response_garbage_returns_none():
-    assert narrator.parse_response("I think the status is...") is None
+def test_parse_response_status_accepted_at_limit():
+    status = "x" * narrator.STATUS_MAX_LEN
+    assert narrator.parse_response(_json.dumps({"status": status})).status == status
 
 
-def test_parse_response_non_dict_json_returns_none():
-    assert narrator.parse_response('["status"]') is None
+def test_parse_response_accepts_a_rail_longer_than_the_prompt_asks_for():
+    rail = "checking the slow refresh log on dev"
+    assert len(rail) > narrator.RAIL_ASKED_LEN
+    assert narrator.parse_response(_json.dumps({"status": "s", "rail": rail})).rail == rail
 
 
-def test_parse_response_missing_status_returns_none():
-    assert narrator.parse_response('{"name": "x"}') is None
+def test_parse_response_accepts_a_status_longer_than_the_prompt_asks_for():
+    # A real Haiku 5.5 answer: it overshoots the asked length now and then.
+    status = "fixing rejected-answer handling in narrator and chasing a dev server traceback"
+    assert len(status) > narrator.STATUS_ASKED_LEN
+    assert narrator.parse_response(_json.dumps({"status": status})).status == status
 
 
-def test_parse_response_overlength_status_returns_none():
-    long = "x" * (narrator.STATUS_MAX_LEN + 1)
-    assert narrator.parse_response(f'{{"status": "{long}", "name": null}}') is None
+@pytest.mark.parametrize(
+    ("raw", "reason"),
+    [
+        ("I think the status is...", "Expecting value"),
+        ('["status"]', "not an object"),
+        ('{"name": "x"}', "no status text"),
+        ('{"status": "  ", "name": "x"}', "no status text"),
+        (_json.dumps({"status": "x" * (narrator.STATUS_MAX_LEN + 1)}), "status has 121 characters"),
+    ],
+)
+def test_parse_response_names_why_it_rejects(raw, reason):
+    with pytest.raises(ValueError, match=reason):
+        narrator.parse_response(raw)
 
 
 def test_parse_response_non_string_name_dropped_status_kept():
     out = narrator.parse_response('{"status": "s", "name": 42}')
-    assert out is not None and out.name is None
+    assert out.name is None
 
 
 def test_parse_response_rail_accepted_at_limit():
@@ -129,7 +147,6 @@ def test_parse_response_rail_over_limit_dropped_status_and_name_kept():
     # the optional garnish, not the meal.
     rail = "x" * (narrator.RAIL_MAX_LEN + 1)
     out = narrator.parse_response(f'{{"status": "s", "rail": "{rail}", "name": "fs-liveness"}}')
-    assert out is not None
     assert out.rail is None
     assert out.status == "s"
     assert out.name == "fs-liveness"
@@ -167,7 +184,7 @@ def test_parse_response_goal_overlength_or_nonstring_dropped_status_kept():
     long = "x" * (narrator.GOAL_MAX_LEN + 1)
     assert narrator.parse_response(f'{{"status": "s", "goal": "{long}", "name": null}}').goal is None
     out = narrator.parse_response('{"status": "s", "goal": 42, "name": null}')
-    assert out is not None and out.goal is None and out.status == "s"
+    assert out.goal is None and out.status == "s"
 
 
 # ---- update_arc / load_arc ----
@@ -344,7 +361,7 @@ def test_build_narrator_prompt_carries_all_signals():
     assert "/repo" in p
     assert "implement liveness check" in p
     assert "Edit anthology/liveness.py" in p
-    assert str(narrator.STATUS_MAX_LEN) in p  # status length rule in-prompt
+    assert str(narrator.STATUS_ASKED_LEN) in p  # status length rule in-prompt
     assert '"name"' in p  # name-the-goal contract
     assert "JSON" in p
 
@@ -359,7 +376,7 @@ def test_build_narrator_prompt_omits_empty_sections():
 def test_build_narrator_prompt_includes_rail_rules():
     p = narrator.build_narrator_prompt(window_name="f2-post-deploy", branch=None, pr=None, cwd="/repo", signals={})
     assert '"rail"' in p  # in the return-shape line
-    assert str(narrator.RAIL_MAX_LEN) in p  # length rule in-prompt
+    assert str(narrator.RAIL_ASKED_LEN) in p  # length rule in-prompt
     # The no-overlap rule must reference the CURRENT name inline (in the
     # rules block, i.e. before the `current_name:` data line), not speak
     # abstractly about "the window name".
@@ -690,14 +707,19 @@ def test_tick_haiku_exception_keeps_previous_row(tick_env):
     assert activity.get_pane_status("%1").status == before.status
 
 
-def test_tick_garbage_response_keeps_previous_row(tick_env):
+def test_tick_garbage_response_keeps_previous_row(tick_env, caplog):
     narrator.tick([_pane()])
     tick_env["jsonl"].write_text(tick_env["jsonl"].read_text() + "x" * 100)
     row = activity.get_pane_status("%1")
     activity.upsert_pane_status(activity.PaneStatusRow(**{**row.__dict__, "generated_at": 1}))
-    tick_env["response"] = "not json at all"
+    tick_env["response"] = "not json at all" + "." * 300 + "END"
     narrator.tick([_pane()])
     assert activity.get_pane_status("%1").status == "fixing flaky reconcile test"
+    assert (
+        "rejected the answer for %1 (Expecting value: line 1 column 1 (char 0); 318 characters: 'not json"
+        in caplog.text
+    )
+    assert "END" not in caplog.text
 
 
 def test_tick_external_rename_starts_cooldown_instead_of_renaming(tick_env):
@@ -924,6 +946,25 @@ def test_tick_scan_failure_on_one_pane_doesnt_starve_others(tick_env, monkeypatc
     assert len(tick_env["haiku_calls"]) == 1
     assert activity.get_pane_status("%1") is None
     assert activity.get_pane_status("%2") is not None
+
+
+def test_tick_stops_for_good_when_the_api_rejects_the_key(tick_env, monkeypatch, caplog):
+    calls = []
+
+    def reject(prompt):
+        calls.append(prompt)
+        response = httpx.Response(401, request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+        raise anthropic.AuthenticationError("invalid x-api-key", response=response, body=None)
+
+    monkeypatch.setattr(narrator, "claude_complete", reject)
+    (tick_env["jsonl"].parent / "sid-b.jsonl").write_text("{}\n")
+    tick_env["set_session"]("%2", "sid-b")
+    panes = [_pane(), _pane(pane_id="%2", index=2)]
+    with caplog.at_level(logging.INFO, logger="periscope"):
+        narrator.tick(panes)
+        narrator.tick(panes)
+    assert len(calls) == 1
+    assert [r.exc_info for r in caplog.records if "narrator" in r.message] == [None]
 
 
 def test_tick_disabled_makes_no_calls(tick_env, monkeypatch):

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, sonarRows, trackKind, trackLabel } from "../railTree.js";
+import {
+  mergeLiveAndPrefs, paneChip, reorderTrackTabs, reviewRowsByTrack, sonarRows, trackKind, trackLabel, visibleTrackRows,
+} from "../railTree.js";
 
 // Window factory. `track_id` is the backend-resolved grouping authority
 // (always present — repo-default fallback guarantees a value). `branch` is
@@ -263,5 +265,102 @@ describe("reviewRowsByTrack", () => {
   it("skips rows without a walkthrough and repos with no window", () => {
     const out = reviewRowsByTrack(["tk_b"], { tk_b: ["p2"] }, windowsByPid, rows);
     expect(out).toEqual({ tk_b: { "feat/a": [rows[0]] } });
+  });
+});
+
+describe("visibleTrackRows", () => {
+  const byPid = (list) => Object.fromEntries(list.map((w) => [w.pid, w]));
+
+  it("omits hidden pids and flattens a cluster left with a single pane", () => {
+    const wins = [
+      win({ pid: "a", branch: "master" }),
+      win({ pid: "c", branch: "master" }),
+      win({ pid: "b", branch: "feat-x" }),
+    ];
+    // With nothing hidden, master clusters.
+    expect(visibleTrackRows(["a", "c", "b"], byPid(wins), new Set())).toEqual([
+      { branch: "master", pids: ["a", "c"] },
+      { pid: "b", branch: "feat-x" },
+    ]);
+    // Hoisting `c` leaves one pane per branch -> both render flat.
+    expect(visibleTrackRows(["a", "c", "b"], byPid(wins), new Set(["c"]))).toEqual([
+      { pid: "a", branch: "master" },
+      { pid: "b", branch: "feat-x" },
+    ]);
+  });
+
+  it("flattens when hoisting leaves only one branch in the track", () => {
+    const wins = [
+      win({ pid: "a", branch: "master" }),
+      win({ pid: "c", branch: "master" }),
+      win({ pid: "b", branch: "feat-x" }),
+    ];
+    expect(visibleTrackRows(["a", "c", "b"], byPid(wins), new Set(["b"]))).toEqual([
+      { pid: "a", branch: "master" },
+      { pid: "c", branch: "master" },
+    ]);
+  });
+
+  it("keeps a cluster when at least two panes on its branch remain alongside another branch", () => {
+    const wins = [
+      win({ pid: "a", branch: "master" }),
+      win({ pid: "c", branch: "master" }),
+      win({ pid: "d", branch: "master" }),
+      win({ pid: "b", branch: "feat-x" }),
+    ];
+    expect(visibleTrackRows(["a", "c", "d", "b"], byPid(wins), new Set(["c"]))).toEqual([
+      { branch: "master", pids: ["a", "d"] },
+      { pid: "b", branch: "feat-x" },
+    ]);
+  });
+
+  it("returns empty when every tab of the track is hidden", () => {
+    const wins = [win({ pid: "a", branch: "master" })];
+    expect(visibleTrackRows(["a"], byPid(wins), new Set(["a"]))).toEqual([]);
+  });
+});
+
+describe("reorderTrackTabs", () => {
+  it("carries a hoisted branch-mate when dragging a flat pane past another branch so mergeLiveAndPrefs keeps the drop", () => {
+    const wins = [
+      win({ pid: "a", track_id: "tk_a", branch: "feat/a" }),
+      win({ pid: "b", track_id: "tk_a", branch: "feat/a" }),
+      win({ pid: "c", track_id: "tk_a", branch: "feat/b" }),
+    ];
+    const branchOf = { a: "feat/a", b: "feat/a", c: "feat/b" };
+    const hoisted = new Set(["a"]);
+
+    // Drag `b` after `c` while `a` (same branch as `b`) is hoisted.
+    const nextOrder = reorderTrackTabs(["a", "b", "c"], "b", "c", true, branchOf, hoisted);
+    expect(nextOrder).toEqual(["c", "a", "b"]);
+
+    // Re-merging with the saved pref must keep `c` before `b` (not snap back).
+    const merged = mergeLiveAndPrefs(wins, [], [], { tabsByTrack: { tk_a: nextOrder } });
+    expect(merged.tabsByTrack.tk_a).toEqual(["c", "a", "b"]);
+    const byPid = Object.fromEntries(wins.map((w) => [w.pid, w]));
+    expect(visibleTrackRows(merged.tabsByTrack.tk_a, byPid, hoisted).map((r) => r.pid)).toEqual(["c", "b"]);
+  });
+
+  it("lands before a target's preceding hoisted branch-mate when dropping before the target", () => {
+    const wins = [
+      win({ pid: "a", track_id: "tk_a", branch: "feat/a" }),
+      win({ pid: "b", track_id: "tk_a", branch: "feat/a" }),
+      win({ pid: "c", track_id: "tk_a", branch: "feat/b" }),
+    ];
+    const branchOf = { a: "feat/a", b: "feat/a", c: "feat/b" };
+    const hoisted = new Set(["a"]);
+
+    // Drag `c` before `b` while `a` (feat/a) precedes `b`.
+    const nextOrder = reorderTrackTabs(["a", "b", "c"], "c", "b", false, branchOf, hoisted);
+    expect(nextOrder).toEqual(["c", "a", "b"]);
+
+    const merged = mergeLiveAndPrefs(wins, [], [], { tabsByTrack: { tk_a: nextOrder } });
+    expect(merged.tabsByTrack.tk_a).toEqual(["c", "a", "b"]);
+  });
+
+  it("reorders within the same real branch without moving other branches", () => {
+    const branchOf = { a: "feat/a", b: "feat/a", c: "feat/b" };
+    expect(reorderTrackTabs(["a", "b", "c"], "a", "b", true, branchOf, new Set())).toEqual(["b", "a", "c"]);
+    expect(reorderTrackTabs(["a", "b", "c"], "b", "a", false, branchOf, new Set())).toEqual(["b", "a", "c"]);
   });
 });

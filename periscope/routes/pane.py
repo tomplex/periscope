@@ -8,9 +8,10 @@ Mostly an aggregator over already-cached subsystems.
 import os
 import re
 import time
+import uuid
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from periscope import config
@@ -30,7 +31,7 @@ from periscope.session_status import pane_claude_pids, session_state_for
 from periscope.store import get_window, linear_team_keys, set_window_fields
 from periscope.tabs import activate_tab, close_tab, open_tab
 from periscope.tmux import _ANSI_SGR_RE, capture, pane_meta, tmux, window_identity
-from periscope.turns import get_turns_for_pane, session_id_for_pane
+from periscope.turns import get_turns_for_pane, session_id_for_pane, session_work
 
 router = APIRouter()
 
@@ -141,14 +142,23 @@ def pane(session: str, index: int, lines: int = 200):
     }
 
 
+@router.get("/api/pane/work")
+def pane_work(session_id: uuid.UUID):  # a UUID, because it becomes a file pattern
+    """What a Claude session does now, for the critter. The page asks every
+    second, so this reads files only and starts no process."""
+    return {"work": session_work(str(session_id))}
+
+
 @router.get("/api/pane/turns")
-def pane_turns(session: str, index: int):
-    """Structured turn transcript for a Claude pane. Full message list per call
-    (the client reconciles by uuid). Resolves the pane's SPECIFIC Claude session
-    (not just newest-in-cwd — many panes share a cwd). Returns {turns: null} when
-    the pane has no live transcript. Session/index are query params so
-    slash-bearing session names don't collide with path routing (invariant 6)."""
-    out = get_turns_for_pane(session, index)
+def pane_turns(session: str, index: int, held_session: str = "", read_to: int = Query(0, ge=0)):
+    """Structured turn transcript for a Claude pane. The page polls it, so it
+    sends back the `session_id` and `read_to` of the last reply and gets only
+    what is new (get_turns_for_pane): a long transcript is several MB. Resolves
+    the pane's SPECIFIC Claude session (not just newest-in-cwd — many panes share
+    a cwd). Returns {turns: null} when the pane has no live transcript.
+    Session/index are query params so slash-bearing session names don't collide
+    with path routing (invariant 6)."""
+    out = get_turns_for_pane(session, index, held_session, read_to)
     return out if out is not None else {"turns": None}
 
 
@@ -312,8 +322,9 @@ def pane_session_setting(pid: str, setting: Literal["model", "effort"], value: s
     if not window:
         raise HTTPException(404, f"no live pane for pid {pid!r}")
     target = f"{window['session']}:{window['index']}"
+    addr = pane_id or target
     try:
-        raw = capture(target)
+        raw = capture(addr)
         parsed = parse_pane(raw)
     except Exception as e:
         raise HTTPException(500, f"could not read the pane: {e}") from e
@@ -333,8 +344,8 @@ def pane_session_setting(pid: str, setting: Literal["model", "effort"], value: s
         raise HTTPException(409, "the pane has unsent text in its input box")
     command = f"/{setting} {arg}"
     baseline = _plain_rows(raw).count(f"❯ {command}")
-    _send_to_target(target, command, ["Enter"])
-    outcome, message = _command_outcome(target, setting, command, baseline)
+    _send_to_target(target, command, ["Enter"], address=pane_id)
+    outcome, message = _command_outcome(addr, setting, command, baseline)
     if outcome == "refused":
         raise HTTPException(409, f"Claude refused {command}: {message}")
     if outcome == "applied":
@@ -344,5 +355,10 @@ def pane_session_setting(pid: str, setting: Literal["model", "effort"], value: s
         # can never match it and the pick would show as applied but never land.
         claude_pid = pane_claude_pids().get(pane_id)
         if rpid and claude_pid:
-            set_window_fields(rpid, **{f"session_{setting}": {"value": value.strip(), "claude_pid": claude_pid}})
+            entry: dict = {"value": value.strip(), "claude_pid": claude_pid}
+            if setting == "model":
+                # Lets usage.annotate_cost_pressure avoid snapping SessionPickers
+                # back to a pre-switch transcript model until a post-switch turn lands.
+                entry["set_at"] = time.time()
+            set_window_fields(rpid, **{f"session_{setting}": entry})
     return {"ok": True, "pid": rpid or pid, "sent": command, "result": outcome, "message": message}

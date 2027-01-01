@@ -30,6 +30,7 @@ export function PanelToggles() {
         type="button"
         class="filter-btn is-action panel-toggle"
         aria-pressed={rail}
+        aria-label={`${rail ? "Hide" : "Show"} the navigator`}
         title={`${rail ? "Hide" : "Show"} the navigator (⌘B)`}
         onClick={() => togglePanel("rail")}
       >
@@ -39,6 +40,7 @@ export function PanelToggles() {
         type="button"
         class="filter-btn is-action panel-toggle"
         aria-pressed={side}
+        aria-label={`${side ? "Hide" : "Show"} the context column`}
         title={`${side ? "Hide" : "Show"} the context column (⌥⌘B)`}
         onClick={() => togglePanel("side")}
       >

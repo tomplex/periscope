@@ -119,6 +119,15 @@ mid-request), so the two outcomes are read differently: success = the server
 dies, the connection banner shows, and the next poll carries `behind: 0`;
 failure = the server is still alive and `/api/update/status` has the log tail.
 
+**The restart prompt follows releases too.** When HEAD moves under the running
+server, `refresh_checkout()` sets `restart_pending` only if HEAD is on another
+release than the running code. The pill and the critter read that field. A
+`git pull` of unreleased commits does not prompt, because on a checkout that
+follows `main` each merge would prompt again. Settings' version line reads HEAD
+directly (`version()`), so it shows "restart pending" and its Restart button
+for unreleased commits also. Until that restart, the browser can load a new
+`static/dist/app.js` that talks to the old Python.
+
 Both `check()` (worker-gated) and `start()` (explicitly gated) are prod-only. A
 dev instance runs from a worktree on a feature branch, where a fast-forward
 would fail or land a release over work in progress; `POST /api/update` 409s

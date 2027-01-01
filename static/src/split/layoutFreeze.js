@@ -25,21 +25,46 @@ import { useEffect, useRef } from "preact/hooks";
 // nothing between them has to re-render to pass them down.
 const pointerInside = signal(false);
 const focusInside = signal(false);
+// The latched container (<Rail> or <BlipColumn>) that last received focus, so
+// focusInside self-heals if a focused control is disabled or unmounted without
+// delivering a focusout event.
+let focusRoot = null;
+
+function isFocusLatched() {
+  if (!focusInside.value) return false;
+  if (!focusRoot || typeof document === "undefined") return true;
+  return focusRoot.isConnected && focusRoot.contains(document.activeElement);
+}
 
 // The latch's handlers, spread on <Rail> and the lean layout's <BlipColumn>.
 // Only :focus-visible counts, so a button a mouse click focused doesn't keep
 // the list held once the pointer leaves.
 export const freezeLatch = {
   onMouseEnter: () => { pointerInside.value = true; },
-  onMouseLeave: () => { pointerInside.value = false; },
-  onFocusIn: (e) => { focusInside.value = e.target.matches(":focus-visible"); },
-  onFocusOut: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) focusInside.value = false; },
+  onMouseLeave: () => {
+    pointerInside.value = false;
+    if (focusInside.value && !isFocusLatched()) {
+      focusRoot = null;
+      focusInside.value = false;
+    }
+  },
+  onFocusIn: (e) => {
+    const visible = e.target.matches(":focus-visible");
+    focusRoot = visible ? e.currentTarget : null;
+    focusInside.value = visible;
+  },
+  onFocusOut: (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      focusRoot = null;
+      focusInside.value = false;
+    }
+  },
 };
 
-// Bumped when you act on what Next lists, wherever from: opening an entry (its
-// card, ⌘J) or dismissing one (its ×, a banner's Mark seen). That is a user
-// action, so a held list lets its pending changes through at once rather than
-// keep showing the card you just acted on.
+// Bumped when you act on a held list, wherever from: opening a Next entry (its
+// card, ⌘J), dismissing one (its ×, a banner's Mark seen), or closing a pane
+// (its ×). That is a user action, so a held list lets its pending changes
+// through at once rather than keep showing the row or tile you just acted on.
 export const freezeReleases = signal(0);
 export function releaseFreeze() {
   freezeReleases.value += 1;
@@ -50,7 +75,8 @@ export function releaseFreeze() {
 // releaseFreeze.
 // { rows, stale }.
 export function useFrozenRows(liveRows, identity = (r) => r.key) {
-  const frozen = pointerInside.value || focusInside.value;
+  const focusStale = focusInside.value && !isFocusLatched();
+  const frozen = pointerInside.value || (focusInside.value && !focusStale);
   const held = useRef(null);
   const release = useRef(freezeReleases.value);
   if (release.current !== freezeReleases.value) {
@@ -60,6 +86,10 @@ export function useFrozenRows(liveRows, identity = (r) => r.key) {
   // Capture the live set whenever we're thawed; that snapshot is what the next
   // freeze holds. No dep array — cheap, and it must track every render.
   useEffect(() => {
+    if (focusStale) {
+      focusRoot = null;
+      focusInside.value = false;
+    }
     if (!frozen) held.current = liveRows;
   });
   return {

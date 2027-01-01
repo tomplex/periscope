@@ -25,9 +25,8 @@ def _no_plan_usage_refresh(monkeypatch):
     cached_plan_usage() is reachable from any path that builds /api/state and,
     when a read is due, fires _bg("headroom-usage", ...): a real HTTP call to
     the developer's running Headroom, whose live meters would then steer
-    routing in unrelated tests. Patching one call site isn't enough —
-    routes.state holds its own binding — so the guard is a no-op usage._bg,
-    which covers the sibling pane-cost thread too. Tests that exercise
+    routing in unrelated tests. A no-op usage._bg covers the sibling pane-cost
+    thread too. Tests that exercise
     spawning monkeypatch _bg themselves, which overrides this; the fresh
     containers keep per-test state out of the module globals."""
     try:
@@ -36,6 +35,8 @@ def _no_plan_usage_refresh(monkeypatch):
         return
     monkeypatch.setattr(usage, "_headroom", {"next_at": 0.0, "data": None, "fails": 0, "missing": []})
     monkeypatch.setattr(usage, "_bg", lambda *a, **kw: None, raising=False)
+    monkeypatch.setattr(usage, "_usage_cache", (0.0, {"available": False}), raising=False)
+    monkeypatch.setattr(usage, "_usage_in_flight", False, raising=False)
     monkeypatch.setattr(usage, "_cost_cache", (0.0, {}), raising=False)
     monkeypatch.setattr(usage, "_cost_in_flight", False, raising=False)
     monkeypatch.setattr(usage, "_base_ctx_cache", {}, raising=False)
@@ -70,6 +71,8 @@ def _no_live_session_scan(monkeypatch):
     # pane_config_dirs' 15s TTL outlives a test — a populated cache would bleed
     # one test's pane->config-dir map into every later view build.
     monkeypatch.setattr(session_status, "_config_dirs_cache", None, raising=False)
+    # pane_which would ask the real tmux for its PATH: search the test's own PATH.
+    monkeypatch.setattr(session_status, "_panes_path_cache", (math.inf, os.environ.get("PATH", "")), raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -93,6 +96,14 @@ def _no_gh_token(monkeypatch):
     from periscope import gh
 
     monkeypatch.setattr(gh, "_token_cache", (0.0, math.inf, None))
+
+
+@pytest.fixture(autouse=True)
+def _no_live_tmux_probe(monkeypatch):
+    """Keep /api/state's empty-window tmux liveness probe off the real server."""
+    from periscope.routes import state as state_route
+
+    monkeypatch.setattr(state_route, "tmux_server_status", lambda: "running")
 
 
 @pytest.fixture(autouse=True)
@@ -154,13 +165,15 @@ def _isolate_activity_db(tmp_path, monkeypatch):
     it. This autouse guard redirects every test to a per-test temp DB and resets
     the cached connection unconditionally. `fresh_activity_db` still layers its
     own redirect on top for tests that want the module handle."""
-    from periscope import activity, config
+    from periscope import activity, config, window_view
 
     monkeypatch.setattr(config, "ACTIVITY_DB", tmp_path / "autouse-activity.db")
     activity._CONN = None
     activity._git_cache.clear()
     activity._git_fetching.clear()
+    window_view._reset_permission_state()
     yield
+    window_view._reset_permission_state()
     # Close under _LOCK so a leaked in-flight write doesn't use-after-free the
     # connection mid-close (the documented CPython 3.14 sqlite segfault).
     with activity._LOCK:
@@ -300,15 +313,26 @@ def clean_state(tmp_xdg_home, monkeypatch):
     return fresh
 
 
+def kill_tmux_test_server(sock):
+    # In an agent's sandbox that denies socket connections, `new-session` still
+    # starts a server, but `kill-server` cannot reach it.
+    if subprocess.run(["tmux", "-L", sock, "kill-server"], capture_output=True).returncode:
+        subprocess.run(["pkill", "-f", f"tmux -L {sock}"])
+
+
 @pytest.fixture
 def tmux_test_server(monkeypatch):
-    """Isolated tmux server (-L) + a harmless CLAUDE_EXEC stub, so spawns
-    don't touch the default server or launch real Claude."""
+    """Isolated tmux server (-L) with no user config (-f /dev/null) + a
+    harmless CLAUDE_EXEC stub, so spawns don't touch the default server,
+    run user plugins (TPM / continuum), or launch real Claude."""
     sock = f"periscope-open-test-{uuid.uuid4().hex[:8]}"
     monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", sock)
+    monkeypatch.setenv("PERISCOPE_TMUX_CONFIG", "/dev/null")
     monkeypatch.setenv("PERISCOPE_CLAUDE_EXEC", "cat")  # sits on stdin; window stays alive
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.delenv("TMUX_PANE", raising=False)
     yield sock
-    subprocess.run(["tmux", "-L", sock, "kill-server"], capture_output=True)
+    kill_tmux_test_server(sock)
 
 
 @pytest.fixture

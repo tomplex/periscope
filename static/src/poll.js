@@ -3,36 +3,45 @@
 // to every tab). The REST /api/state endpoint stays as the fallback when the
 // socket is down and as the one-shot forced refresh `poll()`.
 //
-// Writes the transient signals (`windows`, `projects`, `usage`) and selects the
+// Writes the transient signals (`windows`, `projects`) and selects the
 // pane another app asks for (POST /api/select); never commits while a rename or
 // drag is in flight (`editingTarget` / `dragState`) — that preserves the user's
-// in-flight input. Connection-banner shows at ≥2 consecutive REST failures
-// (≈6s); a WS drop alone doesn't trip it because the REST fallback keeps data
-// flowing.
+// in-flight input. First poll failure enters the quiet "reconnecting" state
+// (ConnectionCue); ≥2 consecutive failures escalate to #connection-banner
+// (≈6s). A WS drop alone doesn't trip either while the REST fallback succeeds.
 
 import { selectToApply } from "./select.js";
 import { selectPane } from "./split/alertFeed.js";
+import { formatFreshness } from "./util.js";
 import {
   accounts,
   alerts,
   buildStats,
+  closedPanes,
+  connectionState,
   dragState,
   editingTarget,
   editor as editorSignal,
+  installedAgents,
+  lastStateAt,
   launchDefault,
+  linearTeamKeys,
   moveTargets,
   projects,
   resources,
   reviews,
   spawnAccount,
+  spawnAgent,
+  spawnAgentEffort,
+  spawnAgentModel,
   spawnEffort,
   spawnModel,
   stateSeq,
   syncTabsFromWindows,
+  tmuxLastSaveAt,
+  tmuxRunning,
   tracks,
   updateInfo,
-  usage,
-  wallSpans,
   walls,
   windows,
   workspaces,
@@ -41,18 +50,39 @@ import {
 const POLL_MS = 3000;
 const WS_RETRY_MS = 2000;
 
-// Consecutive failed REST polls. Banner shows at ≥2 to avoid flicker on a
-// single transient hiccup.
+// Consecutive failed polls: 1 → quiet "reconnecting…" cue (ConnectionCue);
+// ≥2 → #connection-banner ("disconnected").
 let consecutivePollFails = 0;
+
+// 1s ticker keeping #connection-banner's freshness tooltip live while
+// disconnected. Owned here alongside every other mutation of #connection-banner.
+let bannerTimer = null;
 
 // The `at` of the last select request this tab applied (select.js).
 let lastSelectAt = null;
 
 function bannerEl() {
-  return document.getElementById("connection-banner");
+  return typeof document === "undefined" ? null : document.getElementById("connection-banner");
 }
 
-function applyState(data) {
+function syncBannerTitle() {
+  const b = bannerEl();
+  if (b) b.title = formatFreshness(lastStateAt.value);
+}
+
+function startBannerTick() {
+  if (bannerTimer) return;
+  bannerTimer = setInterval(syncBannerTitle, 1000);
+}
+
+function stopBannerTick() {
+  if (bannerTimer) {
+    clearInterval(bannerTimer);
+    bannerTimer = null;
+  }
+}
+
+export function applyState(data) {
   // finally bumps stateSeq after every applied state, including the early
   // returns below (mid-rename / mid-drag): a consumer that must see one
   // consistent snapshot per pass (the notify feed) watches only stateSeq and
@@ -67,12 +97,12 @@ function applyState(data) {
     if (editingTarget.value) return;
     if (dragState.value) return;
     windows.value = data.windows || [];
+    tmuxRunning.value = data.tmux_running !== false;
+    tmuxLastSaveAt.value = data.tmux_last_save_at ?? null;
     projects.value = data.projects || [];
     workspaces.value = data.workspaces || [];
     tracks.value = data.tracks || [];
     syncTabsFromWindows(windows.value);
-    // Headroom's readings per Claude account; the mascot's mood reads them.
-    usage.value = data.usage_plan || null;
     updateInfo.value = data.update || null;
     resources.value = data.resources || null;
     buildStats.value = data.build_stats || null;
@@ -81,10 +111,14 @@ function applyState(data) {
     spawnAccount.value = data.spawn_account || null;
     spawnModel.value = data.spawn_model || null;
     spawnEffort.value = data.spawn_effort || null;
+    spawnAgent.value = data.spawn_agent || null;
+    spawnAgentModel.value = data.spawn_agent_model || null;
+    spawnAgentEffort.value = data.spawn_agent_effort || null;
     launchDefault.value = data.launch_default || null;
+    installedAgents.value = data.installed_agents || null;
     walls.value = data.walls || null;
-    wallSpans.value = data.wall_spans || [];
     editorSignal.value = data.editor || "";
+    linearTeamKeys.value = data.linear_team_keys || [];
     // Another app asked for a pane (POST /api/select): select it as a rail click does.
     const pick = selectToApply(data.select, lastSelectAt, Date.now(), windows.value);
     lastSelectAt = pick.lastAt;
@@ -95,24 +129,50 @@ function applyState(data) {
 }
 
 function markOk() {
-  if (consecutivePollFails > 0) {
+  lastStateAt.value = Date.now();
+  if (consecutivePollFails > 0 || connectionState.value !== "ok") {
     consecutivePollFails = 0;
+    connectionState.value = "ok";
+    stopBannerTick();
     const b = bannerEl();
-    if (b) b.hidden = true;
-    document.body.classList.remove("disconnected");
+    if (b) {
+      b.hidden = true;
+      b.removeAttribute("title");
+    }
+    if (typeof document !== "undefined") document.body?.classList.remove("disconnected");
   }
 }
 
 function markFail(msg) {
   consecutivePollFails += 1;
   if (consecutivePollFails >= 2) {
+    connectionState.value = "disconnected";
     const b = bannerEl();
-    if (b) b.hidden = false;
-    document.body.classList.add("disconnected");
+    if (b) {
+      b.hidden = false;
+      b.title = formatFreshness(lastStateAt.value);
+    }
+    startBannerTick();
+    if (typeof document !== "undefined") document.body?.classList.add("disconnected");
+  } else {
+    connectionState.value = "reconnecting";
   }
-  // The top bar no longer carries a status line; the banner above covers a
-  // lost connection, and the detail stays reachable in the console.
   if (msg) console.warn("[periscope]", msg);
+}
+
+// Test helper: clear module-local failure counters and transport signals.
+export function resetPollState() {
+  consecutivePollFails = 0;
+  lastSelectAt = null;
+  stopBannerTick();
+  connectionState.value = "ok";
+  lastStateAt.value = null;
+  const b = bannerEl();
+  if (b) {
+    b.hidden = true;
+    b.removeAttribute("title");
+  }
+  if (typeof document !== "undefined") document.body?.classList.remove("disconnected");
 }
 
 // One-shot REST refresh. Kept for the forced-refresh path and used as the
@@ -155,37 +215,54 @@ function stopFallbackPoll() {
   }
 }
 
-const REVIEWS_MS = 10000;
-let reviewsTimer = null;
-let reviewsReq = 0;
+// Chained low-frequency JSON poller for convenience feeds (/api/reviews,
+// /api/closed). Out-of-order responses drop via a monotonic request id, and a
+// failure keeps the last good value — never worth a connection banner.
+function makePoller({ url, intervalMs, write }) {
+  let timer = null;
+  let req = 0;
 
-// Refresh the review queue. Out-of-order responses are dropped (monotonic
-// request id) and a failure keeps the last good rows — the queue is a
-// convenience view, never worth a banner.
-export async function refreshReviews() {
-  const id = ++reviewsReq;
-  try {
-    const res = await fetch("/api/reviews");
-    if (!res.ok) return;
-    const data = await res.json();
-    if (id === reviewsReq) reviews.value = data.rows || [];
-  } catch {}
-}
-
-function startReviewsLoop() {
-  if (reviewsTimer) return;
-  const tick = async () => {
-    await refreshReviews();
-    if (reviewsTimer !== null) reviewsTimer = setTimeout(tick, REVIEWS_MS);
-  };
-  reviewsTimer = setTimeout(tick, 0);
-}
-function stopReviewsLoop() {
-  if (reviewsTimer) {
-    clearTimeout(reviewsTimer);
-    reviewsTimer = null;
+  async function refresh() {
+    const id = ++req;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (id === req) write(data);
+    } catch {}
   }
+
+  function start() {
+    if (timer) return;
+    const tick = async () => {
+      await refresh();
+      if (timer !== null) timer = setTimeout(tick, intervalMs);
+    };
+    timer = setTimeout(tick, 0);
+  }
+
+  function stop() {
+    clearTimeout(timer);
+    timer = null;
+  }
+
+  return { refresh, start, stop };
 }
+
+const reviewsPoller = makePoller({
+  url: "/api/reviews",
+  intervalMs: 10000,
+  write: (data) => { reviews.value = data.rows || []; },
+});
+
+const closedPoller = makePoller({
+  url: "/api/closed",
+  intervalMs: 30000,
+  write: (data) => { closedPanes.value = Array.isArray(data) ? data : []; },
+});
+
+export const refreshReviews = reviewsPoller.refresh;
+export const refreshClosedPanes = closedPoller.refresh;
 
 function connectWs() {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -226,10 +303,12 @@ export function startPolling() {
   started = true;
   stopped = false;
   connectWs();
-  startReviewsLoop();
+  reviewsPoller.start();
+  closedPoller.start();
   return () => {
     stopped = true;
-    stopReviewsLoop();
+    reviewsPoller.stop();
+    closedPoller.stop();
     started = false;
     if (ws) {
       try {
@@ -238,6 +317,7 @@ export function startPolling() {
       ws = null;
     }
     stopFallbackPoll();
+    stopBannerTick();
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;

@@ -42,6 +42,27 @@ def test_post_conflicts_when_already_running(client, mocker):
     assert r.status_code == 409
 
 
+def test_post_restart_starts_restart(client, mocker):
+    restart = mocker.patch("periscope.updater.restart")
+    r = client.post("/api/update/restart")
+    assert r.status_code == 200
+    assert r.json()["ok"] is True
+    restart.assert_called_once()
+
+
+def test_post_restart_conflicts_on_dev_instance(client, mocker):
+    mocker.patch("periscope.updater.restart", side_effect=RuntimeError("restart is prod-only (this is a dev instance)"))
+    r = client.post("/api/update/restart")
+    assert r.status_code == 409
+    assert "prod-only" in r.json()["detail"]
+
+
+def test_post_restart_conflicts_when_already_running(client, mocker):
+    mocker.patch("periscope.updater.restart", side_effect=RuntimeError("an update is already running"))
+    r = client.post("/api/update/restart")
+    assert r.status_code == 409
+
+
 def test_state_carries_update_summary(client, mocker):
     """The nag rides /api/state so the header pill needs no extra request."""
     mocker.patch("periscope.updater.summary", return_value={"behind": 3, "checked_at": 1.0, "running": False})

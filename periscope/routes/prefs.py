@@ -30,10 +30,9 @@ from periscope.store import (
 
 router = APIRouter()
 
-# The header tamagotchi's creatures: Clawd plus build_critters.py's CRITTERS,
-# the list static/src/chrome/critters.js is built from. A test keeps the two
-# in step (tests/routes/test_prefs.py).
-TAMA_CRITTERS = ("clawd", "scope", "faradaysie", "jelly", "nox", "ember", "volt", "moss", "octocat")
+# The critters to pick from: Clawd plus build_critters.py's CRITTERS. Tests keep them
+# in step with each other (tests/routes/test_prefs.py) and with chrome/critters.js.
+TAMA_CRITTERS = ("clawd", "scope", "faradaysie", "octocat", "agy", "codex")
 
 # Settings → Fonts: static/src/fonts.js's ids, in its order. A test keeps the
 # two in step (tests/routes/test_prefs.py).
@@ -65,6 +64,17 @@ class NotifyPrefs(BaseModel):
     quiet_when_focused: bool | None = None
     group: bool | None = None
     badge: bool | None = None
+
+
+class BlipTileFields(BaseModel):
+    """Settings → what a wide tile in the lean blip column shows besides the
+    pane name. The client always sends the whole set, as for NotifyPrefs."""
+
+    directory: bool | None = None
+    branch: bool | None = None
+    changes: bool | None = None
+    pr: bool | None = None
+    linear: bool | None = None
 
 
 class UIPatch(BaseModel):
@@ -103,14 +113,9 @@ class UIPatch(BaseModel):
     layout: str | None = None
     # The lean layout's blip column: wide or narrow.
     blip_column_wide: bool | None = None
-    # Clawd's day log, the local "YYYY-MM-DDTHH:MM" a PR last merged / usage
-    # last went furious: the header tamagotchi's evening follows what happened
-    # today, and /api/state can't say when a PR merged, only that it has. The
-    # minute decides which half hours the verdict can still book. One key per
-    # kind: update_ui merges only at the top level, so a nested dict written
-    # from one window's stale cache dropped the other kind's note.
-    clawd_merged: str | None = None
-    clawd_furious: str | None = None
+    blip_tile_fields: BlipTileFields | None = None
+    # Local "YYYY-MM-DD" for which the morning idle-close toast was dismissed.
+    morning_toast_dismissed_date: str | None = None
     # Settings → Tamagotchi: one of TAMA_CRITTERS. Declared, or Pydantic drops
     # it and the client's optimistic pick reverts on the echo.
     tama_critter: str | None = None
@@ -151,17 +156,15 @@ def patch_prefs_ui(body: UIPatch):
         for pid, mode in patch["detail_mode_by_pid"].items():
             if mode not in ("terminal", "transcript"):
                 raise HTTPException(400, f"invalid detail_mode for {pid!r}: {mode!r}")
-    for key in ("clawd_merged", "clawd_furious"):
-        if key in patch and not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", patch[key]):
-            raise HTTPException(400, f"invalid {key}: {patch[key]!r}")
+    if "morning_toast_dismissed_date" in patch and not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}", patch["morning_toast_dismissed_date"]
+    ):
+        raise HTTPException(400, f"invalid morning_toast_dismissed_date: {patch['morning_toast_dismissed_date']!r}")
     # The client clamps to the window; this only keeps junk out of the file.
     for key in ("rail_width", "side_width"):
         if key in patch and not 100 <= patch[key] <= 4000:
             raise HTTPException(400, f"invalid {key}: {patch[key]!r}")
-    # Every open window notes Clawd's day from its own prefs cache, loaded at
-    # boot: the day's first note stands, so one that missed it can't move the
-    # minute the evening was booked from; it adopts it from the reply.
-    update_ui(patch, writer=writer, first_of_day=("clawd_merged", "clawd_furious"))
+    update_ui(patch, writer=writer)
     from periscope.store import get_ui
 
     return {"ok": True, "ui": get_ui()}

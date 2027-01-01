@@ -26,29 +26,34 @@
 // "track" (top-level reorder) and "pane" (reorder within a track, or move a tab
 // to another track by POST /api/tracks/move-tab?track_id=). The id is a QUERY
 // param, never a path segment — a repo-default id is a repo PATH (invariant #6).
+import { batch } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Tamagotchi } from "../chrome/Tamagotchi.jsx";
 import { passesFilter } from "../filter.js";
 import { confirmDialog } from "../overlays/Dialog.jsx";
 import { modalRequest } from "../overlays/modalRequest.js";
 import { showToast } from "../overlays/Toast.jsx";
 import * as prefs from "../prefs.js";
-import { currentFilter, dragState, projects, railSelection, reviews, tracks, windows, workspaces } from "../store.js";
+import {
+  alerts, currentFilter, dragState, projects, railSelection, reviews, tmuxRunning, tracks, windows, workspaces,
+} from "../store.js";
 import { track } from "../track.js";
 import { apiCall, paneLabel, targetQuery } from "../util.js";
 import { ActivitySection, NextQueue, PinnedSection } from "./AttentionSections.jsx";
-import { selectReview, selectReviewsQueue, waitingSince } from "./alertFeed.js";
-import { paneBlip } from "./attention.js";
-import { freezeLatch } from "./layoutFreeze.js";
-import { closeLeanRail } from "./panels.js";
+import { alertItems, nextEntries, selectReview, selectReviewsQueue, waitingSince } from "./alertFeed.js";
+import { buildActivity, paneBlip, resolvePinned } from "./attention.js";
+import { freezeLatch, releaseFreeze, useFrozenRows } from "./layoutFreeze.js";
+import { closeLeanRail, LEAN, railHidden } from "./panels.js";
+import { openPaneMenu, openPaneMenuAtEvent } from "./PaneMenu.jsx";
 import { BranchRow, PaneRow, ReviewRow, TrackRow } from "./RailRows.jsx";
-import { mergeLiveAndPrefs, paneChip, reviewRowsByTrack, sonarRows, trackKind, trackLabel } from "./railTree.js";
+import { handleRailKeyDown, resolveActiveRowKey } from "./railNav.js";
+import { mergeLiveAndPrefs, paneChip, reorderTrackTabs, reviewRowsByTrack, sonarRows, trackKind, trackLabel, visibleTrackRows } from "./railTree.js";
 import { SectionHeader } from "./SectionHeader.jsx";
 import { SonarStrip } from "./SonarStrip.jsx";
-import { PaneMenu } from "./PaneMenu.jsx";
 
-// Bridge to the launcher modal. A track header's + opens it via
+// Bridge to the launcher modal. A track's + (rail header, blip column) opens it via
 // window.__periscopeOpenLauncher; no-op if nothing is wired yet.
-function openLauncher(key) {
+export function openLauncher(key) {
   const fn = window.__periscopeOpenLauncher;
   if (typeof fn === "function") fn(key);
 }
@@ -117,15 +122,23 @@ async function reorderTracks(draggedKey, targetKey, insertAfter) {
 }
 
 // Reorder a tab within its track's flat tab order. Identity from the drag
-// descriptor (childKey = pid; trackKey = the owning track id).
-async function reorderTabs(dragChildKey, targetChildKey, trackKey, insertAfter) {
+// descriptor (childKey = pid; trackKey = the owning track id). `hoistedPids`
+// lets reorderTrackTabs carry hoisted branch-mates with a dragged flat pane
+// and land outside a target's hoisted branch-mates so the next merge keeps
+// the drop position.
+async function reorderTabs(dragChildKey, targetChildKey, trackKey, insertAfter, hoistedPids) {
   if (!trackKey) return;
   const { tabsByTrack } = currentMergedOrder();
-  const list = [...(tabsByTrack[trackKey] || [])];
-  const from = list.indexOf(dragChildKey);
-  const to = list.indexOf(targetChildKey);
-  if (from < 0 || to < 0) return;
-  spliceMove(list, from, to, insertAfter);
+  const branchOf = {};
+  for (const w of windows.value || []) branchOf[w.pid] = w.branch || "";
+  const list = reorderTrackTabs(
+    tabsByTrack[trackKey] || [],
+    dragChildKey,
+    targetChildKey,
+    insertAfter,
+    branchOf,
+    hoistedPids,
+  );
   const next = { ...prefs.getTabsByTrack(), [trackKey]: list };
   await prefs.setTabsByTrack(next);
 }
@@ -133,7 +146,7 @@ async function reorderTabs(dragChildKey, targetChildKey, trackKey, insertAfter) 
 // Move a tab into another track (cross-track pane drag). Re-tags server-side;
 // the next poll re-merges the pane under the destination track.
 async function moveTabToTrack(w, trackId) {
-  await apiCall("move tab", `/api/tracks/move-tab?track_id=${encodeURIComponent(trackId)}`, {
+  await apiCall("move pane", `/api/tracks/move-tab?track_id=${encodeURIComponent(trackId)}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pid: w.pid }),
   });
@@ -153,14 +166,113 @@ function isValidDropTarget(drag, target) {
   return false;   // no other row kind is draggable
 }
 
-// The rail's × and the lean layout's tiles close a pane the same way.
+// The rail's × and the lean layout's tiles close a pane the same way. Drop the
+// killed window and release the layout freeze once the delete lands, so a held
+// blip column or sonar strip drops the tile at once instead of pinning a dead
+// tile while the pointer is in the column (or returns before /ws/state lands).
 export async function closePane(w) {
   const ok = await confirmDialog(
-    `Close tab "${paneLabel(w)}"?\n\nThis kills its tmux window.`,
+    `Close pane "${paneLabel(w)}"?\n\nThis kills its tmux window.`,
     { okLabel: "Close", danger: true }
   );
   if (!ok) return;
-  await apiCall("close tab", `/api/window?${targetQuery(w.target)}`, { method: "DELETE" });
+  const res = await apiCall("close pane", `/api/window?${targetQuery(w.target)}`, { method: "DELETE" });
+  if (!res) return;
+  batch(() => {
+    windows.value = (windows.value || []).filter((x) => (!w.pid || x.pid !== w.pid) && x.target !== w.target);
+    releaseFreeze();
+  });
+}
+
+// Re-open a pane's Claude session on another subscription. NOT a migration:
+// the server spawns a SECOND pane resuming the same transcript under the
+// target account and leaves this one running, so nothing is lost if the
+// resume doesn't take.
+//
+// Goes through modalRequest, not apiCall: apiCall toasts every failure and
+// returns null, and the one failure this action must READ is the 409 "session
+// looks live" — Claude writes the limit-reached message into the transcript,
+// so a walled pane (the one most worth moving) always trips the server's
+// 60s mtime guard. That 409 becomes a confirm and one forced retry; the
+// `force` parameter bounds the recursion to a single level. Not
+// `danger: true`: the move is additive (the original pane stays open).
+export async function movePaneAccount(w, accountId, force = false) {
+  const url =
+    `/api/pane/move-account?pid=${encodeURIComponent(w.pid)}&account=${encodeURIComponent(accountId)}` +
+    (force ? "&force=1" : "");
+  const { data, error, reason, status } = await modalRequest("move account", url, { method: "POST" });
+  // apiCall used to emit this on every call; keep the instrumentation event.
+  track("api:move account", { path: url, method: "POST", ok: !!data });
+  if (data?.pid) {
+    // Select the pane we just made — same reason /api/open does it: a spawn
+    // the user can't see reads as a no-op. It lands in this pane's own
+    // track, so the selection moves one row, not across the rail.
+    railSelection.value = `pane:${data.pid}`;
+    prefs.setLastSelected({ kind: "pane", pid: data.pid });
+    return;
+  }
+  // Prefix pinned by turns.resume_refusal — change both or neither.
+  if (status === 409 && !force && reason?.startsWith("session looks live")) {
+    const ok = await confirmDialog(
+      `${error}\n\nMove anyway? The original pane stays open; if the session really is mid-turn, the two copies will interleave writes to one transcript.`,
+      { okLabel: "Move anyway" }
+    );
+    if (ok) await movePaneAccount(w, accountId, true);
+    return;
+  }
+  showToast(`move account failed: ${reason || "unknown error"}`, "bad", 6000);
+}
+
+// The server resolves pid → pane cwd → git toplevel and launches the
+// configured app, so the client sends only the pid. A failure (no editor
+// set, pane not in a repo, launch refused) comes back as a 4xx/5xx whose
+// detail apiCall already toasts.
+async function openInEditor(w) {
+  await apiCall("open in editor", "/api/editor/open", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pid: w.pid }),
+  });
+}
+
+// Freeze/release the pane's name against the narrator's auto-rename. A
+// rename pins on its own (server-side); this is the release, plus a way to
+// keep a generated name you happen to like.
+async function toggleNamePin(w) {
+  await apiCall("pin pane name", "/api/name-pin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pid: w.pid, pinned: !w.name_pinned }),
+  });
+}
+
+// For a rail card and a lean tile alike.
+export async function renamePane(w, next) {
+  if (!w.target) return;
+  await apiCall("rename pane", `/api/rename?${targetQuery(w.target)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: next }),
+  });
+}
+
+// The pane menu's actions on `w`, for a rail card and a lean tile alike.
+export function paneMenuActions(w) {
+  return {
+    onTogglePin: () => prefs.togglePin(w.pid),
+    onMoveAccount: (acct) => movePaneAccount(w, acct),
+    onToggleNamePin: () => toggleNamePin(w),
+    onOpenInEditor: () => openInEditor(w),
+    onClose: () => closePane(w),
+  };
+}
+
+function openRowMenu(w, e) {
+  openPaneMenuAtEvent(w, e, paneMenuActions(w));
+}
+
+function openRowMenuAt(w, rect) {
+  openPaneMenu(w, rect, paneMenuActions(w));
 }
 
 export function Rail() {
@@ -172,6 +284,8 @@ export function Rail() {
   // Track scope (transient — a momentary lens, not a pref): clicking a track's
   // name in the sonar strip shows only that track in the tree.
   const [trackScope, setTrackScope] = useState("all");
+  // Roving tabindex owner inside [role="tree"]: updated on focus/click/arrow.
+  const [focusedRowKey, setFocusedRowKey] = useState(null);
 
   // Reading these signals subscribes the component → re-render each poll.
   const live = windows.value;
@@ -179,11 +293,17 @@ export function Rail() {
   const selectedKey = railSelection.value;
   // Subscribe to prefs so collapse/order changes re-render.
   const _prefsBlob = prefs.prefsSignal.value;
+  // Hold Next's membership still while the pointer or keyboard focus is in the
+  // rail (layoutFreeze.js). Owned here rather than inside <NextQueue> so the
+  // deduplication mask for PINNED and TRACKS reads the exact same frozen set.
+  const { rows: nextRows, stale: nextStale } = useFrozenRows(nextEntries.value);
 
   // Reconcile prefs ⇄ live (throttled). Side-effecting read; fine here.
   syncRailPrefs();
 
   const collapsed = prefs.getRailCollapsed();
+  const nextCollapsed = collapsed["sec:next"] === true;
+  const pinnedCollapsed = collapsed["sec:pinned"] === true;
   const tracksCollapsed = collapsed["sec:projects"] === true;
   // Across-all-windows pid → window map (the flat per-track tab lists).
   const windowsByPid = {};
@@ -194,7 +314,7 @@ export function Rail() {
   // Registry rows feed EMPTY goal tracks into the tree.
   const allTracks = tracks.value;
   const trackOf = (w) => trackLabel(w.track_id, live, allTracks);
-  const { trackOrder, tabsByTrack, rowsByTrack } = mergeLiveAndPrefs(
+  const { trackOrder, tabsByTrack } = mergeLiveAndPrefs(
     live, projects.value, workspaces.value, {
       trackOrder: prefs.getTrackOrder(),
       tabsByTrack: prefs.getTabsByTrack(),
@@ -210,8 +330,122 @@ export function Rail() {
   }, [scoped, trackScope]);
   const treeOrder = scoped ? [trackScope] : trackOrder;
 
+  // Priority order: Next > PINNED > TRACKS. Each live pane renders once in the
+  // rail's list (SonarStrip still shows every pane as an overview blip). When a
+  // higher section is collapsed its panes fall through so nothing vanishes.
+  const nextPids = new Set();
+  if (!nextCollapsed) {
+    for (const e of nextRows) {
+      if (e.w?.pid != null) nextPids.add(e.w.pid);
+    }
+  }
+  const pinned = resolvePinned(prefs.getPinnedPids(), live)
+    .filter((w) => !nextPids.has(w.pid));
+  const hoistedPids = new Set(nextPids);
+  if (!pinnedCollapsed) {
+    for (const w of pinned) hoistedPids.add(w.pid);
+  }
+
   // Review rows by track → branch (placement rules in railTree).
   const reviewRows = reviewRowsByTrack(trackOrder, tabsByTrack, windowsByPid, reviews.value || []);
+
+  // Build the resolved visible tree ONCE (PINNED → TRACKS → ACTIVITY) over the
+  // deduplicated sets so the single roving tabIndex={0} owner and rendered JSX
+  // never diverge (and hoisted-out rows never own tabindex=0).
+  const activity = buildActivity(alertItems.value || []);
+  const activityCollapsed = collapsed["sec:activity"] !== false;  // absent → collapsed
+
+  const visibleRowKeys = [];
+  if (pinned.length > 0) {
+    visibleRowKeys.push("sec:pinned");
+    if (!pinnedCollapsed) {
+      for (const w of pinned) visibleRowKeys.push(`pin:${w.pid}`);
+    }
+  }
+  visibleRowKeys.push("sec:projects");
+  const trackNodes = tracksCollapsed ? [] : treeOrder.map((trackId) => {
+    const rowKey = `track:${trackId}`;
+    const collapseKey = `repo:${trackId}`;
+    const trackCollapsed = collapsed[collapseKey] === true;
+    const totalTabs = (tabsByTrack[trackId] || []).length;
+    const rows = visibleTrackRows(tabsByTrack[trackId], windowsByPid, hoistedPids);
+    const hasReviews = Object.keys(reviewRows[trackId] || {}).length > 0;
+    // Keep an empty drop-zone card only for truly empty goal tracks; when every
+    // live pane of a track is hoisted to Next/PINNED (and there are no reviews),
+    // keep its TrackRow (+/rename/menu/drop) without an empty card underneath.
+    const showCard = totalTabs === 0 || rows.length > 0 || hasReviews;
+    const trackWindows = rows
+      .flatMap((item) => item.pids || [item.pid])
+      .map((pid) => windowsByPid[pid])
+      .filter(Boolean);
+    // `dim` means "matches the filter" (RailRows inverts it). An EMPTY track
+    // has no tab to match, and `[].some()` is false — emptiness is not a miss.
+    const trackDim = trackWindows.length === 0
+      || trackWindows.some((w) => passesFilter(w, filter));
+
+    visibleRowKeys.push(rowKey);
+    const entries = [];
+    const orphanReviews = [];
+    if (!trackCollapsed && showCard) {
+      // A branch's review rows sit just above its first tab (or inside its
+      // cluster), once. Collapsed clusters mark their branch shown so their
+      // reviews stay hidden; branches whose tabs were ALL hoisted render their
+      // reviews at the foot of the card so walkthroughs never vanish.
+      const reviewsShown = new Set();
+      const takeReviews = (branch) => {
+        if (reviewsShown.has(branch)) return [];
+        reviewsShown.add(branch);
+        return reviewRows[trackId]?.[branch] || [];
+      };
+      for (const item of rows) {
+        if (!item.pids) {
+          const revs = takeReviews(item.branch);
+          for (const row of revs) visibleRowKeys.push(`review:${row.repo}/${row.slug}`);
+          const pane = windowsByPid[item.pid];
+          if (pane) visibleRowKeys.push(`pane:${pane.pid}`);
+          entries.push({ kind: "flat", key: `pane:${item.pid}`, reviews: revs, pane });
+        } else {
+          const wtRowKey = `wt:${trackId}::${item.branch}`;
+          const branchCollapsed = collapsed[wtRowKey] === true;
+          visibleRowKeys.push(wtRowKey);
+          const members = item.pids.map((pid) => windowsByPid[pid]).filter(Boolean);
+          let revs = [];
+          if (branchCollapsed) {
+            reviewsShown.add(item.branch);
+          } else {
+            revs = takeReviews(item.branch);
+            for (const row of revs) visibleRowKeys.push(`review:${row.repo}/${row.slug}`);
+            for (const w of members) visibleRowKeys.push(`pane:${w.pid}`);
+          }
+          entries.push({
+            kind: "branch",
+            branch: item.branch,
+            rowKey: wtRowKey,
+            collapsed: branchCollapsed,
+            childCount: item.pids.length,
+            members,
+            reviews: revs,
+          });
+        }
+      }
+      for (const branch of Object.keys(reviewRows[trackId] || {})) {
+        const revs = takeReviews(branch);
+        for (const row of revs) {
+          visibleRowKeys.push(`review:${row.repo}/${row.slug}`);
+          orphanReviews.push(row);
+        }
+      }
+    }
+    return { trackId, rowKey, collapseKey, collapsed: trackCollapsed, showCard, trackDim, entries, orphanReviews };
+  });
+  visibleRowKeys.push("sec:activity");
+  if (!activityCollapsed) {
+    for (const r of activity) visibleRowKeys.push(`act:${r.id}`);
+  }
+  const selectedTreeKey = selectedKey?.startsWith("pane:") && visibleRowKeys.includes(`pin:${selectedKey.slice(5)}`)
+    ? `pin:${selectedKey.slice(5)}`
+    : selectedKey;
+  const activeRowKey = resolveActiveRowKey(visibleRowKeys, focusedRowKey, selectedTreeKey);
 
   // --- Selection -----------------------------------------------------------
   function selectKey(key) {
@@ -233,77 +467,6 @@ export function Rail() {
   function toggleCollapse(key) {
     const cur = prefs.getRailCollapsed()[key] === true;
     prefs.setRailCollapsedKey(key, !cur);
-  }
-
-  // --- Pane actions ----------------------------------------------------------
-  // Re-open a pane's Claude session on another subscription. NOT a migration:
-  // the server spawns a SECOND pane resuming the same transcript under the
-  // target account and leaves this one running, so nothing is lost if the
-  // resume doesn't take.
-  //
-  // Goes through modalRequest, not apiCall: apiCall toasts every failure and
-  // returns null, and the one failure this action must READ is the 409 "session
-  // looks live" — Claude writes the limit-reached message into the transcript,
-  // so a walled pane (the one most worth moving) always trips the server's
-  // 60s mtime guard. That 409 becomes a confirm and one forced retry; the
-  // `force` parameter bounds the recursion to a single level. Not
-  // `danger: true`: the move is additive (the original pane stays open).
-  async function movePaneAccount(w, accountId, force = false) {
-    const url =
-      `/api/pane/move-account?pid=${encodeURIComponent(w.pid)}&account=${encodeURIComponent(accountId)}` +
-      (force ? "&force=1" : "");
-    const { data, error, reason, status } = await modalRequest("move account", url, { method: "POST" });
-    // apiCall used to emit this on every call; keep the instrumentation event.
-    track("api:move account", { path: url, method: "POST", ok: !!data });
-    if (data?.pid) {
-      // Select the pane we just made — same reason /api/open does it: a spawn
-      // the user can't see reads as a no-op. It lands in this pane's own
-      // track, so the selection moves one row, not across the rail.
-      railSelection.value = `pane:${data.pid}`;
-      prefs.setLastSelected({ kind: "pane", pid: data.pid });
-      return;
-    }
-    // Prefix pinned by turns.resume_refusal — change both or neither.
-    if (status === 409 && !force && reason?.startsWith("session looks live")) {
-      const ok = await confirmDialog(
-        `${error}\n\nMove anyway? The original pane stays open; if the session really is mid-turn, the two copies will interleave writes to one transcript.`,
-        { okLabel: "Move anyway" }
-      );
-      if (ok) await movePaneAccount(w, accountId, true);
-      return;
-    }
-    showToast(`move account failed: ${reason || "unknown error"}`, "bad", 6000);
-  }
-  async function renamePane(w, next) {
-    if (!w.target) return;
-    await apiCall("rename tab", `/api/rename?${targetQuery(w.target)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: next }),
-    });
-  }
-
-  // Freeze/release the pane's name against the narrator's auto-rename. The
-  // rename above pins on its own (server-side); this is the release, plus a
-  // way to keep a generated name you happen to like.
-  // The server resolves pid → pane cwd → git toplevel and launches the
-  // configured app, so the client sends only the pid. A failure (no editor
-  // set, pane not in a repo, launch refused) comes back as a 4xx/5xx whose
-  // detail apiCall already toasts.
-  async function openInEditor(w) {
-    await apiCall("open in editor", "/api/editor/open", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pid: w.pid }),
-    });
-  }
-
-  async function toggleNamePin(w) {
-    await apiCall("pin tab name", "/api/name-pin", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pid: w.pid, pinned: !w.name_pinned }),
-    });
   }
 
   // --- Track lifecycle -----------------------------------------------------
@@ -331,13 +494,19 @@ export function Rail() {
       .map((w) => paneLabel(w));
     const list = tabs.length ? `\n\n• ${tabs.join("\n• ")}` : "";
     const ok = await confirmDialog(
-      `Tear down track "${label}"?\n\nThis kills ${tabs.length} tab${tabs.length === 1 ? "" : "s"} (their tmux windows):${list}`,
+      `Tear down track "${label}"?\n\nThis kills ${tabs.length} pane${tabs.length === 1 ? "" : "s"} (their tmux windows):${list}`,
       { okLabel: "Tear down", danger: true }
     );
     if (!ok) return;
-    await apiCall("teardown track", `/api/tracks/teardown?track_id=${encodeURIComponent(trackId)}`, {
+    const res = await apiCall("teardown track", `/api/tracks/teardown?track_id=${encodeURIComponent(trackId)}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ delete_worktrees: false }),
+    });
+    if (!res) return;
+    const killedPanes = new Set((res.killed || []).map(([, paneId]) => paneId));
+    batch(() => {
+      if (killedPanes.size) windows.value = (windows.value || []).filter((w) => !killedPanes.has(w.pane_id));
+      releaseFreeze();
     });
   }
 
@@ -382,7 +551,7 @@ export function Rail() {
           // header) → move (re-tag into the destination track).
           const targetTrack = desc.kind === "track" ? desc.key.slice("track:".length) : desc.trackKey;
           if (desc.kind === "pane" && d.trackKey === targetTrack) {
-            await reorderTabs(d.childKey, desc.childKey, d.trackKey, insertAfter);
+            await reorderTabs(d.childKey, desc.childKey, d.trackKey, insertAfter, hoistedPids);
           } else {
             const w = windowsByPid[d.childKey];
             if (w && targetTrack) await moveTabToTrack(w, targetTrack);
@@ -430,45 +599,92 @@ export function Rail() {
     };
   }
 
-  // Build the pane rows for a flat list of pids (within a track or a branch
-  // sub-cluster). trackKey is the drag/reorder parent; showBranch is false
-  // inside a cluster, whose header names the branch.
-  function paneRowsFor(pids, trackKey, showBranch) {
-    return pids
-      .map((pid) => windowsByPid[pid])
-      .filter(Boolean)
-      .map((w) => (
-        <PaneRow
-          key={`pane:${w.pid}`}
-          w={w}
-          chip={paneChip(w)}
-          blip={blipOf(w)}
-          showBranch={showBranch}
+  // Build the pane rows for a resolved list of windows (within a track or a
+  // branch sub-cluster). trackKey is the drag/reorder parent; parentKey is the
+  // tree row parent (track or branch); level is 3 (flat) or 4 (branch cluster);
+  // showBranch is false inside a cluster, whose header names the branch.
+  function renderPaneRow(w, trackKey, parentKey, level, showBranch) {
+    const rowKey = `pane:${w.pid}`;
+    return (
+      <PaneRow
+        key={rowKey}
+        rowKey={rowKey}
+        parentKey={parentKey}
+        level={level}
+        tabIndex={rowKey === activeRowKey ? 0 : -1}
+        w={w}
+        chip={paneChip(w)}
+        blip={blipOf(w)}
+        showBranch={showBranch}
+        selectedKey={selectedKey}
+        dim={passesFilter(w, filter)}
+        onSelect={selectKey}
+        onRename={(next) => renamePane(w, next)}
+        {...paneMenuActions(w)}
+        dragProps={makeDragProps({ kind: "pane", key: rowKey, childKey: w.pid, trackKey })}
+        dropPos={dropPosFor(rowKey)}
+        pinned={prefs.getPinnedPids().includes(w.pid)}
+        waitingSince={waiting.get(w.pid)}
+      />
+    );
+  }
+
+  function renderReviewRows(revs, parentKey, level) {
+    return revs.map((row) => {
+      const rowKey = `review:${row.repo}/${row.slug}`;
+      return (
+        <ReviewRow
+          key={rowKey}
+          rowKey={rowKey}
+          parentKey={parentKey}
+          level={level}
+          tabIndex={rowKey === activeRowKey ? 0 : -1}
+          row={row}
           selectedKey={selectedKey}
-          dim={passesFilter(w, filter)}
           onSelect={selectKey}
-          onClose={() => closePane(w)}
-          onRename={(next) => renamePane(w, next)}
-          onMoveAccount={(acct) => movePaneAccount(w, acct)}
-          dragProps={makeDragProps({ kind: "pane", key: `pane:${w.pid}`, childKey: w.pid, trackKey })}
-          dropPos={dropPosFor(`pane:${w.pid}`)}
-          pinned={prefs.getPinnedPids().includes(w.pid)}
-          onTogglePin={() => prefs.togglePin(w.pid)}
-          onToggleNamePin={() => toggleNamePin(w)}
-          onOpenInEditor={() => openInEditor(w)}
-          waitingSince={waiting.get(w.pid)}
         />
-      ));
+      );
+    });
+  }
+
+  // Track the focused/clicked row for roving tabindex so Tab out and Shift+Tab
+  // back return to the last-visited row (including WebKit button clicks where
+  // focusin does not fire on click).
+  function syncRowFocus(e) {
+    const row = e.target?.closest?.(".rail-row[data-row-key]");
+    if (row?.dataset.rowKey) setFocusedRowKey(row.dataset.rowKey);
+  }
+
+  // WAI-ARIA tree navigation (↑/↓/←/→/Home/End) across visible rail rows.
+  function onRailKeyDown(e) {
+    handleRailKeyDown(e, {
+      onFocusKey: setFocusedRowKey,
+      onSetExpanded: (collapseKey, expanded) => {
+        if (collapseKey) prefs.setRailCollapsedKey(collapseKey, !expanded);
+      },
+    });
   }
 
   // --- Empty state ---------------------------------------------------------
-  if (trackOrder.length === 0) {
+  if (trackOrder.length === 0 || (!tmuxRunning.value && live.length === 0)) {
+    const loading = alerts.value === null && live.length === 0;
     return (
       <aside id="rail" aria-label="tracks rail">
-        <div class="rail-head"><span>Tracks</span></div>
-        <div class="rail-empty">
-          No tmux windows found. Use <code>+ new</code> to start one.
+        <div class="rail-scroll">
+          <div class="rail-head"><span>Tracks</span></div>
+          <div class="rail-empty">
+            {loading
+              ? "Loading sessions…"
+              : !tmuxRunning.value
+                ? "tmux is not running"
+                : <>No panes found. Press <code>⌘K</code> to start one.</>}
+          </div>
         </div>
+        {!LEAN && !railHidden.value && (
+          <div class="rail-critter-dock">
+            <Tamagotchi />
+          </div>
+        )}
       </aside>
     );
   }
@@ -483,110 +699,136 @@ export function Rail() {
       // from under the cursor mid-click. See layoutFreeze.js.
       {...freezeLatch}
     >
-      <SonarStrip
-        rows={sonar}
-        blipOf={blipOf}
-        selectedKey={selectedKey}
-        scope={trackScope}
-        onScope={setTrackScope}
-        onSelect={selectKey}
-      />
-      <NextQueue blipOf={blipOf} trackOf={trackOf} />
-      <PinnedSection blipOf={blipOf} trackOf={trackOf} />
-      <SectionHeader
-        label="TRACKS"
-        count={null}
-        collapsed={tracksCollapsed}
-        onToggle={() => toggleCollapse("sec:projects")}
-      />
-      {!tracksCollapsed && treeOrder.map((trackId) => {
-        const trackKeyStr = `track:${trackId}`;
-        const trackCollapsed = collapsed[`repo:${trackId}`] === true;
-        const label = trackLabel(trackId, live, allTracks);
+      <div class="rail-scroll">
+        <SonarStrip
+          rows={sonar}
+          blipOf={blipOf}
+          selectedKey={selectedKey}
+          scope={trackScope}
+          onScope={setTrackScope}
+          onSelect={selectKey}
+        />
+        <NextQueue
+          entries={nextRows}
+          stale={nextStale}
+          collapsed={nextCollapsed}
+          onToggle={() => toggleCollapse("sec:next")}
+          blipOf={blipOf}
+          trackOf={trackOf}
+          selectedKey={selectedKey}
+          onPaneMenu={openRowMenu}
+          onPaneMenuAt={openRowMenuAt}
+        />
+        <div
+          class="rail-tree"
+          role="tree"
+          aria-label="Tracks and panes"
+          onKeyDown={onRailKeyDown}
+          onFocusIn={syncRowFocus}
+          onClick={syncRowFocus}
+        >
+          <PinnedSection
+            pinned={pinned}
+            collapsed={pinnedCollapsed}
+            onToggle={() => toggleCollapse("sec:pinned")}
+            blipOf={blipOf}
+            trackOf={trackOf}
+            selectedKey={selectedKey}
+            activeRowKey={activeRowKey}
+            onPaneMenu={openRowMenu}
+            onPaneMenuAt={openRowMenuAt}
+          />
+          <SectionHeader
+            label="TRACKS"
+            count={null}
+            collapsed={tracksCollapsed}
+            rowKey="sec:projects"
+            tabIndex={activeRowKey === "sec:projects" ? 0 : -1}
+            onToggle={() => toggleCollapse("sec:projects")}
+          />
+          {trackNodes.map(({ trackId, rowKey: trackKeyStr, collapseKey, collapsed: trackCollapsed, showCard, trackDim, entries, orphanReviews }) => {
+            const label = trackLabel(trackId, live, allTracks);
 
-        // Filter-dim over ALL the track's tabs.
-        const trackWindows = (tabsByTrack[trackId] || []).map((pid) => windowsByPid[pid]).filter(Boolean);
-        // `dim` means "matches the filter" (RailRows inverts it). An EMPTY
-        // track has no tab to match, and `[].some()` is false — so a freshly
-        // created track rendered at .35 opacity under EVERY filter, including
-        // `all`, and read as disabled. Emptiness is not a filter miss.
-        const trackDim = trackWindows.length === 0
-          || trackWindows.some((w) => passesFilter(w, filter));
-        // A branch's review rows sit just above its first tab (or inside its
-        // cluster), once.
-        const reviewsShown = new Set();
-        const reviewsFor = (branch) => {
-          if (reviewsShown.has(branch)) return null;
-          reviewsShown.add(branch);
-          return (reviewRows[trackId]?.[branch] || []).map((row) => (
-            <ReviewRow key={`review:${row.repo}/${row.slug}`} row={row} selectedKey={selectedKey} onSelect={selectKey} />
-          ));
-        };
-
-        return (
-          <RailFragment key={trackKeyStr}>
-            <TrackRow
-              kind={trackKind(trackId, live, allTracks)}
-              label={label}
-              collapsed={trackCollapsed}
-              dim={trackDim}
-              onToggle={() => toggleCollapse(`repo:${trackId}`)}
-              onRename={(next) => renameTrack(trackId, next)}
-              onNewTab={() => openLauncher(trackId)}
-              onDissolve={() => dissolveTrack(trackId)}
-              onTeardown={() => teardownTrack(trackId, label)}
-              dragProps={makeDragProps({ kind: "track", key: trackKeyStr })}
-              dropPos={dropPosFor(trackKeyStr)}
-            />
-            {/* ONE card per track (Model B). The track header (TrackRow) is a
-                seclabel sitting ABOVE the card; its tabs, with any shared
-                branch's cluster in place, live inside this bordered container.
-                The launcher's branch picker chooses which branch a new tab
-                lands in, so the header's + covers every branch. */}
-            {!trackCollapsed && (
-              <div
-                class={`rail-group rail-track-card${dropPosFor(`card:${trackId}`) ? " drop-into" : ""}`}
-                {...makeCardDropProps(trackId)}
-              >
-                <div class="rail-group-body">
-                  {(rowsByTrack[trackId] || []).map((item) => {
-                    if (!item.pids) {
-                      return (
-                        <RailFragment key={`pane:${item.pid}`}>
-                          {reviewsFor(item.branch)}
-                          {paneRowsFor([item.pid], trackId, true)}
-                        </RailFragment>
-                      );
-                    }
-                    const branchKey = `${trackId}::${item.branch}`;   // track+branch collapse key
-                    const branchCollapsed = collapsed[`wt:${branchKey}`] === true;
-                    const members = item.pids.map((pid) => windowsByPid[pid]).filter(Boolean);
-                    return (
-                      <div class="rail-subgroup" key={`wt:${branchKey}`}>
-                        <BranchRow
-                          label={item.branch}
-                          collapsed={branchCollapsed}
-                          childCount={item.pids.length}
-                          dim={members.some((w) => passesFilter(w, filter))}
-                          onToggle={() => toggleCollapse(`wt:${branchKey}`)}
-                        />
-                        {!branchCollapsed && (
-                          <div class="rail-group-body">
-                            {reviewsFor(item.branch)}
-                            {paneRowsFor(item.pids, trackId, false)}
+            return (
+              <RailFragment key={trackKeyStr}>
+                <TrackRow
+                  kind={trackKind(trackId, live, allTracks)}
+                  label={label}
+                  collapsed={trackCollapsed}
+                  dim={trackDim}
+                  rowKey={trackKeyStr}
+                  parentKey="sec:projects"
+                  collapseKey={collapseKey}
+                  tabIndex={trackKeyStr === activeRowKey ? 0 : -1}
+                  onToggle={() => toggleCollapse(collapseKey)}
+                  onRename={(next) => renameTrack(trackId, next)}
+                  onNewTab={() => openLauncher(trackId)}
+                  onDissolve={() => dissolveTrack(trackId)}
+                  onTeardown={() => teardownTrack(trackId, label)}
+                  dragProps={makeDragProps({ kind: "track", key: trackKeyStr })}
+                  dropPos={dropPosFor(trackKeyStr)}
+                />
+                {/* ONE card per track (Model B). The track header (TrackRow) is a
+                    seclabel sitting ABOVE the card; its tabs, with any shared
+                    branch's cluster in place, live inside this bordered container.
+                    The launcher's branch picker chooses which branch a new tab
+                    lands in, so the header's + covers every branch. */}
+                {!trackCollapsed && showCard && (
+                  <div
+                    class={`rail-group rail-track-card${dropPosFor(`card:${trackId}`) ? " drop-into" : ""}`}
+                    {...makeCardDropProps(trackId)}
+                  >
+                    <div class="rail-group-body">
+                      {entries.map((entry) => {
+                        if (entry.kind === "flat") {
+                          return (
+                            <RailFragment key={entry.key}>
+                              {renderReviewRows(entry.reviews, trackKeyStr, 3)}
+                              {entry.pane ? renderPaneRow(entry.pane, trackId, trackKeyStr, 3, true) : null}
+                            </RailFragment>
+                          );
+                        }
+                        return (
+                          <div class="rail-subgroup" key={entry.rowKey}>
+                            <BranchRow
+                              label={entry.branch}
+                              collapsed={entry.collapsed}
+                              childCount={entry.childCount}
+                              dim={entry.members.some((w) => passesFilter(w, filter))}
+                              rowKey={entry.rowKey}
+                              parentKey={trackKeyStr}
+                              tabIndex={entry.rowKey === activeRowKey ? 0 : -1}
+                              onToggle={() => toggleCollapse(entry.rowKey)}
+                            />
+                            {!entry.collapsed && (
+                              <div class="rail-group-body">
+                                {renderReviewRows(entry.reviews, entry.rowKey, 4)}
+                                {entry.members.map((w) => renderPaneRow(w, trackId, entry.rowKey, 4, false))}
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </RailFragment>
-        );
-      })}
-      <ActivitySection />
-      <PaneMenu />
+                        );
+                      })}
+                      {renderReviewRows(orphanReviews, trackKeyStr, 3)}
+                    </div>
+                  </div>
+                )}
+              </RailFragment>
+            );
+          })}
+          <ActivitySection
+            activity={activity}
+            collapsed={activityCollapsed}
+            activeRowKey={activeRowKey}
+          />
+        </div>
+      </div>
+      {/* A hidden rail stays mounted, and the critter is in the header then. */}
+      {!LEAN && !railHidden.value && (
+        <div class="rail-critter-dock">
+          <Tamagotchi />
+        </div>
+      )}
     </aside>
   );
 }

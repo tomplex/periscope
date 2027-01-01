@@ -6,20 +6,39 @@ use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 
 mod focus;
+mod notification_attachments;
 mod notifications;
 mod recycle;
 mod text_behavior;
+mod tray;
 mod zoom;
+
+/// Unhide the macOS app (if hidden via Cmd+H) and bring the main window forward.
+pub(crate) fn bring_to_front(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Map both missing fields (`#[serde(default)]`) and explicit JSON `null`
+/// values to `T::default()` so version skew never drops a shell payload.
+pub(crate) fn null_to_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de> + Default,
+{
+    Ok(<Option<T> as serde::Deserialize>::deserialize(deserializer)?.unwrap_or_default())
+}
 
 fn main() {
     text_behavior::disable_automatic_text_behaviors();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            bring_to_front(app);
         }))
         // Everything but VISIBLE: the plugin restores state on every window it
         // sees, each recycle's rebuild included, and its VISIBLE restore calls
@@ -38,6 +57,7 @@ fn main() {
             // submenu, paste in input fields silently fails.
             let handle = app.handle();
             notifications::init(handle);
+            tray::init(handle);
             let app_submenu = SubmenuBuilder::new(handle, "Periscope")
                 .item(&PredefinedMenuItem::about(handle, Some("Periscope"), None)?)
                 .separator()

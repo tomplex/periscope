@@ -6,18 +6,21 @@ Spec: docs/superpowers/specs/2026-11-19-idle-close-design.md.
 """
 
 import asyncio
+import os
 from collections.abc import Collection, Mapping
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import TypedDict
 
 from periscope import activity, config, resurrect, session_status, state_hub, store
+from periscope.git_pr import linear_ticket_fields
 from periscope.log import _bg, log
+from periscope.narrator import is_placeholder_name
 from periscope.panes import drop_target_focus, list_windows
 from periscope.pids import stamped_pids
 from periscope.store import Settings
 from periscope.tmux import _tmux_mutate
-from periscope.turns import jsonl_for_session, last_turn_at, session_id_for_pane
+from periscope.turns import jsonl_by_session, jsonl_for_session, last_turn_at, resume_refusal, session_id_for_pane
 
 SWEEP_AT = time(4, 0)
 _GRACE_MIN = 90
@@ -235,6 +238,88 @@ def preview(views: list[dict], weekdays: int) -> list[dict]:
                 "verdict": code,
             }
         )
+    return rows
+
+
+def session_metadata(
+    session_id: str,
+    *,
+    win: Mapping[str, object] | None,
+    closed: activity.ClosedPane | None,
+    transcript: Path | None,
+    team_keys: frozenset[str],
+    track_row: Mapping[str, object] | None = None,
+    branch: str | None = None,
+    cwd: str | None = None,
+) -> dict:
+    """Shared periscope metadata for a closed or historical Claude session.
+    Used by `list_closed`, `/api/history/search`, and `/api/history/session/{id}`
+    so all three compute name, track, repo label, PR, Linear ticket, closed
+    fields, and `resume_refusal` identically."""
+    pane = dict(win or {})
+    seen_obj = pane.get("last_seen")
+    seen = seen_obj if isinstance(seen_obj, Mapping) else {}
+    raw_name = seen.get("name")
+    pane_name = None if not isinstance(raw_name, str) or is_placeholder_name(raw_name) else raw_name
+    raw_branch = seen.get("branch")
+    seen_branch = raw_branch if isinstance(raw_branch, str) else None
+    raw_cwd = seen.get("cwd")
+    seen_cwd = raw_cwd if isinstance(raw_cwd, str) else None
+    eff_branch: str | None = branch or seen_branch
+    eff_cwd: str | None = cwd or seen_cwd
+    active_track = track_row if track_row and not track_row.get("archived_at") else None
+    track_repo = active_track.get("repo") if active_track else None
+    repo_source: str | None = (track_repo if isinstance(track_repo, str) and track_repo else None) or eff_cwd
+    repo_label = os.path.basename(repo_source.rstrip("/")) if repo_source else None
+    refusal = resume_refusal(session_id, transcript)
+    return {
+        "pane_name": pane_name,
+        "branch": eff_branch,
+        "cwd": eff_cwd,
+        "repo_label": repo_label or None,
+        "track_id": active_track["id"] if active_track else None,
+        "track_name": active_track["name"] if active_track else None,
+        "linked_pr": pane.get("linked_pr"),
+        **linear_ticket_fields(pane, eff_branch, None, team_keys),
+        "closed_at": closed["closed_at"] if closed else None,
+        "idle_since": closed["idle_since"] if closed else None,
+        "mem_mb": closed["mem_mb"] if closed else None,
+        "profile": closed["profile"] if closed else None,
+        "resume_refusal": {"status": refusal[0], "detail": refusal[1]} if refusal else None,
+    }
+
+
+def list_closed() -> list[dict]:
+    """Enriched closed-pane rows for the dashboard (`GET /api/closed`), newest
+    close first. Skips records whose session already came back in a live pane
+    or Claude process so the list never shows stale entries."""
+    records = activity.closed_panes()
+    if not records:
+        return []
+    live_pids = stamped_pids(list_windows())
+    windows_by_pid = store.all_windows()
+    team_keys = store.linear_team_keys()
+    track_map = activity.pane_track_map()
+    tracks_by_id = {t["id"]: t for t in activity.all_tracks()}
+    transcripts = jsonl_by_session()
+    rows: list[dict] = []
+    for record in records:
+        if came_back(record, live_pids):
+            continue
+        sid = record["session_id"]
+        pid = record["pid"]
+        raw_track = track_map.get(pid)
+        track_row = tracks_by_id.get(raw_track) if raw_track else None
+        meta = session_metadata(
+            sid,
+            win=windows_by_pid.get(pid),
+            closed=record,
+            transcript=transcripts.get(sid),
+            team_keys=team_keys,
+            track_row=track_row,
+        )
+        rows.append({"session_id": sid, "pid": pid, "name": meta["pane_name"], **meta})
+    rows.sort(key=lambda r: (-r["closed_at"], r["session_id"]))
     return rows
 
 

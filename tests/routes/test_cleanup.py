@@ -295,3 +295,37 @@ def test_archive_kills_only_panes_at_worktree_cwd(client, clean_state, fresh_act
     assert r.status_code == 200
     assert ("kill-pane", "-t", "%pane_a") in calls  # pane at worktree A dies
     assert all("%pane_b" not in a for a in calls)  # sibling worktree B spared
+
+
+def test_archive_kills_subdirectory_panes_and_skips_empty_cwd(client, clean_state, mocker, tmp_path, monkeypatch):
+    wt = tmp_path / "wt-a"
+    sub = wt / "frontend"
+    sub.mkdir(parents=True)
+    sibling = tmp_path / "wt-a-2"
+    sibling.mkdir()
+    monkeypatch.chdir(wt)  # realpath("") would equal wt if not guarded
+
+    mocker.patch(
+        "periscope.routes.cleanup.list_windows",
+        return_value=[
+            {"session": "shared", "index": 0, "pane_id": "%sub", "cwd": str(sub)},
+            {"session": "shared", "index": 1, "pane_id": "%empty", "cwd": ""},
+            {"session": "shared", "index": 2, "pane_id": "%sib", "cwd": str(sibling)},
+        ],
+    )
+    calls = []
+    mocker.patch("periscope.routes.cleanup._tmux_mutate", side_effect=lambda *a: calls.append(a))
+    mocker.patch("periscope.routes.cleanup._run", return_value=(0, ""))
+    clean_state["projects"][str(wt)] = {
+        "name": "wt-a",
+        "tmux_session": "shared",
+        "repo": str(tmp_path),
+        "archived_at": None,
+        "base_branch": "main",
+    }
+
+    r = client.post("/api/cleanup/archive", json={"candidates": [{"pinned_dir": str(wt), "delete_branch": False}]})
+    assert r.status_code == 200
+    assert ("kill-pane", "-t", "%sub") in calls
+    assert all("%empty" not in a for a in calls)
+    assert all("%sib" not in a for a in calls)

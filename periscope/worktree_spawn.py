@@ -4,9 +4,17 @@ Caller passes a repo path + new branch name + optional base. We:
   1. Acquire per-repo lock (repo_locks.repo_lock).
   2. Resolve default branch via `git symbolic-ref refs/remotes/origin/HEAD`,
      fallback `main`/`master`.
-  3. `git fetch origin <base>` (non-fatal — proceed with stale tracking
-     ref on failure, surface a warning).
-  4. `git worktree add -b <branch> <path> origin/<base>`. Path layout
+  3. Fetch origin's `<branch>` (`+refs/heads/<branch>:refs/remotes/origin/<branch>`)
+     when `branch != base` (non-fatal — on a real error, surface a warning and
+     fall back to any stale local tracking ref; a missing remote ref is the
+     normal new-branch case). Only fetch `origin <base>` when `<branch>` is
+     neither local nor on origin (non-fatal — proceed with stale tracking ref
+     on failure, surface a warning).
+  4. `git worktree add -b <branch> <path> refs/remotes/origin/<base>`, or,
+     when origin has the branch, `--no-track -b <branch> <path>
+     refs/remotes/origin/<branch>` with `branch.<branch>.{remote,merge}` set.
+     A local branch is checked out instead, fast-forwarded to origin's first
+     via a local fast-forward-only `git fetch` when it is behind. Path layout
      is hardcoded sibling: `~/dev/worktrees/<repo-basename>/<branch>`
      (with `/` in branch → `-` for path safety), suffixed `-2`, `-3`, …
      when a drifted worktree already squats that name.
@@ -17,15 +25,14 @@ Idempotent: step 4 is skipped and the existing path returned when `branch`
 is already checked out in some worktree of the repo (git permits only one),
 decided under the lock off a FRESH `git worktree list`.
 
-Local default-branch ref is NOT touched. Local main-checkout HEAD is
-NOT touched. See the workflow-management spec §Verb 1 + the v1
-worktree-integration spec §"Pre-spawn fetch".
+Local default-branch ref is NOT touched, even when <branch> is it. Local
+main-checkout HEAD is NOT touched. See the workflow-management spec §Verb 1
++ the v1 worktree-integration spec §"Pre-spawn fetch".
 """
 
 import os
 import re
 import shlex
-import time
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -158,13 +165,20 @@ def worktree_add(repo: str, path: str, args: list[str]) -> tuple[int, str]:
     return code, out
 
 
+def _is_ancestor(repo: str, ancestor: str, ref: str) -> bool:
+    """True when `ancestor` is `ref` or behind it."""
+    return _run(["git", "-C", repo, "merge-base", "--is-ancestor", ancestor, ref], timeout=10.0)[0] == 0
+
+
+def _ref_exists(repo: str, ref: str) -> bool:
+    """True when `ref` resolves in `repo`."""
+    code, _ = _run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", ref], timeout=10.0)
+    return code == 0
+
+
 def _branch_exists(repo: str, branch: str) -> bool:
     """True when `branch` is already a local ref in `repo`."""
-    code, _ = _run(
-        ["git", "-C", repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
-        timeout=10.0,
-    )
-    return code == 0
+    return _ref_exists(repo, f"refs/heads/{branch}")
 
 
 def spawn_worktree(
@@ -176,7 +190,12 @@ def spawn_worktree(
     """Create a worktree of `repo` at branch `branch`, forked from
     `origin/<base_branch>` (or the detected default branch).
 
-    When `fetch=True` (default), fetches origin/<base> first. When
+    When `fetch=True` (default), fetches origin's `branch` first (unless
+    `branch == base`, whose local ref this module never moves): a branch
+    only origin has tracks it, and a local one that is behind it moves
+    forward (one ahead stays; one that diverged stays, with a warning).
+    Fetches `origin/<base>` only when forking a new branch that is neither
+    local nor on origin. When
     `fetch=False`, skips the network call and forks from the local
     <base_branch> ref directly, intended for new-worktree-tab callers
     where `base_branch` is the project's own (typically unpushed)
@@ -189,7 +208,8 @@ def spawn_worktree(
         "branch": <new branch name as created>,
         "reused": <True when an existing worktree on `branch` was returned
                    rather than a new one created>,
-        "warning": <optional message about non-fatal fetch failure>,
+        "warning": <optional message about a non-fatal fetch failure, or a
+                    local branch that diverged from origin's>,
       }
 
     Raises:
@@ -208,13 +228,19 @@ def spawn_worktree(
     base = base_branch or detect_default_branch(repo)
 
     # Branch-name safety: reject anything that would be interpreted as a
-    # git flag. `--` after the flag/path positional arguments doesn't help
-    # here because -b takes the branch as its value — a leading `-` in
-    # the branch name still trips git. Reject it. Checked before any git call.
+    # git flag or invalid/glob refspec (e.g. `*`, `..`, `@{`, `:`) before
+    # any git fetch or filesystem operation.
     if branch.startswith("-"):
         raise ValueError(f"branch name cannot start with '-': {branch!r}")
+    if branch == "HEAD" or _run(["git", "check-ref-format", f"refs/heads/{branch}"], timeout=10.0)[0] != 0:
+        raise ValueError(f"invalid branch name: {branch!r}")
 
     warning: str | None = None
+
+    def _warn(msg: str) -> None:
+        nonlocal warning
+        log.warning("worktree_spawn: %s", msg)
+        warning = f"{warning}; {msg}" if warning else msg
 
     # Fetch runs OUTSIDE the per-repo lock (network op, idempotent vs.
     # concurrent fetches). Skipped when `fetch=False` — callers spawning
@@ -222,11 +248,33 @@ def spawn_worktree(
     # to fetch and don't need the remote to be up to date.
     # Phase-1's repo_locks.py:33-35 documents this: "Callers should hold
     # the lock only across the git mutation itself, not surrounding work."
+    remote_ref = f"refs/remotes/origin/{branch}"
+    on_origin = False
     if fetch:
-        fetch_code, fetch_out = _run(["git", "-C", repo, "fetch", "origin", base], timeout=30.0)
-        if fetch_code != 0:
-            warning = f"fetch failed: origin/{base} may be stale ({fetch_out!r})"
-            log.warning("worktree_spawn: %s", warning)
+        need_base = True
+        if branch != base:
+            # Fetch origin's `branch` first (force refspec so rebased/force-pushed PR branches update): when origin
+            # has it, `origin/<base>` is unused — saving a round-trip. A missing remote ref is the normal new-branch
+            # case; any other failure (timeout, network error, D/F ref conflict) warns and falls back to any stale
+            # local tracking ref without spending a second timeout on `<base>`. Skipped for `<base>`, whose local ref
+            # this module never moves.
+            refspec = f"+refs/heads/{branch}:{remote_ref}"
+            branch_code, branch_out = _run(
+                ["git", "-C", repo, "fetch", "origin", refspec],
+                timeout=30.0,
+                env_overrides={"LC_ALL": "C"},
+            )
+            if branch_code == 0:
+                on_origin = True
+                need_base = False
+            elif "couldn't find remote ref" not in branch_out.lower():
+                _warn(f"fetch failed: origin/{branch} may be stale ({branch_out!r})")
+                on_origin = _ref_exists(repo, remote_ref)
+                need_base = False
+        if need_base and not _branch_exists(repo, branch):
+            fetch_code, fetch_out = _run(["git", "-C", repo, "fetch", "origin", base], timeout=30.0)
+            if fetch_code != 0:
+                _warn(f"fetch failed: origin/{base} may be stale ({fetch_out!r})")
 
     with repo_lock(repo):
         # Idempotent: a branch already checked out somewhere comes back as THAT
@@ -258,12 +306,35 @@ def spawn_worktree(
         # launcher and the omnibox's BranchTarget — the "open something that
         # isn't currently open" gap.
         if _branch_exists(repo, branch):
+            if on_origin:
+                local = f"refs/heads/{branch}"
+                if not _is_ancestor(repo, remote_ref, local):
+                    if _is_ancestor(repo, local, remote_ref):
+                        # Local fetch without `+` or `--update-head-ok` atomically enforces fast-forward-only and
+                        # refuses branches checked out, mid-rebase, or mid-bisect in any worktree (git update-ref
+                        # would silently mutate the ref underneath an active worktree).
+                        ff_code, ff_out = _run(
+                            ["git", "-C", repo, "fetch", "--no-write-fetch-head", ".", f"{remote_ref}:{local}"],
+                            timeout=10.0,
+                        )
+                        if ff_code != 0:
+                            _warn(f"could not fast-forward {branch} to origin/{branch} ({ff_out!r})")
+                    else:
+                        _warn(f"{branch} has diverged from origin/{branch}: the worktree has the local branch")
             code, out = worktree_add(repo, wt_path_str, [wt_path_str, branch])
+        elif on_origin:
+            # `--no-track` + explicit branch config works in `--single-branch`/`--depth` clones where `--track`
+            # aborts because `remote.origin.fetch` omits `<branch>`, and `refs/remotes/origin/<branch>` avoids
+            # ambiguity with any tag or local branch named `origin/<branch>`.
+            code, out = worktree_add(repo, wt_path_str, ["--no-track", "-b", branch, wt_path_str, remote_ref])
+            if code == 0:
+                _run(["git", "-C", repo, "config", f"branch.{branch}.remote", "origin"], timeout=10.0)
+                _run(["git", "-C", repo, "config", f"branch.{branch}.merge", f"refs/heads/{branch}"], timeout=10.0)
         else:
             # With fetch=True the fresh remote ref is the source of truth.
             # With fetch=False the local ref is what we want — typically
             # the project's own feature branch with the user's unpushed work.
-            base_ref = f"origin/{base}" if fetch else base
+            base_ref = f"refs/remotes/origin/{base}" if fetch else base
             code, out = worktree_add(repo, wt_path_str, ["-b", branch, wt_path_str, base_ref])
         if code != 0:
             raise ValueError(f"git worktree add failed: {out}")
@@ -304,12 +375,13 @@ def _layout_two_window(
     fresh worktree, and an unbound shell would silently land on the default
     account.
 
-    `model` is the already-resolved ANTHROPIC_MODEL value (or None), and
-    `effort` the `--effort` level: callers run
-    `usage.choose_launch` first — this layout primitive applies no pin of its
-    own.
+    `model` is the already-resolved ANTHROPIC_MODEL value for Claude, or the
+    model id for agy or Codex (or None), and `effort` the agent's effort level:
+    callers run `usage.choose_launch` or read the agent pins first — this
+    layout primitive applies no pin of its own.
 
-    Returns `(claude_pid, shell_pid)` — both windows stamped (by window id).
+    Returns `(claude_pid, shell_pid)` — both windows stamped with `@periscope_id`
+    and `@periscope_opened` in the same tmux command that opens each window.
     Phase 4's PR-review endpoint uses claude_pid to write
     state.windows[pid].linked_pr synchronously; other callers can ignore the
     return.
@@ -319,12 +391,13 @@ def _layout_two_window(
     route handlers) can let the exception propagate as an HTTP error.
     """
     from periscope.panes import note_action, note_focus
-    from periscope.pids import stamp_new_window
+    from periscope.pids import mint_pid, stamp_options
 
-    # Create the shared session lazily (first pane), or add a claude window to
+    # Create the shared session lazily (first pane), or add an agent window to
     # the existing one. Either way capture the new window's stable id from
     # `-P -F "#{window_id}"` so subsequent targets can't drift onto a
-    # same-named sibling window.
+    # same-named sibling window, and chain `@periscope_id` + `@periscope_opened`
+    # into the same tmux command so a poll cannot see the window unstamped.
     agent_name = agent
     config_dir = store.account_config_dir(account)
     # Only the agent window carries the model (the shell below gets the account
@@ -332,81 +405,41 @@ def _layout_two_window(
     # override with nothing on the card saying so. Effort rides the agent's own
     # command line (build_agent_command below), so the shell never sees it.
     model_env = config.model_env(model) if agent == "claude" else ""
-    if not _tmux_mutate("has-session", "-t", tmux_session)[0]:
-        ok, claude_win = _tmux_mutate(
-            "new-session",
-            "-d",
-            "-s",
-            tmux_session,
-            "-c",
-            pinned_dir,
-            *tmux_mod.env_args(config_dir, None, model_env),
-            "-n",
-            agent_name,
-            "-P",
-            "-F",
-            "#{window_id}",
-        )
-        if not ok:
-            raise HTTPException(500, f"tmux new-session failed: {claude_win}")
-        # `new-session -e` sets the SESSION env, so without this every later
-        # window in the one shared session inherits this account — silently
-        # billing account-A panes to account B. This window already forked
-        # with the value; `new-window -e` has no such spillover.
-        if config_dir or model_env:
-            tmux_mod.scrub_session_env(tmux_session)
-    else:
-        ok, claude_win = _tmux_mutate(
-            "new-window",
-            "-t",
-            f"{tmux_session}:",
-            "-c",
-            pinned_dir,
-            *tmux_mod.env_args(config_dir, None, model_env),
-            "-n",
-            agent_name,
-            "-P",
-            "-F",
-            "#{window_id}",
-        )
-        if not ok:
-            raise HTTPException(500, f"tmux new-window (claude) failed: {claude_win}")
+    claude_pid = mint_pid()
+    ok, claude_win = tmux_mod.open_window(
+        tmux_session,
+        pinned_dir,
+        env=tmux_mod.env_args(config_dir, None, model_env),
+        name=agent_name,
+        options=stamp_options(claude_pid, opened_dir=pinned_dir),
+    )
+    if not ok:
+        raise HTTPException(500, f"tmux open_window ({agent_name}) failed: {claude_win}")
 
     # Send `claude` into the captured claude window, with the periscope
     # channels flag so the spawned Claude connects to periscope's MCP socket.
-    from periscope.channels import dismiss_dev_channels_consent_bg
     from periscope.config import build_agent_command
 
-    exec_cmd = shlex.join(build_agent_command(agent, cwd=pinned_dir, effort=effort))
-    time.sleep(0.1)
-    _tmux_mutate("send-keys", "-t", claude_win, exec_cmd, "Enter")
-    if agent == "claude" and "--dangerously-load-development-channels" in exec_cmd:
-        dismiss_dev_channels_consent_bg(claude_win)
+    exec_cmd = shlex.join(build_agent_command(agent, cwd=pinned_dir, effort=effort, model=model))
+    tmux_mod.send_launch_cmd(claude_win, exec_cmd)
 
-    # Second window: shell.
-    ok, shell_win = _tmux_mutate(
-        "new-window",
-        "-t",
-        f"{tmux_session}:",
-        "-c",
+    # Second window: shell. Stamp in the same tmux command so server-side rail
+    # placement learns both pids synchronously without a poll racing between
+    # creation and stamping.
+    shell_pid = mint_pid()
+    ok, shell_err = tmux_mod.open_window(
+        tmux_session,
         pinned_dir,
-        *tmux_mod.env_args(config_dir),
-        "-n",
-        "shell",
-        "-P",
-        "-F",
-        "#{window_id}",
+        env=tmux_mod.env_args(config_dir),
+        name="shell",
+        options=stamp_options(shell_pid, opened_dir=pinned_dir),
+        fmt=None,
+        create_session=False,
     )
     if not ok:
         # Session + claude window already exist; don't roll back.
-        log.warning("new-project: failed to create shell window: %s", shell_win)
-        shell_win = ""
-
-    # Stamp the shell window too — server-side rail placement needs the
-    # complete pane list synchronously (it would otherwise only learn the
-    # shell pid on the next /api/state poll's resolve_pids). `set-option -w`
-    # accepts a `@id` target, so the captured window id works directly.
-    shell_pid = stamp_new_window(shell_win, opened_dir=pinned_dir) if shell_win else ""
+        log.warning("new-project: failed to create shell window: %s", shell_err)
+        shell_pid = ""
 
     # Park focus on the claude window.
     _tmux_mutate("select-window", "-t", claude_win)
@@ -422,5 +455,4 @@ def _layout_two_window(
     claude_si = f"{tmux_session}:{claude_idx}"
     note_focus(claude_si)
     note_action(claude_si)
-    claude_pid = stamp_new_window(claude_win, opened_dir=pinned_dir)
     return claude_pid, shell_pid

@@ -29,13 +29,16 @@ class StubTerminal {
       get fontFamily() { return family; },
       set fontFamily(v) { if (v !== family) { family = v; env.familyWrites.push(v); } },
     };
+    // A 10px cell at any grid size, for the click handler's pixel → cell math.
+    const screen = { getBoundingClientRect: () => ({ left: 0, top: 0, width: this.cols * 10, height: this.rows * 10 }) };
+    this.element = { ...stubEl(), querySelector: () => screen };
     env.term = this;
   }
   resize(cols, rows) { this.cols = cols; this.rows = rows; }
   open(host) { env.host = host; }
   hasSelection() { return env.selection !== ""; }
   getSelection() { return env.selection; }
-  loadAddon() {} registerLinkProvider() {} focus() {} reset() {}
+  loadAddon() {} registerLinkProvider(p) { env.linkProvider = p; } focus() {} reset() {}
   attachCustomWheelEventHandler() {} attachCustomKeyEventHandler() {}
   onData() {} onBell() {} write() {} writeln() {} scrollToBottom() {}
 }
@@ -224,6 +227,65 @@ describe("terminal copy", () => {
     expect(ev.clipboardData.setData).not.toHaveBeenCalled();
     expect(ev.preventDefault).not.toHaveBeenCalled();
     expect(ev.stopPropagation).not.toHaveBeenCalled();
+  });
+});
+
+describe("terminal links", () => {
+  let store;
+  beforeEach(async () => {
+    store = await import("../../store.js");
+    store.windows.value = [{ pane_id: "%1", repo_slug: "tomplex/periscope" }];
+    vi.stubGlobal("window", { open: vi.fn(() => ({})) });
+    await mount("%1");
+  });
+  const show = (line) => { env.term.buffer.active.getLine = () => ({ translateToString: () => line }); };
+  // What the hover underlines.
+  const linksIn = (line) => {
+    show(line);
+    let links;
+    env.linkProvider.provideLinks(1, (l) => { links = l; });
+    return links.map((l) => l.text);
+  };
+  // What a plain click on `word` opens: the handler on the xterm element, not xterm's own.
+  const opens = (line, word) => {
+    show(line);
+    const at = { button: 0, clientX: line.indexOf(word) * 10 + 5, clientY: 5 };
+    for (const type of ["mousedown", "mouseup"]) {
+      env.listeners.find((l) => l.el === env.term.element && l.type === type).fn(at);
+    }
+    return window.open.mock.calls.at(-1)?.[0];
+  };
+
+  it("leaves the sentence's punctuation out of a URL", () => {
+    expect(linksIn("See https://example.com/docs.")).toEqual(["https://example.com/docs"]);
+    expect(linksIn("https://a.com/x, https://b.com/y; ok?")).toEqual(["https://a.com/x", "https://b.com/y"]);
+    expect(opens("See https://example.com/docs.", "https")).toBe("https://example.com/docs");
+  });
+
+  it("keeps the dots and query inside a URL", () => {
+    expect(linksIn("open https://example.com/a.html?q=1.")).toEqual(["https://example.com/a.html?q=1"]);
+  });
+
+  it("opens a PR, a Linear ticket and a commit where each lives", () => {
+    const line = "PR #95 fixes THI-495 in e7e14ee5.";
+    expect(opens(line, "#95")).toBe("https://github.com/tomplex/periscope/pull/95");
+    expect(opens(line, "THI-495")).toBe("https://linear.app/issue/THI-495");
+    expect(opens(line, "e7e14ee5")).toBe("https://github.com/tomplex/periscope/commit/e7e14ee5");
+  });
+
+  it("leaves look-alikes and refs inside a URL or a path as they are", () => {
+    expect(linksIn("SHA-256 UTF-8 RFC-2119 v1-2 deadbeef 1234567 #fff a#1 /tmp/abc1234/x THI-49z")).toEqual(["/tmp/abc1234/x"]);
+    expect(linksIn("https://github.com/o/r/pull/95#issuecomment-1 https://x.com/i/THI-495/abc1234?c=e7e14ee5")).toHaveLength(2);
+  });
+
+  it("links only the configured Linear team keys once Settings name some", () => {
+    store.linearTeamKeys.value = ["THI", "FDY"];
+    expect(linksIn("THI-1 FDY-10458 ABC-123")).toEqual(["THI-1", "FDY-10458"]);
+  });
+
+  it("leaves PRs and commits as text in a pane outside a GitHub repo", () => {
+    store.windows.value = [{ pane_id: "%1", repo_slug: null }];
+    expect(linksIn("#95 e7e14ee5 THI-495")).toEqual(["THI-495"]);
   });
 });
 

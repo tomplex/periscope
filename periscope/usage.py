@@ -19,10 +19,14 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from periscope import config, launch_policy, store
+from periscope import config, launch_policy, session_status, store
 from periscope.cost_pressure import (
+    _CTX_200K,
     CostSample,
     TailSummary,
+    context_window_for,
+    explicit_context_window,
+    fallback_context_and_model,
     hint,
     parse_usage_record,
     score,
@@ -58,7 +62,7 @@ _TIME = (int, float, type(None))  # epoch seconds, or None: no reset, no crossin
 
 
 def _is_reading(entry: object) -> bool:
-    """Whether one account's entry has the types routing and `wall_spans` read."""
+    """Whether one account's entry has the types that routing reads."""
     if not isinstance(entry, dict) or not isinstance(meters := entry.get("meters", {}), dict):
         return False
     if entry.get("available") and type(entry.get("fetched_at")) not in _NUMBER:
@@ -238,7 +242,12 @@ def _refresh_cost_into_cache(pane_ids: list[str]) -> None:
 
         now = time.time()
         cutoff = now - _PACE_WINDOW_S
-        for pid in pane_ids:
+        # Include every live Claude pane from the process table alongside the
+        # caller's list: a refresh triggered by activity._worker_tick (which
+        # only spots Claude via parse_pane) must never evict a live Claude pane
+        # temporarily hidden behind a dialog or tmux scrollback.
+        all_pane_ids = list(dict.fromkeys([*pane_ids, *session_status.pane_claude_pids()]))
+        for pid in all_pane_ids:
             sid = turns.session_id_for_pane(pid)
             jsonl = turns.jsonl_for_session(sid) if sid else None
             if not jsonl or not sid:
@@ -260,6 +269,7 @@ def _refresh_cost_into_cache(pane_ids: list[str]) -> None:
                 base_ctx=base,
                 pace=tail.calls / (_PACE_WINDOW_S / 60.0),
                 last_ts=tail.last_ts,
+                model=tail.model,
             )
         for stale in set(_base_ctx_cache) - seen_sids:
             del _base_ctx_cache[stale]
@@ -285,29 +295,70 @@ def pane_cost_pressure(pane_ids: list[str]) -> dict[str, CostSample]:
 
 
 def annotate_cost_pressure(views: list[dict]) -> None:
-    """Stamp ctx_class / ctx_hint / ctx_tokens on Claude panes with cost data.
+    """Stamp cost-pressure fields and transcript fallbacks on Claude panes.
 
     `ctx_class` is "none" | "warn" | "hot", and the key is ABSENT when there is
     nothing to say. Never "": in JS "" and undefined are both falsy, so the
     natural `w.ctx_class || pctBand(w.context_pct)` idiom would collapse "server
     said plain" into "server said nothing" and silently fall a cost-classified
-    pane back onto the auto-compact percent bands. It reads transcripts only,
-    no plan usage.
+    pane back onto the auto-compact percent bands.
+
+    When `STATUS_RE` left `context_pct` or `model` as None (any statusLine
+    script other than Tom's, or none — THI-437), fill them in from the same
+    cached transcript sample — even when `score()` is None (e.g. a fresh
+    session with zero debt). Non-Claude panes are always skipped.
+
+    It reads transcripts only, no plan usage.
     """
     ids = [v["pane_id"] for v in views if v.get("agent") == "claude" and v.get("pane_id")]
     if not ids:
         return
     samples = pane_cost_pressure(ids)
+    if not samples:
+        return
+    launch_models: dict[str, str] | None = None
     now = time.time()
     for v in views:
-        sample = samples.get(v.get("pane_id") or "")
+        if v.get("agent") != "claude":
+            continue
+        pane_id = v.get("pane_id") or ""
+        sample = samples.get(pane_id)
         if sample is None:
             continue
+        display_model = v.get("model")
+        need_fallback = v.get("context_pct") is None or display_model is None
+        configured = None
+        if need_fallback or (explicit_context_window(display_model) is None and sample.cur_ctx <= _CTX_200K):
+            configured = v.get("session_model")
+            if not configured:
+                if launch_models is None:
+                    launch_models = session_status.pane_models()
+                configured = launch_models.get(pane_id)
+        window = context_window_for(
+            sample.model,
+            sample.cur_ctx,
+            configured_model=configured,
+            display_model=display_model,
+        )
+        v["ctx_window"] = window
+        if need_fallback:
+            pct, model = fallback_context_and_model(sample, context_window=window)
+            if v.get("context_pct") is None and pct is not None:
+                v["context_pct"] = pct
+            if display_model is None and model is not None:
+                # If the user switched models via SessionPickers after the last
+                # sampled turn, leave v["model"] None so modelShown(w) keeps
+                # showing session_model until a post-switch turn lands.
+                sm_entry = (
+                    store.get_window(v["pid"]).get("session_model") if v.get("session_model") and v.get("pid") else None
+                )
+                if not (sm_entry and (sm_entry.get("set_at") or 0) > sample.last_ts):
+                    v["model"] = model
         pressure = score(sample, now=now)
         if pressure is None:
             continue
         v["ctx_class"] = pressure.band
-        v["ctx_hint"] = hint(pressure)
+        v["ctx_hint"] = hint(pressure, context_window=window)
         v["ctx_tokens"] = pressure.cur_ctx
 
 
@@ -331,8 +382,8 @@ def move_targets() -> dict[str, str]:
 
 def walls() -> dict | None:
     """Whether no account can take an unnamed launch right now, and until when
-    (`launch_policy.walls`). Published on /api/state for Clawd's nap, so the
-    header's two answers to "can anything launch?" come from one rule."""
+    (`launch_policy.walls`). Published on /api/state for the critter, so its
+    answer to "can anything launch?" and the header's come from one rule."""
     return launch_policy.walls(
         launch_policy.LaunchInputs(
             accounts=tuple(a["id"] for a in store.get_accounts() if a.get("id")),
@@ -344,50 +395,6 @@ def walls() -> dict | None:
             now=time.time(),
         )
     )
-
-
-# A lifted stretch of walls stays published for a day: Clawd plans only the
-# day it's in.
-WALL_SPAN_KEEP_S = 24 * 3600
-
-
-def _minute_after(t: float) -> int:
-    return (int(t) // 60 + 1) * 60
-
-
-def next_wall_spans(spans: list[store.WallSpan], walls: dict | None, now: float) -> list[store.WallSpan]:
-    """The stretches every account was walled, after a poll that found `walls`.
-
-    `walls` says only whether they hold now, and until when. The first usage
-    refresh past the reset drops them (minutes late), a pin
-    change can drop them early, and walls just landed read like walls held all
-    day. Clawd fixes each half hour's scene when it starts, so planning from
-    `walls` alone switched the knock-off half under way at that refresh, and
-    walls landing at 5:15 re-planned the 5:00 half. So each stretch is dated:
-    `since` is the minute after the poll that found the walls up; `until`,
-    their reset while they hold (None while no walling meter reports one),
-    then no later than the minute after the poll that found them gone. The
-    minute after, since the client counts whole minutes: a moment it drew
-    before the poll must read the same after it."""
-    last = spans[-1] if spans else None
-    if walls is not None:
-        if last and last["holding"]:
-            spans = [*spans[:-1], {**last, "until": walls["until"]}]
-        else:
-            spans = [*spans, {"since": _minute_after(now), "until": walls["until"], "holding": True}]
-    elif last and last["holding"]:
-        gone = _minute_after(now)
-        until = gone if last["until"] is None else min(last["until"], gone)
-        spans = [*spans[:-1], {"since": last["since"], "until": until, "holding": False}]
-    return [s for s in spans if s["holding"] or (s["until"] or 0) > now - WALL_SPAN_KEEP_S]
-
-
-def wall_spans(walls: dict | None) -> list[dict]:
-    """Record this poll's `walls` (next_wall_spans) and return the stretches as
-    /api/state publishes them, `[{since, until}]` oldest first: Clawd naps and
-    knocks off on these rather than on `walls`."""
-    spans = store.update_wall_spans(lambda s: next_wall_spans(s, walls, time.time()))
-    return [{"since": s["since"], "until": s["until"]} for s in spans]
 
 
 def choose_launch(

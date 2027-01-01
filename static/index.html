@@ -11,13 +11,12 @@
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="/vendor/xterm.css">
   <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/critters.css">
 </head>
 <body>
   <!-- Connection banner: shown by the poll loop on repeated /api/state
        failures. Read by src/grid/poll.js via getElementById; not rendered by
        any Preact component, so it lives here. -->
-  <div id="connection-banner" hidden>
+  <div id="connection-banner" role="alert" aria-live="assertive" hidden>
     <span>⚠ disconnected from periscope — retrying…</span>
   </div>
 

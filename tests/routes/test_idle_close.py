@@ -100,3 +100,123 @@ def test_preview_is_empty_with_the_setting_off(client, board, clean_state):
     board("closes")
     del clean_state["settings"]["idle_close_weekdays"]
     assert preview(client) == {}
+
+
+# --- GET /api/closed ----------------------------------------------------------
+
+
+def test_closed_list_is_empty_with_no_records(client):
+    r = client.get("/api/closed")
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+def test_closed_list_enriches_and_sorts_newest_first(client, clean_state, monkeypatch, tmp_path):
+    import os
+    import time
+
+    from periscope import activity
+
+    monkeypatch.setattr(idle_close, "list_windows", list)
+    clean_state["settings"]["linear_team_keys"] = ["THI"]
+    clean_state["windows"]["aaaa1111"] = {
+        "last_seen": {
+            "name": "notify-buttons",
+            "branch": "thibaultdody/thi-473-closed",
+            # Worktree path differs from repo root; repo_label must come from track["repo"].
+            "cwd": "/Users/dev/worktrees/periscope/thi-473",
+            "ts": 100,
+        },
+        "linked_pr": 71,
+        "linked_linear": "THI-473",
+    }
+    clean_state["windows"]["bbbb2222"] = {
+        "last_seen": {
+            "name": "claude",  # placeholder -> dropped
+            "branch": "main",
+            "cwd": "/Users/dev/other",
+            "ts": 90,
+        },
+    }
+    activity.insert_track({"id": "tk_dash", "name": "Dashboard", "repo": "/Users/dev/periscope", "created_at": 1})
+    activity.set_pane_track("aaaa1111", "tk_dash")
+    activity.insert_track(
+        {"id": "tk_old", "name": "Archived", "repo": None, "created_at": 1, "archived_at": 50},
+    )
+    activity.set_pane_track("bbbb2222", "tk_old")
+
+    activity.record_closed_pane(
+        {
+            "session_id": "s-older",
+            "pid": "bbbb2222",
+            "mem_mb": None,
+            "profile": None,
+            "idle_since": 1000,
+            "closed_at": 2000,
+        }
+    )
+    activity.record_closed_pane(
+        {
+            "session_id": "s-newer",
+            "pid": "aaaa1111",
+            "mem_mb": 812,
+            "profile": "full",
+            "idle_since": 1500,
+            "closed_at": 3000,
+        }
+    )
+
+    quiet_jsonl = tmp_path / "s-newer.jsonl"
+    quiet_jsonl.write_text("{}\n")
+    os.utime(quiet_jsonl, (time.time() - 600, time.time() - 600))
+    monkeypatch.setattr(idle_close, "jsonl_by_session", lambda: {"s-newer": quiet_jsonl})
+
+    r = client.get("/api/closed")
+    assert r.status_code == 200
+    rows = r.json()
+    assert [row["session_id"] for row in rows] == ["s-newer", "s-older"]
+
+    first, second = rows
+    assert first["name"] == "notify-buttons"
+    assert first["track_id"] == "tk_dash"
+    assert first["track_name"] == "Dashboard"
+    assert first["branch"] == "thibaultdody/thi-473-closed"
+    assert first["repo_label"] == "periscope"
+    assert first["mem_mb"] == 812
+    assert first["profile"] == "full"
+    assert first["linked_pr"] == 71
+    assert first["linked_linear"] == "THI-473"
+    assert first["resume_refusal"] is None
+
+    assert second["name"] is None
+    assert second["track_id"] is None
+    assert second["track_name"] is None
+    assert second["repo_label"] == "other"
+    assert second["resume_refusal"]["status"] == 404
+
+
+def test_closed_list_skips_sessions_that_came_back(client, monkeypatch):
+    from periscope import activity
+
+    for sid, pid in [("still-closed", "aaaa1111"), ("worn-pid", "bbbb2222"), ("live-claude", "cccc3333")]:
+        activity.record_closed_pane(
+            {
+                "session_id": sid,
+                "pid": pid,
+                "mem_mb": 400,
+                "profile": None,
+                "idle_since": 100,
+                "closed_at": 200,
+            }
+        )
+    monkeypatch.setattr(idle_close, "list_windows", lambda: [{"pid_raw": "bbbb2222"}])
+    monkeypatch.setattr(
+        idle_close.session_status,
+        "claude_proc_for",
+        lambda sid: {"pid": 99} if sid == "live-claude" else None,
+    )
+    monkeypatch.setattr(idle_close, "jsonl_by_session", dict)
+
+    r = client.get("/api/closed")
+    assert r.status_code == 200
+    assert [row["session_id"] for row in r.json()] == ["still-closed"]

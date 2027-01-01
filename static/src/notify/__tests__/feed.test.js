@@ -9,14 +9,22 @@ vi.mock("../../tauri.js", () => ({
   onNotificationAction: vi.fn(), openExternal: vi.fn(), setBadgeCount: vi.fn(), setNotifyCategories: vi.fn(async () => {}),
 }));
 const tauri = await import("../../tauri.js");
-const { railSelection, windows } = await import("../../store.js");
-const { enabled, makeDelivery, openFromBanner, REGISTRATION_TIMEOUT_MS, runPass, startNotifyFeed } = await import("../feed.js");
+const { prefsSignal } = await import("../../prefs.js");
+const { alerts, dismissedAlertIds, dismissedNeedsPids, railSelection, stateSeq, windows } = await import("../../store.js");
+const { createNotifyFeed, enabled, makeDelivery, openFromBanner, REGISTRATION_TIMEOUT_MS, runPass, startNotifyFeed } = await import("../feed.js");
+const { notificationsPausedUntil, PAUSE_DURATION_MS, pauseNotificationsFor, resumeNotifications } = await import("../pause.js");
 const { payloadFor } = await import("../copy.js");
 const { BURST_MS } = await import("../burst.js");
 
 afterEach(() => {
   windows.value = [];
+  alerts.value = null;
+  dismissedAlertIds.value = new Set();
+  dismissedNeedsPids.value = new Set();
+  prefsSignal.value = { ...prefsSignal.value, ui: {} };
   railSelection.value = null;
+  resumeNotifications(null);
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 
@@ -85,6 +93,7 @@ describe("runPass", () => {
     const r = runPass(ctx, snapOf([asks("p1")]), PREFS, 1000);
     expect(r.sends).toHaveLength(1);
     expect(r.sends[0]).toMatchObject({ kind: "needs_input", quiet_when_focused: true, data: { pid: "p1" } });
+    expect(r.sends[0]).not.toHaveProperty("image");
   });
 
   it("drops only the event whose banner throws; the rest still go out and the badge is still counted", () => {
@@ -202,6 +211,75 @@ describe("runPass", () => {
     expect(runPass(fresh(), snapOf([]), PREFS, 0).categories).not.toBeNull();
     expect(runPass(fresh({ editing: true }), snapOf([asks("p1")]), PREFS, 0).categories).not.toBeNull();
   });
+
+  it("suppresses all 5 notification kinds while paused, advances watermarks so resume never replays, and keeps the dock badge accurate", () => {
+    const nowSec = 10_000;
+    const allPrefs = {
+      ...PREFS,
+      ci_failed: true,
+      pr_merged: true,
+    };
+    const baseWindows = [
+      win({ pid: "p1", target: "s:1", name: "one", state: "idle" }),
+      win({ pid: "p2", target: "s:2", name: "two", state: "idle" }),
+      win({ pid: "p3", target: "s:3", name: "three", state: "idle" }),
+      win({ pid: "p4", target: "s:4", name: "four", state: "working", pr: 12, pr_linked: true, pr_state: "open", ci: "✓", repo_slug: "o/r" }),
+      win({ pid: "p5", target: "s:5", name: "five", state: "working", pr: 13, pr_linked: true, pr_state: "open", ci: "✓", repo_slug: "o/r" }),
+    ];
+    const seed = runPass(fresh(), snapOf(baseWindows), allPrefs, nowSec * 1000);
+
+    // Every kind triggers while paused: needs_input, question, done, ci_failed, pr_merged.
+    const duringPauseWindows = [
+      asks("p1", nowSec),
+      win({ pid: "p2", target: "s:2", name: "two", state: "idle" }),
+      win({ pid: "p3", target: "s:3", name: "three", state: "done", completed_at: nowSec + 5 }),
+      win({ pid: "p4", target: "s:4", name: "four", state: "working", pr: 12, pr_linked: true, pr_state: "open", ci: "✗", repo_slug: "o/r" }),
+      win({ pid: "p5", target: "s:5", name: "five", state: "working", pr: 13, pr_linked: true, pr_state: "merged", ci: "✓", repo_slug: "o/r" }),
+    ];
+    const duringPauseAlerts = [
+      { id: "q1", kind: "need_human", target: "s:2", pane_id: "%2", ts: nowSec + 5, message: "Ship it?" },
+    ];
+    const pausedPass = runPass(
+      fresh({
+        state: seed.state,
+        lastBadge: seed.lastBadge,
+        categoriesSent: seed.categoriesSent,
+        held: [{ kind: "needs_input", w: asks("old") }],
+        heldSince: nowSec * 1000,
+        paused: true,
+      }),
+      snapOf(duringPauseWindows, { alerts: duringPauseAlerts }),
+      allPrefs,
+      (nowSec + 10) * 1000,
+    );
+    expect(pausedPass.sends).toEqual([]);
+    expect(pausedPass.flush).toEqual([]);
+    expect(pausedPass.held).toEqual([]);
+    expect(pausedPass.timerAt).toBeNull();
+    // Dock badge still counts p1 (live) + p2 (unacked question) while paused.
+    expect(pausedPass.badge).toBe(2);
+
+    // Resuming on the same state must NOT replay the suppressed events.
+    const resumedSame = runPass(
+      { ...pausedPass, editing: false, paused: false },
+      snapOf(duringPauseWindows, { alerts: duringPauseAlerts }),
+      allPrefs,
+      (nowSec + 20) * 1000,
+    );
+    expect(resumedSame.sends).toEqual([]);
+    expect(resumedSame.flush).toEqual([]);
+
+    // A brand-new event after resuming fires normally.
+    const afterResume = runPass(
+      { ...resumedSame, editing: false, paused: false },
+      snapOf([...duringPauseWindows, asks("p6", nowSec + 30)], { alerts: duringPauseAlerts }),
+      allPrefs,
+      (nowSec + 30) * 1000,
+    );
+    expect(afterResume.sends).toHaveLength(1);
+    expect(afterResume.sends[0]).toMatchObject({ kind: "needs_input", data: { pid: "p6" } });
+    expect(afterResume.badge).toBe(3);
+  });
 });
 
 describe("makeDelivery", () => {
@@ -293,5 +371,153 @@ describe("makeDelivery", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("attaches the Tamagotchi snapshot image at send time while keeping runPass pure", async () => {
+    const d = { ...io(), snapshot: vi.fn((kind) => (kind === "done" ? "iVBORw0KGgo=" : null)) };
+    const deliver = makeDelivery(d);
+    deliver(null, [{ kind: "done", title: "Done" }, { kind: "unknown", title: "Other" }]);
+    await new Promise((r) => setTimeout(r));
+    expect(d.snapshot).toHaveBeenCalledWith("done");
+    expect(d.snapshot).toHaveBeenCalledWith("unknown");
+    expect(d.notify.mock.calls.map((c) => c[0])).toEqual([
+      { kind: "done", title: "Done", image: "iVBORw0KGgo=" },
+      { kind: "unknown", title: "Other" },
+    ]);
+  });
+
+  it("sends the banner without an image when snapshot throws", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const d = { ...io(), snapshot: vi.fn(() => { throw new Error("canvas failed"); }) };
+    const deliver = makeDelivery(d);
+    deliver(null, [{ kind: "ci_failed", title: "CI failed" }]);
+    await new Promise((r) => setTimeout(r));
+    expect(d.notify).toHaveBeenCalledWith({ kind: "ci_failed", title: "CI failed" });
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+});
+
+describe("createNotifyFeed", () => {
+  const win = (over = {}) => ({ pid: "p1", target: "s:1", session: "s", name: "pane", state: "idle", ...over });
+  const asks = (pid, since = 100) => win({ pid, target: `s:${pid}`, name: pid, state: "needs-input", needs_since: since });
+
+  it("suppresses flushHeld when paused mid-burst and never replays it after resuming", async () => {
+    vi.useFakeTimers();
+    let now = 1_700_000_000_000;
+    const notify = vi.fn();
+    const setBadgeCount = vi.fn();
+    windows.value = [win()];
+    alerts.value = [];
+
+    const feed = createNotifyFeed({
+      inTauri: () => true,
+      notify,
+      setBadgeCount,
+      setNotifyCategories: vi.fn(async () => {}),
+      onNotificationOpened: vi.fn(),
+      onNotificationAction: vi.fn(),
+      snapshot: null,
+      storage: null,
+      now: () => now,
+    });
+
+    // Trigger a 3-pane burst: first 2 send now, 3rd is held for BURST_MS.
+    now += 1000;
+    windows.value = [asks("a"), asks("b"), asks("c")];
+    stateSeq.value += 1;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notify).toHaveBeenCalledTimes(2);
+
+    // Pause mid-burst before the BURST_MS timer fires.
+    pauseNotificationsFor(PAUSE_DURATION_MS, now, null);
+    now += BURST_MS;
+    await vi.advanceTimersByTimeAsync(BURST_MS);
+    expect(notify).toHaveBeenCalledTimes(2);
+
+    // Resume and tick on the same state: the dropped held burst must NOT replay.
+    resumeNotifications(null);
+    now += 1000;
+    stateSeq.value += 1;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(notify).toHaveBeenCalledTimes(2);
+
+    feed.dispose();
+  });
+
+  it("clears an elapsed pause on stateSeq even without expiry timers firing and delivers new banners", async () => {
+    let now = 1_700_000_000_000;
+    const notify = vi.fn();
+    windows.value = [win()];
+    alerts.value = [];
+
+    const feed = createNotifyFeed({
+      inTauri: () => true,
+      notify,
+      setBadgeCount: vi.fn(),
+      setNotifyCategories: vi.fn(async () => {}),
+      onNotificationOpened: vi.fn(),
+      onNotificationAction: vi.fn(),
+      snapshot: null,
+      storage: null,
+      now: () => now,
+    });
+
+    // Set pausedUntil directly without scheduling a timer (simulating a throttled WKWebView timer).
+    notificationsPausedUntil.value = now + PAUSE_DURATION_MS;
+    now += 1000;
+    windows.value = [asks("p1", 10)];
+    stateSeq.value += 1;
+    await new Promise((r) => setTimeout(r));
+    expect(notify).not.toHaveBeenCalled();
+
+    // Advance clock past pausedUntil and bump stateSeq with a brand-new pane.
+    now += PAUSE_DURATION_MS;
+    windows.value = [asks("p1", 10), asks("p2", 20)];
+    stateSeq.value += 1;
+    await new Promise((r) => setTimeout(r));
+    expect(notificationsPausedUntil.value).toBeNull();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0]).toMatchObject({ kind: "needs_input", data: { pid: "p2" } });
+
+    feed.dispose();
+  });
+
+  it("updates the dock badge immediately on dismissals and notify.badge pref changes", () => {
+    const setBadgeCount = vi.fn();
+    windows.value = [
+      win({ pid: "p1", target: "s:1", state: "needs-input", asked_question: true, needs_since: 100 }),
+      win({ pid: "p2", target: "s:2", state: "idle" }),
+    ];
+    alerts.value = [{ id: "a1", kind: "need_human", target: "s:2", ts: 120, message: "?" }];
+
+    const feed = createNotifyFeed({
+      inTauri: () => true,
+      notify: vi.fn(),
+      setBadgeCount,
+      setNotifyCategories: vi.fn(async () => {}),
+      onNotificationOpened: vi.fn(),
+      onNotificationAction: vi.fn(),
+      snapshot: null,
+      storage: null,
+      now: () => 1_700_000_000_000,
+    });
+    expect(setBadgeCount).toHaveBeenLastCalledWith(2);
+
+    // Dismissing a soft question immediately updates the dock badge without waiting for stateSeq.
+    dismissedNeedsPids.value = new Set(["p1"]);
+    expect(setBadgeCount).toHaveBeenLastCalledWith(1);
+
+    // Dismissing the remaining alert clears the dock badge immediately.
+    dismissedAlertIds.value = new Set(["a1"]);
+    expect(setBadgeCount).toHaveBeenLastCalledWith(0);
+
+    // Restoring needs-input then toggling notify.badge off clears the badge immediately.
+    dismissedNeedsPids.value = new Set();
+    expect(setBadgeCount).toHaveBeenLastCalledWith(1);
+    prefsSignal.value = { ...prefsSignal.value, ui: { notify: { badge: false } } };
+    expect(setBadgeCount).toHaveBeenLastCalledWith(0);
+
+    feed.dispose();
   });
 });

@@ -53,6 +53,7 @@ export function SessionPickers({ w }) {
         class="header-session-pick"
         value=""
         disabled={!!blocker}
+        aria-label="Model of this session"
         title={blocker || "change this session's model (types /model into the pane)"}
         onChange={(e) => apply("model", e)}
       >
@@ -63,6 +64,7 @@ export function SessionPickers({ w }) {
         class="header-session-pick"
         value=""
         disabled={!!blocker}
+        aria-label="Effort of this session"
         title={blocker || "change this session's effort (types /effort into the pane)"}
         onChange={(e) => apply("effort", e)}
       >

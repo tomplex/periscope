@@ -1,9 +1,12 @@
-"""POST /api/open + GET /api/open/catalog — thin shim over open_ops."""
+"""POST /api/open + GET /api/open/catalog — thin shim over open_ops — and the
+launcher's Antigravity model list."""
+
+import subprocess
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from periscope import open_ops
+from periscope import agent_models, open_ops
 from periscope.config import Agent
 
 router = APIRouter()
@@ -14,7 +17,7 @@ class OpenBody(BaseModel):
     repo: str | None = None
     branch: str | None = None
     pr: int | None = None
-    agent: Agent = "claude"
+    agent: Agent | None = None  # None: any agent's pane at the dir, else a new pane on the header's agent pin
 
 
 def _to_descriptor(b: OpenBody) -> open_ops.Descriptor:
@@ -47,3 +50,20 @@ def open_endpoint(body: OpenBody):
 @router.get("/api/open/catalog")
 def open_catalog():
     return open_ops.build_catalog()
+
+
+@router.get("/api/open/antigravity-models")
+def open_antigravity_models():
+    try:
+        return {"models": agent_models.antigravity_models()}
+    except (OSError, subprocess.SubprocessError) as e:
+        # The cause alone: the launcher's toast already says "agy models failed".
+        raise HTTPException(502, str(e)) from e
+
+
+@router.get("/api/open/codex-models")
+def open_codex_models():
+    try:
+        return {"models": agent_models.codex_models()}
+    except (OSError, subprocess.SubprocessError) as e:
+        raise HTTPException(502, str(e)) from e

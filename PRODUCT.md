@@ -48,7 +48,7 @@ truthfully claim them together:
   that are walled. A pane can move to another account mid-session. With one
   account, all of this hides.
 - **Attention triage across agents.** The rail's NEEDS YOU, READY, RUNNING and
-  PINNED sections, Clawd, and native banners with action buttons all do one job:
+  PINNED sections, the critter, and native banners with action buttons all do one job:
   show which of many agents wants you right now and take you there.
 
 ## Operating Context
@@ -120,11 +120,12 @@ truthfully claim them together:
 - **Name:** "periscope", lowercase in running prose. "Periscope" is the macOS
   app's name and the form used at the start of a sentence.
 - **Clawd and the Tamagotchi critters are core identity, to keep and extend.**
-  Clawd keeps a daily schedule; when something is waiting, Clawd holds up the
-  most urgent item and takes you there on click. The critters have hats, props,
-  instruments and a stride, and Settings offers other critters. Future surfaces
-  may draw on that personality. Sources: `static/src/chrome/critters.js`,
-  `critterSprites.js`, `Tamagotchi.jsx`, `static/critters.css`.
+  The critter acts out what the open session does: it reads, edits, runs,
+  thinks, waits for its subagents or asks you. A text line under it says the same
+  in words, with what other panes want beside it, and a click takes you there.
+  Settings offers six critters. Future surfaces may draw on that personality.
+  Sources: `static/src/critter/` (its engine is busy-clawd's, MIT),
+  `static/src/chrome/critters.js`, `Tamagotchi.jsx`.
 - **Voice** (read from the README and CHANGELOG; not separately confirmed):
   plain, direct, second person and concrete. It says what happens and why, and
   it is candid about limits ("Experimental", "Release builds are **unsigned**").

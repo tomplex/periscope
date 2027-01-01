@@ -7,20 +7,27 @@
 // path lists its subdirectories (GET /api/fs/dirs), and Tab completes it.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "../chrome/Icons.jsx";
+import { resumeSession } from "../history/resumeSession.js";
 import { useEscape } from "../hooks/useEscape.js";
-import { classify, completePath, parsePathRef } from "../open/classify.js";
+import { useModalFocus } from "../hooks/useModalFocus.js";
+import { classifyPalette, completePath, parsePathRef } from "../open/classify.js";
+import { refreshClosedPanes } from "../poll.js";
 import { setLastSelected, setUI } from "../prefs.js";
-import { selectReviewsQueue } from "../split/alertFeed.js";
-import { railSelection } from "../store.js";
+import { selectHistory, selectPane, selectReviewsQueue } from "../split/alertFeed.js";
+import { closedPanes, installedAgents, railSelection, spawnAgent, windows } from "../store.js";
 import { track } from "../track.js";
-import { AGENT_META, apiCall, relTime } from "../util.js";
+import { apiCall, offeredAgents, relTime } from "../util.js";
 
 const open = signal(false);
-function openOmnibox() { open.value = true; track("overlay.open", { which: "open" }); }
-function close() { open.value = false; }
+export function openOmnibox() { open.value = true; track("overlay.open", { which: "open" }); }
+export function closeOmnibox() { open.value = false; }
+const close = closeOmnibox;
 
 // kind → (section header, row glyph). Drives the grouped palette rendering.
-const KIND_META = {
+export const KIND_META = {
+  pane:     { group: "Open panes",   icon: "↗" },
+  closed:   { group: "Closed",       icon: "↺" },
   open:     { group: "Open",         icon: "▸" },
   worktree: { group: "New worktree", icon: "✦" },
   pr:       { group: "Review PR",    icon: "◆" },
@@ -28,9 +35,23 @@ const KIND_META = {
   newbranch:{ group: "Branches",     icon: "+" },
   repo:     { group: "Repositories", icon: "◳" },
   track:    { group: "New track",    icon: "▧" },
-  command:  { group: "Command",       icon: "⚡" },
-  reviews:  { group: "Reviews",       icon: "◉" },
+  command:  { group: "Command",      icon: <Icon name="bolt" size={13} /> },
+  reviews:  { group: "Reviews",      icon: "◉" },
+  history:  { group: "History",      icon: <Icon name="history" size={13} /> },
 };
+
+export function emptyCatalogHint(query, catalog) {
+  if (query) return "no matches";
+  if (catalog?.roots && !catalog.repos?.length) {
+    return (
+      <>
+        no repos found under {catalog.roots.join(", ")} — add roots in{" "}
+        <Icon name="settings" size={12} /> settings, or type a path
+      </>
+    );
+  }
+  return "type a pane name, repo, path, or #PR…";
+}
 
 const JOBS_POLL_MS = 3000;
 
@@ -102,7 +123,14 @@ export function OpenOmnibox() {
   const [selectedJob, setSelectedJob] = useState(null);   // job id whose transcript is open
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [agent, setAgent] = useState("claude");
+  // null until picked: an open that names no agent focuses any agent's pane
+  // at the dir, and a new pane runs the header's pin (open_ops.open_target).
+  const [agent, setAgent] = useState(null);
+  const wanted = agent ?? (spawnAgent.value || "claude");
+  // The agents a pane can run; a pick no longer offered (Claude, if no pane
+  // finds it) falls to the first one that is.
+  const offered = offeredAgents(installedAgents.value);
+  const openAgent = offered.some(([name]) => name === wanted) ? wanted : (offered[0]?.[0] ?? wanted);
   const [dirs, setDirs] = useState([]);   // GET /api/fs/dirs for a typed path
 
   // Window bridge + global ⌘K/⌘P summon. Registered once; persists while mounted.
@@ -121,9 +149,12 @@ export function OpenOmnibox() {
     };
   }, []);
 
+  const cardRef = useRef(null);
+  useModalFocus(cardRef, open.value);
   useEffect(() => {
     if (!open.value) return;
-    setQuery(""); setDrill(null); setSelectedJob(null); setError(""); setAgent("claude");
+    setQuery(""); setDrill(null); setSelectedJob(null); setError(""); setAgent(null);
+    refreshClosedPanes();
     (async () => {
       const data = await apiCall("open catalog", "/api/open/catalog");
       if (data) setCatalog(data);
@@ -162,7 +193,7 @@ export function OpenOmnibox() {
     setBusy(true); setError("");
     const data = await apiCall("open", "/api/open", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...descriptor, agent }),
+      body: JSON.stringify(agent ? { ...descriptor, agent: openAgent } : descriptor),
     });
     setBusy(false);
     if (!data) { setError("open failed"); return; }
@@ -210,32 +241,49 @@ export function OpenOmnibox() {
     setJobsView(true);
   }
 
+  async function resumeClosed(card) {
+    if (busy) return;
+    setBusy(true); setError("");
+    const res = await resumeSession(card.session_id, { label: card.label });
+    setBusy(false);
+    if (!res.ok) { setError(res.detail || "resume failed"); return; }
+    close();
+  }
+
   function pick(card) {
+    if (card.kind === "pane") { selectPane(card.w); close(); return; }
+    if (card.kind === "closed") return resumeClosed(card);
     if (card.kind === "reviews") { selectReviewsQueue(); close(); return; }
+    if (card.kind === "history") { selectHistory(card.tab || "all"); close(); return; }
     if (card.kind === "open") return post(card.descriptor);
     if (card.kind === "command") return runCommand(card.text);
     if (card.kind === "pr" && !card.needsRepo) return post({ repo: card.pr.repo, pr: card.pr.pr });
     setDrill({ card });   // worktree → branch entry; track → name entry; pr w/o repo → repo picker
   }
 
-  // Main palette items = ranked cards, decorated with section + glyph. A repo's
-  // cards carry their own section (the repo) and share labels across repos, so
-  // the key is the target, not the label.
-  const items = classify(query, catalog, pathDirs).map((c) => ({
+  const combined = classifyPalette(query, {
+    windows: windows.value,
+    closed: closedPanes.value || [],
+    catalog,
+    dirs: pathDirs,
+  });
+  const items = combined.map((c) => ({
     ...c, group: c.group || KIND_META[c.kind].group, icon: KIND_META[c.kind].icon,
-    key: `${c.kind}:${c.repo || c.descriptor?.path || c.label}`,
+    key: `${c.kind}:${c.pid || c.session_id || c.repo || c.descriptor?.path || c.label}`,
   }));
 
   return (
     <div id="open-omnibox" class="open-omnibox-overlay"
          onClick={(e) => { if (e.target.id === "open-omnibox") close(); }}>
-      <div class="open-omnibox-card">
+      <div class="open-omnibox-card" role="dialog" aria-modal="true" aria-label="Jump to pane or open" tabIndex={-1} ref={cardRef}>
         {!jobsView && (
           <div class="launcher-branches">
-            {Object.entries(AGENT_META).map(([name, meta]) => (
+            {offered.map(([name, meta]) => (
               <button
+                type="button"
                 key={name}
-                class={`launcher-branch${agent === name ? " is-active" : ""}`}
+                class={`launcher-branch${openAgent === name ? " is-active" : ""}`}
+                aria-pressed={openAgent === name}
                 onClick={() => setAgent(name)}
               >
                 {meta.label}
@@ -245,12 +293,9 @@ export function OpenOmnibox() {
         )}
         {!drill && !jobsView && (
           <Palette
-            value={query} onInput={setQuery} placeholder="repo, path, #PR…"
+            value={query} onInput={setQuery} placeholder="Jump to open pane, search repo, path, or #PR…"
             items={items} onPick={pick} onClose={close} onTab={completeTab}
-            empty={query ? "no matches"
-                   : catalog.roots && !catalog.repos.length
-                     ? `no repos found under ${catalog.roots.join(", ")} — add roots in ⚙ settings, or type a path`
-                     : "type a repo, path, or #PR…"} />
+            empty={emptyCatalogHint(query, catalog)} />
         )}
         {jobsView && (
           <JobList
@@ -275,7 +320,7 @@ export function OpenOmnibox() {
             onPick={(repo) => post({ repo, pr: drill.card.pr.pr })}
             onBack={() => setDrill(null)} />
         )}
-        {error && <div class="open-omnibox-error">{error}</div>}
+        {error && <div class="open-omnibox-error" role="alert">{error}</div>}
         {busy && <div class="open-omnibox-busy">opening…</div>}
       </div>
     </div>
@@ -348,7 +393,7 @@ function JobTranscript({ jobId, onBack }) {
 // footer hints. `items` is a flat ordered list; rows with the same `group`
 // render under one header. `onBack` (drill-ins) makes Esc go back instead of
 // closing; `onClose` (top level) lets the footer label Esc as "close".
-function Palette({ value, onInput, placeholder, items, onPick, onBack, onTab, empty }) {
+export function Palette({ value, onInput, placeholder, items, onPick, onBack, onTab, empty }) {
   const [sel, setSel] = useState(0);
   const listRef = useRef(null);
   const inputRef = useRef(null);
@@ -382,7 +427,7 @@ function Palette({ value, onInput, placeholder, items, onPick, onBack, onTab, em
   let lastGroup = null;
   return (
     <>
-      <input class="open-omnibox-input" ref={inputRef} placeholder={placeholder}
+      <input class="open-omnibox-input" ref={inputRef} placeholder={placeholder} aria-label={placeholder}
              value={value} onInput={(e) => onInput(e.target.value)} onKeyDown={onKey} />
       <div class="open-omnibox-list" ref={listRef}>
         {n === 0 && <div class="open-omnibox-empty">{empty}</div>}

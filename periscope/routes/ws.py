@@ -15,7 +15,7 @@ import threading
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from periscope import state_hub, tmux_input, tmux_mirror
+from periscope import config, state_hub, tmux_input, tmux_mirror
 from periscope.log import _bg, _task, log
 from periscope.panes import note_action
 from periscope.tmux import tmux
@@ -113,6 +113,9 @@ async def ws_state(websocket: WebSocket):
     """Push the dashboard state blob (the /api/state payload) on the hub's
     clock. Replaces the browser's 3s poll; the REST endpoint stays as fallback.
     """
+    if not config.is_allowed_origin(websocket.headers.get("origin")):
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     q = state_hub.subscribe()
 
@@ -145,6 +148,9 @@ async def ws_pane(
     cols: int = 0,
     rows: int = 0,
 ):
+    if not config.is_allowed_origin(websocket.headers.get("origin")):
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     # The terminal address is the stable tmux pane id (%N), not the
     # session:index composite: under the shared session with

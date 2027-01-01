@@ -262,6 +262,80 @@ export function evidenceIndex(shown, cite) {
 export const COLLAPSE_LINES = 300;
 export const lineCount = (hunks) => hunks.reduce((n, h) => n + (h.lines?.length || 0), 0);
 
+// Content equality over everything `gitdiff.parse_unified` puts on a hunk.
+// `gitdiff.file_sig` omits offsets and headers, so comparing by sig alone
+// could leave stale @@ numbers on screen.
+export function sameHunk(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.new_start !== b.new_start || a.old_start !== b.old_start || (a.header || "") !== (b.header || "")) return false;
+  const la = a.lines || [];
+  const lb = b.lines || [];
+  if (la.length !== lb.length) return false;
+  for (let i = 0; i < la.length; i++) {
+    if (la[i].kind !== lb[i].kind || la[i].text !== lb[i].text) return false;
+  }
+  return true;
+}
+
+function reuseFile(old, f) {
+  if (old === f) return old;
+  const sameMeta = old.path === f.path
+    && old.status === f.status
+    && !!old.generated === !!f.generated
+    && !!old.truncated === !!f.truncated
+    && old.additions === f.additions
+    && old.deletions === f.deletions
+    && old.sig === f.sig;
+  const ha = old.hunks || [];
+  const hb = f.hunks || [];
+  let allSameHunks = ha.length === hb.length;
+  let reusedAny = false;
+  let hunks = null;
+  for (let j = 0; j < hb.length; j++) {
+    if (j < ha.length && sameHunk(ha[j], hb[j])) {
+      reusedAny = true;
+      if (hunks) hunks.push(ha[j]);
+    } else {
+      allSameHunks = false;
+      if (!hunks) hunks = ha.slice(0, j);
+      hunks.push(hb[j]);
+    }
+  }
+  if (sameMeta && allSameHunks) return old;
+  return reusedAny ? { ...f, hunks: hunks || ha.slice(0, hb.length) } : f;
+}
+
+// Reuse previous diff, file and hunk objects across refetches when identical,
+// so Stop's evidenceFor + prose memos and MemoHunk all skip work on a comment
+// post or 10 s poll refresh.
+export function reuseDiff(prev, next) {
+  if (prev === next || !prev || !next) return next;
+  if (!Array.isArray(prev.files) || !Array.isArray(next.files)) return next;
+  const pf = prev.files;
+  const nf = next.files;
+  let byPath = null;
+  let files = null;
+  for (let i = 0; i < nf.length; i++) {
+    const f = nf[i];
+    let old = pf[i]?.path === f.path ? pf[i] : null;
+    if (!old) {
+      if (!byPath) byPath = new Map(pf.map((x) => [x.path, x]));
+      old = byPath.get(f.path) || null;
+    }
+    const kept = old ? reuseFile(old, f) : f;
+    if (kept !== pf[i]) {
+      if (!files) files = pf.slice(0, i);
+      files.push(kept);
+    } else if (files) {
+      files.push(kept);
+    }
+  }
+  const sameHead = prev.base === next.base && prev.truncated === next.truncated && prev.error === next.error;
+  if (!files && sameHead && pf.length === nf.length) return prev;
+  return { ...next, files: files || pf.slice(0, nf.length) };
+}
+
 // A folded stop's stand-in for its comment list. Folding hides the list, and
 // with it any reply the owning pane wrote into a comment without rewriting the
 // stop (which would have lapsed the mark).

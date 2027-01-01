@@ -996,3 +996,14 @@ def test_status_a_save_identical_to_last_is_not_stale(home, monkeypatch):
     assert s["last_save_stale"] is False
     assert s["ok"] is True
     assert s["last_save_at"] >= int(time.time()) - 5
+
+
+def test_last_save_at_returns_none_without_save_and_epoch_when_present(home):
+    assert tp.last_save_at() is None
+    d = home / ".local/share/tmux/resurrect"
+    d.mkdir(parents=True)
+    target = d / "tmux_resurrect_2026.txt"
+    target.write_text("")
+    (d / "last").symlink_to(target.name)
+    saved = tp.last_save_at()
+    assert isinstance(saved, int) and saved > 0

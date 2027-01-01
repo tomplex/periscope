@@ -15,6 +15,12 @@ export const AGENT_META = {
   antigravity: { label: "Antigravity", glyph: "△", className: "icon-antigravity" },
 };
 
+// The AGENT_META entries a launch surface offers: those in `installed`
+// (/api/state installed_agents), or all of them before the first poll.
+export function offeredAgents(installed) {
+  return Object.entries(AGENT_META).filter(([id]) => !installed || installed.includes(id));
+}
+
 // "1 commit", "3 commits".
 export function plural(n, one, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
@@ -34,12 +40,15 @@ export function escapeHtml(s) {
     .replace(/'/g, "&#39;");
 }
 
-export function targetQuery(target) {
+export function splitTarget(target) {
   // target looks like "session:index" — but session may contain ":" if any
   // session name has one (rare in tmux but legal). Split on the last ":".
   const i = target.lastIndexOf(":");
-  const session = target.slice(0, i);
-  const index = target.slice(i + 1);
+  return [target.slice(0, i), target.slice(i + 1)];
+}
+
+export function targetQuery(target) {
+  const [session, index] = splitTarget(target);
   return `session=${encodeURIComponent(session)}&index=${encodeURIComponent(index)}`;
 }
 
@@ -49,13 +58,29 @@ export function paneIdQuery(paneId) {
   return `pane_id=${encodeURIComponent(paneId)}`;
 }
 
-export function relTime(epochSec) {
-  if (!epochSec) return "";
-  const diff = Math.max(0, Math.floor(Date.now() / 1000) - epochSec);
+function formatElapsed(diffSec) {
+  const diff = Math.max(0, Math.floor(diffSec));
   if (diff < 60) return `${diff}s`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
   return `${Math.floor(diff / 86400)}d`;
+}
+
+// "42s", "5m", "1h 2m".
+export function lasted(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  return s < 3600 ? formatElapsed(s) : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`;
+}
+
+export function relTime(epochSec) {
+  if (!epochSec) return "";
+  return formatElapsed(Math.floor(Date.now() / 1000) - epochSec);
+}
+
+// Human-readable freshness for the connection cue, banner, and header tooltips.
+export function formatFreshness(lastAtMs, nowMs = Date.now()) {
+  if (!lastAtMs) return "not yet updated";
+  return `updated ${formatElapsed((nowMs - lastAtMs) / 1000)} ago`;
 }
 
 // Human label for a pane's needs-input reason. `reason` is the session

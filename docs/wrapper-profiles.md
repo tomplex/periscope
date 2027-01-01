@@ -30,7 +30,8 @@ Consequences worth knowing:
 - **The account and the profile are orthogonal.** Account = which subscription
   bills (`CLAUDE_CONFIG_DIR`); profile = which plugin set runs. Both ride
   `tmux.env_args`, both get scrubbed off the session by `scrub_session_env`,
-  both get re-emitted by resurrect. A full pane on account B is normal.
+  both get re-emitted by resurrect, and move-account carries the pane's profile
+  onto the replacement pane. A full pane on account B is normal.
 - **`session_status` caches the raw env TAIL, not parsed values**
   (`_pane_claude_envs`). One `ps eww` fork serves every per-pane variable; a
   per-variable cache would fork once per variable on the `/api/state` hot path.
@@ -105,6 +106,53 @@ What the flag costs, and how each is handled:
   character set. The levels don't move the way model aliases do. An unknown
   value (a stale pin) fails open to the default, and the closed list is what
   makes it safe to splice unquoted into `spawn_claude`'s command line.
+
+**Antigravity's model and effort ride agy's own flags.** The launcher shows
+the options of the picked launch target only. For Antigravity it lists
+`GET /api/open/antigravity-models` (`agent_models.py`, which runs `agy models`
+once per page load) and sends `model` and `effort` to `/api/window/new`, which
+puts them on the agent's command line as `agy --model <id> --effort <level>`.
+Rules:
+
+- **`agy models` lists one line per model and level** (`gemini-4-neon-high`),
+  but agy takes the pair as two flags, and refuses a level its model lacks
+  (`gemini-4-carbon has no "xhigh" effort`). So the list is grouped by model,
+  and the launcher offers each model's own levels. A model without a level
+  suffix (the orchestrators) has no effort row.
+- **Never `ANTHROPIC_MODEL`.** The model env and the routed account go only to
+  a window that starts Claude. On an agy or shell window they would reach only
+  a hand-typed `claude`.
+- **"default" sends no flag**, so agy's own settings decide. The header's
+  spawn pins stay Claude's; no other spawn path sends agy a model or effort.
+- **A resumed conversation keeps its own model**: `--conversation` takes no
+  `--model`.
+
+**Codex's model and effort ride Codex's own flags too.** The launcher lists
+`GET /api/open/codex-models` (`agent_models.py`, which runs `codex debug
+models` once per page load) and sends the picks as `codex -m <slug> -c
+model_reasoning_effort=<level>`. Rules:
+
+- **Only the models Codex's own picker lists** (`visibility: "list"`), in its
+  `priority` order. Each model carries its own `supported_reasoning_levels`,
+  and the launcher offers those.
+- **"default" sends no flag**, so `~/.codex/config.toml` decides. The header's
+  spawn pins stay Claude's.
+- **The catalog call runs as `periscope-codex`**, for the reason agy's runs as
+  `periscope-agy`: a process named `codex` under a pane makes it a Codex pane.
+
+**The launcher and the ⌘K omnibox offer only the agents a pane can run.**
+`/api/state` `installed_agents` lists each agent whose program
+`session_status.pane_which` finds. Rules:
+
+- **Search the panes' PATH, not the server's.** launchd gives the server a
+  short PATH, and a pane's shell adds its rc files' dirs (`npm i -g` lands in
+  one). So `pane_which` searches each live Claude's PATH (read off its
+  environment), tmux's global one, then the server's. agy's calls and the
+  Codex model list use the same lookup.
+- **Before the first poll, everything is offered.**
+- **Known gap:** a dir that only an rc file adds is missed while no Claude
+  runs and tmux started without it. Periscope starts tmux at boot, but
+  resurrect brings the Claudes back soon after.
 
 **Per-pane model/effort (the pane header's pickers).** The header pins and
 the launcher only shape NEW panes. A running session is changed from its own

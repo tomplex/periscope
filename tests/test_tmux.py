@@ -6,7 +6,11 @@ the wrappers compose argv correctly and return what they claim to return.
 
 import logging
 import subprocess
+import threading
+import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -22,6 +26,7 @@ from periscope.tmux import (
     env_args,
     tmux,
 )
+from tests.conftest import kill_tmux_test_server, needs_tmux
 
 
 def test_ansi_sgr_re_strips_color_codes():
@@ -43,6 +48,27 @@ def test_tmux_invokes_subprocess_with_tmux_prefix(mocker):
     assert args[0] == ["tmux", "display-message", "-p", "hello"]
     assert kwargs["capture_output"] is True
     assert kwargs["text"] is True
+
+
+def test_tmux_argv_uses_periscope_tmux_socket_and_config(monkeypatch):
+    monkeypatch.delenv("PERISCOPE_TMUX_SOCKET", raising=False)
+    monkeypatch.delenv("PERISCOPE_TMUX_CONFIG", raising=False)
+    assert tmux_mod._tmux_argv("list-sessions") == ["tmux", "list-sessions"]
+
+    monkeypatch.setenv("PERISCOPE_TMUX_CONFIG", "/dev/null")
+    assert tmux_mod._tmux_argv("list-sessions") == ["tmux", "-f", "/dev/null", "list-sessions"]
+
+    # -L precedes -f so kill_tmux_test_server's `pkill -f "tmux -L <sock>"` matches.
+    monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", "periscope-iso")
+    assert tmux_mod._tmux_argv("new-session", "-d") == [
+        "tmux",
+        "-L",
+        "periscope-iso",
+        "-f",
+        "/dev/null",
+        "new-session",
+        "-d",
+    ]
 
 
 def test_tmux_mutate_returns_ok_on_zero_exit(mocker):
@@ -228,6 +254,84 @@ def test_capture_calls_tmux_capture_pane_with_lines(mocker):
         "-50",
     )
     assert out == "pane body\n"
+
+
+def test_capture_plain_calls_tmux_capture_pane_without_sgr(mocker):
+    mock_tmux = mocker.patch("periscope.tmux.tmux", return_value="plain body\n")
+    assert tmux_mod.capture_plain("s:1") == "plain body\n"
+    mock_tmux.assert_called_once_with("capture-pane", "-t", "s:1", "-p", "-S", "-30")
+
+
+def test_dismiss_dev_channels_consent_bg_polls_until_marker_and_confirms_once(mocker):
+    mocker.patch("periscope.log._bg", side_effect=lambda name, fn, *args: fn(*args))
+    mocker.patch("periscope.tmux.time.sleep")
+    snapshots = iter(["starting...", f"WARNING: {tmux_mod.DEV_CHANNELS_CONSENT_MARKER}\n❯ 1. Yes", "after"])
+    calls: list[tuple] = []
+
+    def fake_tmux(*args):
+        calls.append(args)
+        if args[0] == "capture-pane":
+            return next(snapshots)
+        return ""
+
+    mocker.patch("periscope.tmux.tmux", side_effect=fake_tmux)
+    tmux_mod.dismiss_dev_channels_consent_bg("s:1", max_wait_s=0.5)
+
+    assert calls == [
+        ("capture-pane", "-t", "s:1", "-p", "-S", "-30"),
+        ("capture-pane", "-t", "s:1", "-p", "-S", "-30"),
+        ("send-keys", "-t", "s:1", "Enter"),
+    ]
+
+
+def test_dismiss_dev_channels_consent_bg_no_op_on_timeout(mocker):
+    mocker.patch("periscope.log._bg", side_effect=lambda name, fn, *args: fn(*args))
+    mocker.patch("periscope.tmux.time.sleep")
+    mock_tmux = mocker.patch("periscope.tmux.tmux", return_value="normal prompt")
+
+    tmux_mod.dismiss_dev_channels_consent_bg("s:1", max_wait_s=0.2)
+
+    assert mock_tmux.call_args_list == [
+        mocker.call("capture-pane", "-t", "s:1", "-p", "-S", "-30"),
+        mocker.call("capture-pane", "-t", "s:1", "-p", "-S", "-30"),
+    ]
+
+
+def test_send_launch_cmd_sends_and_dismisses_when_channel_flag_present(mocker):
+    sleep = mocker.patch("periscope.tmux.time.sleep")
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, ""))
+    dismiss = mocker.patch("periscope.tmux.dismiss_dev_channels_consent_bg")
+    cmd = f"claude {config.CHANNEL_FLAG} server:periscope --resume abc"
+
+    tmux_mod.send_launch_cmd("s:1", cmd)
+
+    sleep.assert_called_once_with(0.1)
+    mutate.assert_called_once_with("send-keys", "-t", "s:1", cmd, "Enter")
+    dismiss.assert_called_once_with("s:1")
+
+
+def test_send_launch_cmd_plain_command_skips_consent_dismissal(mocker):
+    sleep = mocker.patch("periscope.tmux.time.sleep")
+    mutate = mocker.patch("periscope.tmux._tmux_mutate", return_value=(True, ""))
+    dismiss = mocker.patch("periscope.tmux.dismiss_dev_channels_consent_bg")
+
+    tmux_mod.send_launch_cmd("s:1", "agy --model gemini")
+
+    sleep.assert_called_once_with(0.1)
+    mutate.assert_called_once_with("send-keys", "-t", "s:1", "agy --model gemini", "Enter")
+    dismiss.assert_not_called()
+
+
+def test_send_launch_cmd_empty_is_noop(mocker):
+    sleep = mocker.patch("periscope.tmux.time.sleep")
+    mutate = mocker.patch("periscope.tmux._tmux_mutate")
+    dismiss = mocker.patch("periscope.tmux.dismiss_dev_channels_consent_bg")
+
+    tmux_mod.send_launch_cmd("s:1", "")
+
+    sleep.assert_not_called()
+    mutate.assert_not_called()
+    dismiss.assert_not_called()
 
 
 def test_deliver_input_small_uses_send_keys_hex(mocker):
@@ -476,3 +580,417 @@ def test_pinned_rows_outlive_the_ttl_for_their_block_only(monkeypatch):
     clock[0] += 5
     assert tmux_mod.panes_snapshot() is not rows
     assert len(calls) == 3
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (subprocess.CompletedProcess([], 0, "periscope: 1 windows\n", ""), "running"),
+        (subprocess.CompletedProcess([], 1, "", "no sessions\n"), "running"),
+        (subprocess.CompletedProcess([], 1, "", "no server running on /tmp/tmux-501/default\n"), "stopped"),
+        (subprocess.CompletedProcess([], 1, "", "failed to connect to server: No such file or directory\n"), "stopped"),
+        (
+            subprocess.CompletedProcess(
+                [], 1, "", "error connecting to /private/tmp/tmux-501/default (No such file or directory)\n"
+            ),
+            "stopped",
+        ),
+        (
+            subprocess.CompletedProcess(
+                [], 1, "", "error connecting to /private/tmp/tmux-501/default (Connection refused)\n"
+            ),
+            "stopped",
+        ),
+        (
+            subprocess.CompletedProcess(
+                [], 1, "", "error connecting to /private/tmp/tmux-501/default (Operation not permitted)\n"
+            ),
+            "unknown",
+        ),
+        (subprocess.CompletedProcess([], 1, "", "unexpected tmux error\n"), "unknown"),
+    ],
+    ids=[
+        "exit-0",
+        "no-sessions",
+        "no-server-running",
+        "failed-to-connect",
+        "enoent",
+        "econnrefused",
+        "eperm",
+        "other-error",
+    ],
+)
+def test_server_status_distinguishes_running_stopped_and_unknown(mocker, result, expected):
+    mocker.patch("subprocess.run", return_value=result)
+    assert tmux_mod.server_status() == expected
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [FileNotFoundError("tmux"), subprocess.TimeoutExpired(["tmux", "list-sessions"], 5)],
+    ids=["missing-binary", "timeout"],
+)
+def test_server_status_returns_unknown_on_missing_binary_or_timeout(mocker, exc):
+    mocker.patch("subprocess.run", side_effect=exc)
+    assert tmux_mod.server_status() == "unknown"
+
+
+def test_server_status_respects_periscope_tmux_socket(mocker, monkeypatch):
+    monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", "periscope-iso")
+    mock_run = mocker.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "", ""))
+    assert tmux_mod.server_status() == "running"
+    assert mock_run.call_args.args[0] == ["tmux", "-L", "periscope-iso", "list-sessions"]
+
+
+def test_start_server_is_noop_when_already_running(mocker):
+    mock_run = mocker.patch(
+        "subprocess.run",
+        return_value=subprocess.CompletedProcess([], 0, "periscope: 1 windows\n", ""),
+    )
+    kick = mocker.patch("periscope.state_hub.kick")
+    assert tmux_mod.start_server() == "already_running"
+    # Only the list-sessions probe ran — never spawns a stray new-session.
+    assert [c.args[0] for c in mock_run.call_args_list] == [["tmux", "list-sessions"]]
+    kick.assert_not_called()
+
+
+def test_start_server_refuses_when_status_unknown(mocker):
+    mock_run = mocker.patch("subprocess.run", side_effect=FileNotFoundError("tmux"))
+    kick = mocker.patch("periscope.state_hub.kick")
+    with pytest.raises(RuntimeError, match="could not check tmux server status"):
+        tmux_mod.start_server()
+    assert mock_run.call_count == 1
+    kick.assert_not_called()
+
+
+def test_start_server_starts_detached_default_session_and_kicks_hub(mocker, monkeypatch, tmp_path):
+    monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", "periscope-restore-test")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("TMUX", "/tmp/tmux-501/stale,999,0")
+    monkeypatch.setenv("TMUX_PANE", "%9")
+    mock_run = mocker.patch(
+        "subprocess.run",
+        side_effect=[
+            subprocess.CompletedProcess(
+                [], 1, "", "error connecting to /tmp/tmux-501/periscope-restore-test (No such file or directory)\n"
+            ),
+            subprocess.CompletedProcess([], 0, "", ""),
+        ],
+    )
+    kick = mocker.patch("periscope.state_hub.kick")
+
+    assert tmux_mod.start_server() == "started"
+
+    assert len(mock_run.call_args_list) == 2
+    probe_call, start_call = mock_run.call_args_list
+    assert probe_call.args[0] == ["tmux", "-L", "periscope-restore-test", "list-sessions"]
+    # Plain `new-session -d` (no `-s`): session 0 lets tmux-resurrect's
+    # handle_session_0 clean up the scratch session after restoring.
+    assert start_call.args[0] == ["tmux", "-L", "periscope-restore-test", "new-session", "-d", "-c", str(tmp_path)]
+    assert start_call.kwargs["stdin"] is subprocess.DEVNULL
+    assert start_call.kwargs["start_new_session"] is True
+    assert "TMUX" not in start_call.kwargs["env"]
+    assert "TMUX_PANE" not in start_call.kwargs["env"]
+    kick.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("start_outcome", "match"),
+    [
+        (subprocess.CompletedProcess([], 1, "", "boom\n"), "tmux new-session failed: boom"),
+        (subprocess.TimeoutExpired(["tmux", "new-session"], 15), "timed out after 15 s"),
+        (FileNotFoundError("tmux"), "tmux new-session failed"),
+    ],
+    ids=["nonzero", "timeout", "oserror"],
+)
+def test_start_server_raises_and_does_not_kick_on_failure(mocker, start_outcome, match):
+    mocker.patch(
+        "subprocess.run",
+        side_effect=[
+            subprocess.CompletedProcess([], 1, "", "no server running on /tmp/tmux-501/default\n"),
+            start_outcome,
+        ],
+    )
+    kick = mocker.patch("periscope.state_hub.kick")
+    with pytest.raises(RuntimeError, match=match):
+        tmux_mod.start_server()
+    kick.assert_not_called()
+
+
+def test_start_server_serializes_concurrent_calls(mocker):
+    # Two overlapping POST /api/tmux/restore calls must not both see "stopped"
+    # and spawn a duplicate session.
+    started = threading.Event()
+    release = threading.Event()
+    running = False
+    new_session_calls = 0
+
+    def fake_run(argv, **kwargs):
+        nonlocal running, new_session_calls
+        if "list-sessions" in argv:
+            if running:
+                return subprocess.CompletedProcess(argv, 0, "0: 1 windows\n", "")
+            return subprocess.CompletedProcess(argv, 1, "", "no server running on /tmp/tmux-501/default\n")
+        if "new-session" in argv:
+            new_session_calls += 1
+            started.set()
+            assert release.wait(timeout=5)
+            running = True
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        raise AssertionError(f"unexpected argv: {argv}")
+
+    mocker.patch("subprocess.run", side_effect=fake_run)
+    kick = mocker.patch("periscope.state_hub.kick")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(tmux_mod.start_server)
+        assert started.wait(timeout=5)
+        second = pool.submit(tmux_mod.start_server)
+        # Second caller blocks on _start_lock until first finishes.
+        assert not second.done()
+        release.set()
+        results = [first.result(timeout=5), second.result(timeout=5)]
+
+    assert sorted(results) == ["already_running", "started"]
+    assert new_session_calls == 1
+    kick.assert_called_once()
+
+
+@needs_tmux
+def test_server_status_and_start_server_against_real_tmux(tmux_test_server, monkeypatch, tmp_path, mocker):
+    # Isolate HOME and unset XDG/TPM env so the test tmux server never reads
+    # the host's ~/.tmux.conf or triggers a real tmux-continuum restore.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("TMUX_PLUGIN_MANAGER_PATH", raising=False)
+    kick = mocker.patch("periscope.state_hub.kick")
+
+    assert tmux_mod.server_status() == "stopped"
+    assert tmux_mod.start_server() == "started"
+    assert tmux_mod.server_status() == "running"
+    assert tmux_mod.tmux("list-sessions", "-F", "#{session_name}").splitlines() == ["0"]
+    kick.assert_called_once()
+
+    # Second call is a no-op and never spawns a second session.
+    assert tmux_mod.start_server() == "already_running"
+    assert tmux_mod.tmux("list-sessions", "-F", "#{session_name}").splitlines() == ["0"]
+    kick.assert_called_once()
+
+    subprocess.run(["tmux", "-L", tmux_test_server, "kill-server"], check=True, capture_output=True)
+    assert tmux_mod.server_status() == "stopped"
+
+
+@needs_tmux
+def test_tmux_test_server_never_loads_user_tmux_conf(tmux_test_server, monkeypatch, tmp_path, mocker):
+    # Plant both user config locations tmux searches by default so the test
+    # proves `-f /dev/null` suppresses them even on CI hosts with no ~/.tmux.conf.
+    conf = "set -g @continuum-restore 'on'\nset -g base-index 7\n"
+    (tmp_path / ".tmux.conf").write_text(conf)
+    xdg_tmux = tmp_path / "xdg" / "tmux"
+    xdg_tmux.mkdir(parents=True)
+    (xdg_tmux / "tmux.conf").write_text(conf)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    mocker.patch("periscope.state_hub.kick")
+
+    ok, msg = tmux_mod._tmux_mutate("new-session", "-d", "-s", "probe", "cat")
+    assert ok, msg
+    assert tmux_mod.tmux("list-sessions", "-F", "#{session_name}").splitlines() == ["probe"]
+    # Positive check that show-options is talking to the live server (tmux's default base-index is 0).
+    assert tmux_mod.tmux("show-options", "-gv", "base-index").strip() == "0"
+
+
+@pytest.mark.parametrize(("has_session_rc", "expected_verb"), [(0, "new-window"), (1, "new-session")])
+def test_open_window_chains_options_and_scrubs_only_new_session_with_env(
+    mocker, monkeypatch, has_session_rc, expected_verb
+):
+    monkeypatch.setenv("PERISCOPE_TMUX_SOCKET", "iso-sock")
+    run = mocker.patch.object(tmux_mod, "_run", return_value=(has_session_rc, ""))
+    mut = mocker.patch.object(tmux_mod, "_tmux_mutate", return_value=(True, "@7"))
+    scrub = mocker.patch.object(tmux_mod, "scrub_session_env")
+
+    ok, msg = tmux_mod.open_window(
+        "sess",
+        "/tmp/wt",
+        env=["-e", "CLAUDE_CONFIG_DIR=/c"],
+        name="work",
+        options=[("@periscope_id", "abcd1234"), ("@periscope_opened", "1700 /tmp/wt")],
+    )
+
+    assert (ok, msg) == (True, "@7")
+    run.assert_called_once_with(["tmux", "-L", "iso-sock", "has-session", "-t", "=sess"])
+    args = list(mut.call_args.args)
+    assert args[0] == expected_verb
+    if expected_verb == "new-window":
+        assert "-d" not in args[: args.index(";")]
+    assert args[args.index("-n") + 1] == "work"
+    assert args[args.index("-P") : args.index("-P") + 3] == ["-P", "-F", "#{window_id}"]
+    assert args[-14:] == [
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=sess:",
+        "@periscope_id",
+        "abcd1234",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=sess:",
+        "@periscope_opened",
+        "1700 /tmp/wt",
+    ]
+    if expected_verb == "new-session":
+        scrub.assert_called_once_with("sess")
+    else:
+        scrub.assert_not_called()
+
+
+def test_open_window_create_session_false_and_fmt_none(mocker):
+    run = mocker.patch.object(tmux_mod, "_run")
+    mut = mocker.patch.object(tmux_mod, "_tmux_mutate", return_value=(True, ""))
+    scrub = mocker.patch.object(tmux_mod, "scrub_session_env")
+
+    ok, msg = tmux_mod.open_window(
+        "sess",
+        "/tmp/wt",
+        env=["-e", "CLAUDE_CONFIG_DIR=/c"],
+        name="shell",
+        options=[("@periscope_id", "bbbb2222")],
+        fmt=None,
+        create_session=False,
+    )
+
+    assert (ok, msg) == (True, "")
+    run.assert_not_called()
+    scrub.assert_not_called()
+    assert list(mut.call_args.args) == [
+        "new-window",
+        "-t",
+        "=sess:",
+        "-c",
+        "/tmp/wt",
+        "-e",
+        "CLAUDE_CONFIG_DIR=/c",
+        "-n",
+        "shell",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        "=sess:",
+        "@periscope_id",
+        "bbbb2222",
+    ]
+
+
+def test_open_window_does_not_scrub_on_failed_new_session_or_empty_env(mocker):
+    mocker.patch.object(tmux_mod, "_run", return_value=(1, ""))
+    scrub = mocker.patch.object(tmux_mod, "scrub_session_env")
+
+    mocker.patch.object(tmux_mod, "_tmux_mutate", return_value=(False, "boom"))
+    assert tmux_mod.open_window("sess", "/tmp", env=["-e", "A=1"]) == (False, "boom")
+    scrub.assert_not_called()
+
+    mocker.patch.object(tmux_mod, "_tmux_mutate", return_value=(True, "@1"))
+    assert tmux_mod.open_window("sess", "/tmp") == (True, "@1")
+    scrub.assert_not_called()
+
+
+@needs_tmux
+@pytest.mark.parametrize("session_exists", [True, False], ids=["new-window", "new-session"])
+def test_open_window_target_isolation_with_tmux_pane_and_prefix_session(
+    tmux_test_server, monkeypatch, tmp_path, session_exists
+):
+    """Explicit `-t =<session>:` on the chained `set-option -w` must land on
+    the newly opened window even when a prefix-colliding session (`<session>-input`)
+    exists and `$TMUX_PANE` points into it."""
+    from periscope import pids
+
+    session = "periscope"
+    prefix_sess = f"{session}-input"
+    ok, pre_pane_id = tmux_mod._tmux_mutate(
+        "new-session",
+        "-d",
+        "-s",
+        prefix_sess,
+        "-n",
+        "ctl",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "sleep 600",
+        ";",
+        "set-option",
+        "-w",
+        "-t",
+        f"={prefix_sess}:",
+        "@periscope_id",
+        "keep0000",
+    )
+    assert ok and pre_pane_id.startswith("%")
+    if session_exists:
+        ok, _ = tmux_mod._tmux_mutate(
+            "new-session",
+            "-d",
+            "-s",
+            session,
+            "-n",
+            "existing",
+            "sleep 600",
+            ";",
+            "set-option",
+            "-w",
+            "-t",
+            f"={session}:",
+            "@periscope_id",
+            "existing1",
+        )
+        assert ok
+
+    monkeypatch.setenv("TMUX_PANE", pre_pane_id)
+
+    ok, new_wid = tmux_mod.open_window(
+        session, str(tmp_path), name="fresh", options=pids.stamp_options("newpid99", opened_dir=str(tmp_path))
+    )
+    assert ok and new_wid.startswith("@")
+
+    rows = tmux_mod.tmux(
+        "list-windows", "-a", "-F", "#{session_name} #{window_id} #{window_name} #{@periscope_id}"
+    ).splitlines()
+    assert any(r.startswith(f"{prefix_sess} ") and r.endswith(" ctl keep0000") for r in rows), rows
+    if session_exists:
+        assert any(r.startswith(f"{session} ") and r.endswith(" existing existing1") for r in rows), rows
+    assert f"{session} {new_wid} fresh newpid99" in rows
+    assert tmux_mod.tmux("show-options", "-gv", "@continuum-restore").strip() == ""
+    assert "@continuum-restore" not in tmux_mod.tmux("show-options", "-g")
+
+    # Killing and re-booting via start_server() must stay config-free too.
+    subprocess.run(tmux_mod._tmux_argv("kill-server"), check=True, capture_output=True)
+    assert tmux_mod.start_server() == "started"
+    assert tmux_mod.tmux("list-sessions", "-F", "#{session_name}").splitlines() == ["0"]
+    assert tmux_mod.tmux("show-options", "-gv", "base-index").strip() == "0"
+    assert tmux_mod.tmux("show-options", "-gv", "@continuum-restore").strip() == ""
+    assert "@continuum-restore" not in tmux_mod.tmux("show-options", "-g")
+
+
+@needs_tmux
+def test_the_test_cleanup_stops_a_server_that_tmux_cannot_reach():
+    sock = f"periscope-open-test-{uuid.uuid4().hex[:8]}"
+
+    def is_alive():
+        return subprocess.run(["pgrep", "-f", f"tmux -L {sock}"], capture_output=True).returncode == 0
+
+    # The server ends with its only pane, so a failure here leaves nothing behind.
+    new_session = ["new-session", "-d", "-P", "-F", "#{socket_path}", "sleep 30"]
+    r = subprocess.run(
+        ["tmux", "-L", sock, "-f", "/dev/null", *new_session], check=True, capture_output=True, text=True
+    )
+    Path(r.stdout.strip()).unlink()
+    assert is_alive()
+    kill_tmux_test_server(sock)
+    deadline = time.monotonic() + 5
+    while is_alive() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not is_alive()

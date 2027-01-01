@@ -8,8 +8,9 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
-from periscope import config, projects, store, tracks, usage, worktrees
+from periscope import agent_processes, config, projects, session_status, store, tracks, usage, worktrees
 from periscope.gitutil import (
     detect_default_branch,
     github_slug,
@@ -18,7 +19,7 @@ from periscope.gitutil import (
 )
 from periscope.panes import list_windows
 from periscope.repo_locks import open_lock
-from periscope.tmux import _run, _tmux_mutate
+from periscope.tmux import _run, _tmux_argv
 from periscope.worktree_spawn import _layout_two_window, spawn_worktree
 
 
@@ -98,7 +99,7 @@ def ensure_project(toplevel: str, repo: str) -> projects.Project:
 
 
 def _session_live(name: str) -> bool:
-    return _tmux_mutate("has-session", "-t", name)[0]  # socket-aware; False when missing
+    return _run(_tmux_argv("has-session", "-t", f"={name}"))[0] == 0  # `=`: a bare name prefix-matches periscope-input
 
 
 # How long the dir an open recorded on a window (`@periscope_opened`) stands in
@@ -134,18 +135,33 @@ def _session_owns_dir(name: str, pinned_dir: str) -> bool:
     return any(w["session"] == name and _sits_at(w, pinned_dir) for w in list_windows())
 
 
-def _agent_pid_for_dir(session: str, pinned_dir: str, agent: str) -> str:
-    """The @periscope_id (pid_raw) of the `agent` window in `session` that sits
-    at `pinned_dir` (`_sits_at`). Under one shared session many claude windows
-    coexist, so a session-wide "first claude" match is wrong here — filter by
-    dir. '' if no window there is the agent's, or it isn't stamped yet."""
+def _window_agent(w: dict) -> str | None:
+    """Live agent kind for a raw `list_windows()` row. Falls back to the pane's
+    process tree (Codex / Antigravity) and live Claude session file so a pane
+    renamed by the user or narrator still matches create-or-focus."""
+    if w.get("agent"):
+        return w["agent"]
+    pane_id = w.get("pane_id")
+    pane_pid = w.get("pane_pid")
+    if pane_id and pane_pid:
+        kind = agent_processes.agent_process_for_pane(pane_id, pane_pid)
+        if kind:
+            return kind
+    if pane_id and session_status.live_session_id_for_pane(pane_id):
+        return "claude"
+    name = w.get("name")
+    return name if name in ("claude", "codex", "antigravity") else None
+
+
+def _agent_pid_for_dir(session: str, pinned_dir: str, agent: str | None) -> str:
+    """The @periscope_id (pid_raw) of the `agent` window (None: any agent's) in
+    `session` that sits at `pinned_dir` (`_sits_at`). Under one shared session
+    many claude windows coexist, so a session-wide "first claude" match is wrong
+    here — filter by dir. '' if no window there is the agent's, or it isn't stamped yet."""
     wins = [w for w in list_windows() if w["session"] == session and _sits_at(w, pinned_dir)]
     if not wins:
         return ""
-    match = next(
-        (w for w in wins if w.get("agent") == agent or w.get("name") == agent),
-        None,
-    )
+    match = next((w for w in wins if (kind := _window_agent(w)) and agent in (None, kind)), None)
     return (match or {}).get("pid_raw") or ""
 
 
@@ -186,10 +202,19 @@ def place_in_rail(tmux_session: str, project: projects.Project, pane_pids: list[
     return store.get_ui()
 
 
-def place_session_in_rail(session: str, project: projects.Project, pid: str) -> dict:
-    """`place_in_rail` with every stamped pane of `session`, or `pid` alone when none is.
-    list_windows() is a live listing, so a window stamped a moment ago is in it."""
-    pane_pids = [w["pid_raw"] for w in list_windows() if w["session"] == session and w["pid_raw"]]
+def place_session_in_rail(
+    session: str, project: projects.Project, pid: str, *, only_pids: list[str] | tuple[str, ...] | None = None
+) -> dict:
+    """`place_in_rail` for the opened panes of `session`. In the shared
+    MANAGED_SESSION every repo's panes share one session name, so scooping all
+    panes of `session` would copy unrelated repos into this track — use
+    `only_pids` (or `[pid]`) there."""
+    if only_pids is not None:
+        pane_pids = [p for p in only_pids if p]
+    elif session == config.MANAGED_SESSION:
+        pane_pids = [pid] if pid else []
+    else:
+        pane_pids = [w["pid_raw"] for w in list_windows() if w["session"] == session and w["pid_raw"]]
     return place_in_rail(session, project, pane_pids or [pid])
 
 
@@ -229,6 +254,7 @@ def ensure_session(
     pinned_dir: str,
     agent: config.Agent = "claude",
     account: str | None = None,
+    focus_any_agent: bool = False,
 ) -> tuple[str, str, tuple[str, ...]]:
     """Idempotent create-or-focus into the single shared MANAGED_SESSION.
     `pinned_dir` is the project's key (taken explicitly — Project is a
@@ -238,6 +264,7 @@ def ensure_session(
     "Already open?" is answered by cwd ownership WITHIN the shared session
     (every project's panes live there now) — not by a session named after the
     project, which no longer exists. So there's no foreign-name dedupe here.
+    An `agent` pane answers it, or with `focus_any_agent` any agent's pane.
 
     `created_pids` are the panes this call made (empty on the focus path): the
     caller tags them by pid, because a fresh pane's live cwd can't be trusted
@@ -247,7 +274,7 @@ def ensure_session(
     across it, as `_open_path` does."""
     session = config.MANAGED_SESSION
     if _session_live(session) and _session_owns_dir(session, pinned_dir):
-        existing = _agent_pid_for_dir(session, pinned_dir, agent)
+        existing = _agent_pid_for_dir(session, pinned_dir, None if focus_any_agent else agent)
         if existing:
             return session, existing, ()
     if agent == "claude":
@@ -266,7 +293,17 @@ def ensure_session(
             effort=launch.effort,
         )
     else:
-        agent_pid, shell_pid = _layout_two_window(session, pinned_dir, agent=agent, account=account)
+        # The header's agent model and effort pins name the pinned agent's ids: no other agent gets them.
+        settings = store.get_settings()
+        pinned = agent == settings.get("spawn_agent")
+        agent_pid, shell_pid = _layout_two_window(
+            session,
+            pinned_dir,
+            agent=agent,
+            account=account,
+            model=settings.get("spawn_agent_model") if pinned else None,
+            effort=settings.get("spawn_agent_effort") if pinned else None,
+        )
     return session, agent_pid, tuple(p for p in (agent_pid, shell_pid) if p)
 
 
@@ -295,6 +332,7 @@ def discover_repos() -> set[str]:
 def _open_path(
     path: str,
     agent: config.Agent = "claude",
+    focus_any_agent: bool = False,
 ) -> OpenResult:
     """Resolve a directory to a live, rail-placed tmux session.
 
@@ -314,21 +352,22 @@ def _open_path(
     repo = resolve_repo(toplevel)  # --git-common-dir → parent
     # Check-then-create under a per-dir lock. A double submit is two POSTs on
     # two threadpool threads, and the MCP `open` tool races ⌘K the same way;
-    # the agent window gets its @periscope_id only as _layout_two_window's last
-    # step, so a second check landing mid-layout saw no agent here and built a
-    # second pair. ensure_project is inside too: two first opens of a dir both
+    # a second check landing before _layout_two_window creates its agent window
+    # saw no agent here and built a second pair. ensure_project is inside too: two first opens of a dir both
     # inserted, and the loser's "project already exists" surfaced as a 400
     # (resolve_worktree_session takes the same lock for spawn_claude's insert).
     with open_lock(toplevel):
         project = ensure_project(toplevel, repo)
-        session, agent_pid, created = ensure_session(project, toplevel, agent)
-    # Recover the claude window's tmux pane_id (%N) for the result payload —
+        session, agent_pid, created = ensure_session(project, toplevel, agent, focus_any_agent=focus_any_agent)
+    # Recover the agent window's tmux pane_id (%N) for the result payload —
     # the terminal WS targets panes by %N even though identity keys on the pid.
-    agent_pane_id = next(
-        (w["pane_id"] for w in list_windows() if w.get("pid_raw") == agent_pid and w.get("pane_id")),
-        "",
-    )
-    ui = place_session_in_rail(session, project, agent_pid)
+    agent_win = next((w for w in list_windows() if w.get("pid_raw") == agent_pid and w.get("pane_id")), {})
+    agent_pane_id = agent_win.get("pane_id", "")
+    if focus_any_agent and not created:
+        # The focused pane may run another agent; _window_agent names only config.Agent kinds.
+        agent = cast(config.Agent, _window_agent(agent_win) or agent)
+
+    ui = place_session_in_rail(session, project, agent_pid, only_pids=list(created) or [agent_pid])
     # Tag THIS open's panes into the repo's default track so grouping works off
     # track metadata (the rail groups purely by track_id). Scope is panes at
     # `toplevel` with no existing tag: the shared MANAGED_SESSION holds every
@@ -363,9 +402,10 @@ def _open_path(
 
 def open_target(
     descriptor: Descriptor,
-    agent: config.Agent = "claude",
+    agent: config.Agent | None = None,
 ) -> OpenResult:
-    """Resolve a descriptor to a live, rail-placed tmux session.
+    """Resolve a descriptor to a live, rail-placed tmux session, in `agent`, else the header's agent pin, else Claude.
+    With no `agent` named, any agent's pane already at the dir is focused.
 
     PathTarget  — git toplevel → ensure_project → ensure_session → place_in_rail.
     BranchTarget — locate or spawn the worktree, then open the path.
@@ -373,19 +413,24 @@ def open_target(
                   linked_pr / is_fork (the path case has no PR knowledge).
                   Rolls back the worktree if the open fails after the fetch.
     """
+    focus_any_agent = agent is None
+    if agent is None:
+        pinned = store.get_settings().get("spawn_agent")
+        # A pinned agent no pane can run falls back to Claude, as the omnibox and the launcher do.
+        agent = pinned if pinned in session_status.installed_agents() else "claude"
     if isinstance(descriptor, PathTarget):
-        return _open_path(descriptor.path) if agent == "claude" else _open_path(descriptor.path, agent)
+        return _open_path(descriptor.path, agent, focus_any_agent)
 
     if isinstance(descriptor, BranchTarget):
         wt = worktree_for_branch(descriptor.repo, descriptor.branch)
         if wt is None:
             wt = spawn_worktree(descriptor.repo, descriptor.branch)["path"]
-        return _open_path(wt) if agent == "claude" else _open_path(wt, agent)
+        return _open_path(wt, agent, focus_any_agent)
 
     if isinstance(descriptor, PRTarget):
         prwt = projects.fetch_pr_into_worktree(descriptor.repo, descriptor.pr)
         try:
-            result = _open_path(prwt.path) if agent == "claude" else _open_path(prwt.path, agent)
+            result = _open_path(prwt.path, agent, focus_any_agent)
         except Exception:
             # Any failure after the worktree exists must roll it back so the
             # caller can retry without hitting a stale orphan. Re-raise unchanged.

@@ -165,10 +165,9 @@ def _meters(inputs: LaunchInputs, aid: str) -> dict[str, Meter] | None:
 def order_accounts(inputs: LaunchInputs) -> tuple[str, ...]:
     """Candidate accounts, soonest weekly reset first.
 
-    A null `week_all.resets_at` sorts LAST: the endpoint reports null whenever
-    utilization is 0, i.e. the account reset most recently and is the later
-    deadline. Registry order breaks ties — deterministic, so the value
-    published on /api/state and the value a spawn resolves agree.
+    A null `week_all.resets_at` sorts LAST: no known deadline is not an urgent
+    one. Registry order breaks ties — deterministic, so the value published on
+    /api/state and the value a spawn resolves agree.
     """
     rows = []
     for idx, aid in enumerate(inputs.accounts):
@@ -240,7 +239,7 @@ def walls(inputs: LaunchInputs) -> dict | None:
     The same `walled(meters, model=…)` as `choose`, over every account with
     data and the models it would try (the model pin's, else FALLBACK_MODELS).
     The account pin is ignored: the question is whether ANY account can work.
-    Published on /api/state as `walls`; Clawd naps on it."""
+    Published on /api/state as `walls`; the critter is out of usage on it."""
     model_pin = inputs.model_pin if inputs.model_pin not in (None, "", "auto") else None
     models = (model_pin,) if model_pin else FALLBACK_MODELS
     accounts = [m for a in inputs.accounts if (m := _meters(inputs, a)) is not None]

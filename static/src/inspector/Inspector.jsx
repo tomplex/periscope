@@ -13,10 +13,11 @@
 //    keyed on `pid` at the call site so switching panes resets it.
 //  - The activity-stream scrollTop is restored across data-driven re-renders.
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Icon } from "../chrome/Icons.jsx";
 import * as prefs from "../prefs.js";
 import { fileFilterMatch, filesTouched, partitionFilesByPriority } from "../split/filesTouched.js";
 import { linearTicket } from "../split/linearTicket.js";
-import { openFileTab, paneTranscript, transcriptSeen } from "../store.js";
+import { openFileTab, paneTranscript } from "../store.js";
 import { prUrl, relTime, shortestUniqueSuffix } from "../util.js";
 
 function alertDotColor(kind) {
@@ -289,6 +290,7 @@ function NotesEditor({ pid, onRefresh, idPrefix }) {
         ref={taRef}
         id={`${idPrefix}-notes`}
         class="modal-notes"
+        aria-label="Notes"
         placeholder={pid ? "Notes — saves on blur" : "Notes unavailable (no pid)"}
         disabled={!pid}
         defaultValue={ann?.notes || ""}
@@ -307,7 +309,7 @@ function NotesEditor({ pid, onRefresh, idPrefix }) {
           {tags.map((t, i) => (
             <span class="tag-chip" data-tag-i={i}>
               {t}
-              <button class="tag-chip-x" title="remove" onClick={() => removeTag(i)}>×</button>
+              <button class="tag-chip-x" title="remove" aria-label={`Remove tag ${t}`} onClick={() => removeTag(i)}>×</button>
             </span>
           ))}
         </div>
@@ -315,6 +317,7 @@ function NotesEditor({ pid, onRefresh, idPrefix }) {
           ref={tiRef}
           id={`${idPrefix}-tag-input`}
           class="modal-tag-input"
+          aria-label="Add a tag"
           type="text"
           placeholder="add tag, Enter or comma"
           disabled={!pid}
@@ -341,7 +344,7 @@ function FileRow({ it, label, priority, pinned, onTogglePin }) {
       onClick={() => openFileTab({ path: it.path, line: null })}
       title={`Open ${it.path} as a preview tab`}
     >
-      <span class="files-op">{opGlyph(it.op)}</span>
+      <span class="files-op" role="img" aria-label={it.op || "Pinned"} title={it.op || "Pinned"}>{opGlyph(it.op)}</span>
       <span class="files-path">{label}</span>
       <button
         type="button"
@@ -369,9 +372,7 @@ function FilesSection({ pid }) {
   if (!pid) return null;
   // Touched files come from the transcript when it's loaded. Pins survive
   // independently — render the section if EITHER side has anything.
-  const seen = transcriptSeen.value[pid];
-  const entry = seen ? paneTranscript.value[pid] : null;
-  const touched = (entry?.messages) ? filesTouched(entry.messages) : [];
+  const touched = filesTouched(paneTranscript.value[pid]?.messages);
   const pinnedPaths = prefs.getPinnedFiles(pid);
   if (!touched.length && !pinnedPaths.length) return null;
 
@@ -421,9 +422,10 @@ function FilesSection({ pid }) {
 
   return (
     <section class="modal-side-section modal-side-files">
-      <h4>Files</h4>
+      <h2>Files</h2>
       <input
         class="files-filter"
+        aria-label="Filter files"
         type="text"
         placeholder="filter files — text or glob"
         value={query}
@@ -448,7 +450,7 @@ function FilesSection({ pid }) {
 
 function opGlyph(op) {
   switch (op) {
-    case "Read": return "👁";
+    case "Read": return <Icon name="eye" size={12} />;
     case "Write": return "+";
     case "Edit":
     case "MultiEdit":
@@ -491,17 +493,17 @@ export function Inspector({ data, onRefresh, containerId, containerClass, idPref
   return (
     <aside id={containerId} class={containerClass}>
       <section class="modal-side-section">
-        <h4>Linked</h4>
+        <h2>Linked</h2>
         <PrCard data={data} onLinkAsk={onLinkAsk} />
         <LinearCard data={data} onLinkAsk={onLinkAsk} />
       </section>
       <section class="modal-side-section modal-side-notes">
-        <h4>Notes</h4>
+        <h2>Notes</h2>
         <NotesEditor key={pid} pid={pid} idPrefix={idPrefix} onRefresh={onRefresh} />
       </section>
       <FilesSection pid={pid} />
       <section class="modal-side-section modal-side-activity">
-        <h4>Activity</h4>
+        <h2>Activity</h2>
         <ActivitySection data={data} streamRef={streamRef} />
       </section>
     </aside>

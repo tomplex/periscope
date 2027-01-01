@@ -13,11 +13,11 @@ MCP handlers; threading.Lock works correctly from both whereas
 asyncio.Lock only blocks coroutines.
 
 State.json writes go through `periscope.store.set_window_fields`; this
-module never touches `_STATE` directly. `list_windows`/`note_focus`/
-`note_action` come from `periscope.panes`, `_attach_git_then_resolve_pids`
-from `periscope.pids` — no bridges to server.py remain in this module. So does
-`_resolve_window_by_pid`: it is `pids.window_by_pid` under its old name, so
-the tools, and the tests that patch it here, keep working.
+module never touches `_STATE` directly. `list_windows` comes from
+`periscope.panes`, `_attach_git_then_resolve_pids` from `periscope.pids` — no
+bridges to server.py remain in this module. So does `_resolve_window_by_pid`:
+it is `pids.window_by_pid` under its old name, so the tools, and the tests
+that patch it here, keep working.
 
 Socket lifecycle: this module never `os.unlink`s `MCP_SOCKET_PATH` on
 shutdown. The FastAPI `lifespan` in `server.py` owns shutdown cleanup; the
@@ -28,23 +28,21 @@ import asyncio
 import contextlib
 import json
 import os
-import shlex
 import threading
 import time
 import uuid
 from collections.abc import Callable
 from typing import Any, TypedDict
 
-from periscope import config, store, tracks, usage
-from periscope import tmux as tmux_mod
+from periscope import prompt_spawn, resume, store, tracks, usage
 from periscope.config import MCP_SOCKET_PATH
 from periscope.log import log
-from periscope.panes import list_windows, note_action, note_focus
-from periscope.pids import _attach_git_then_resolve_pids, stamp_new_window
+from periscope.panes import list_windows
+from periscope.pids import _attach_git_then_resolve_pids
 from periscope.pids import window_by_pid as _resolve_window_by_pid
 from periscope.store import get_window, set_window_fields
 from periscope.tabs import open_tab
-from periscope.tmux import _run, _tmux_checked, _tmux_mutate, bracketed_paste, tmux
+from periscope.tmux import _tmux_mutate, tmux
 
 CHANNEL_INSTRUCTIONS = """\
 You are running inside periscope, a dashboard the user has open in their
@@ -429,76 +427,6 @@ def _do_open_document_tool(pane: str, arguments: dict):
     return _tool_result(body)
 
 
-def _plain_pane_snapshot(target: str) -> str:
-    """Capture the visible tail of `target` without SGR escapes.
-
-    `periscope.tmux.capture()` preserves escapes (`-e`) for parse_pane's
-    color-sensitive logic. We need a plain string for substring searches
-    against rendered TUI text — the channel-consent dialog title gets
-    interleaved with `\\x1b[...m` codes under `-e`, breaking
-    `"Loading development channels" in snap` checks.
-    """
-    return tmux("capture-pane", "-t", target, "-p", "-S", "-30")
-
-
-def _dev_channels_consent_visible(target: str) -> bool:
-    """Whether Claude's --dangerously-load-development-channels consent
-    dialog is currently up in `target`:
-
-        WARNING: Loading development channels
-        ...
-        ❯ 1. I am using this for local development
-           2. Exit
-        Enter to confirm · Esc to cancel
-
-    Default selection is option 1; bare Enter confirms. Until dismissed
-    the input chooser accepts only digit keys, so any send-keys text or
-    paste-buffer aimed at the window is silently discarded."""
-    return "Loading development channels" in _plain_pane_snapshot(target)
-
-
-def _folder_trust_visible(target: str) -> bool:
-    """Whether Claude's first-run 'Do you trust the files in this folder?'
-    dialog is up in `target` (it precedes the dev-channels consent when the
-    cwd isn't an already-trusted Claude folder — e.g. the commander's $HOME):
-
-        Do you trust the files in this folder?
-        ...
-        ❯ 1. Yes, I trust this folder
-           2. No, exit
-
-    Default selection is the trust option; bare Enter confirms. Like the
-    consent chooser, it swallows non-digit input until dismissed."""
-    snap = _plain_pane_snapshot(target)
-    return "trust this folder" in snap or "Do you trust" in snap
-
-
-def dismiss_dev_channels_consent_bg(target: str, max_wait_s: float = 5.0) -> None:
-    """Fire a background thread that polls `target` for the consent dialog
-    and sends Enter to confirm option 1. No-op if the dialog never appears
-    within `max_wait_s` (e.g. future Claude versions that persist the ack).
-
-    Used by the window-spawn routes (`/api/window/new`, `+claude` tab,
-    worktree spawn) so the user doesn't have to manually dismiss the
-    dialog before typing. `_do_spawn_claude_tool` inlines the same poll
-    (with a follow-up wait for the input handler) because it has a
-    queued prompt to paste."""
-    from periscope.log import _bg
-
-    def _worker() -> None:
-        # 100ms-grain polling matches the spawn_claude tool's pace.
-        # Total wall-clock work is dominated by `tmux capture-pane`, not
-        # the sleep, so a tighter interval mostly burns CPU for no win.
-        steps = max(1, int(max_wait_s / 0.1))
-        for _ in range(steps):
-            time.sleep(0.1)
-            if _dev_channels_consent_visible(target):
-                tmux("send-keys", "-t", target, "Enter")
-                return
-
-    _bg(f"dismiss-dev-channels-consent[{target}]", _worker)
-
-
 def _spawner_label(parent_pid: str) -> str:
     """Human-readable name for a spawner handle — its tmux window name, falling
     back to the bare handle. A name ('world-model-driver') tells the child what
@@ -507,171 +435,6 @@ def _spawner_label(parent_pid: str) -> str:
         if w.get("pid_raw") == parent_pid:
             return w.get("name") or parent_pid
     return parent_pid
-
-
-class SpawnFailed(Exception):
-    """tmux refused to create the window, returned an unparseable index, or refused or timed out
-    on loading, pasting or submitting the prompt."""
-
-
-class Spawned(TypedDict):
-    target: str
-    session: str  # the tmux session
-    index: int
-    pid: str
-    pane_id: str
-    session_id: str  # the Claude session, started with --session-id
-    account: str  # the account id the Claude runs on
-
-
-async def spawn_claude_with_prompt(
-    cwd: str,
-    track_id: str | None,
-    prompt: str,
-    *,
-    session: str,
-    name: str | None = None,
-    account: str | None = None,
-    model: str | None = None,
-) -> Spawned:
-    """Create a tmux window in `session` running `claude` in `cwd`, wait for
-    its TUI, paste `prompt`, stamp a fresh @periscope_id, and (when given)
-    tag the pane into `track_id`. Claude starts with a new --session-id, which
-    the answer reports with the account. Shared by the spawn_claude MCP tool and
-    branch_spawn (prepare, Linear start); everything caller-specific (provenance,
-    rail placement, track precedence) stays with the caller.
-
-    Async because Claude's TUI needs ~1.5s to mount before it can absorb a
-    paste — time.sleep here would block the event loop for every other
-    pane's MCP connection sharing it."""
-    # Create the session if missing, otherwise add a window to it. Both
-    # paths use `-P -F #{window_index}` so we know the spawned slot — with
-    # base-index 1 in tmux.conf, hardcoding :0 would silently target the
-    # wrong window (see /api/window/new resume notes).
-    # An omitted account means "wherever there is room", not "the default": a
-    # spawning Claude cannot see either subscription's limits, and the second
-    # one exists precisely so work lands where the first has none left.
-    # choose_launch degrades to "default" when usage is unknown, so a spawn is
-    # never blocked or delayed on it.
-    launch = usage.choose_launch(account, model)
-    config_dir = store.account_config_dir(launch.account)
-    model_env = config.model_env(launch.model)
-    code, _ = _run(["tmux", "has-session", "-t", session])
-    if code != 0:
-        ok, msg = _tmux_mutate(
-            "new-session",
-            "-d",
-            "-s",
-            session,
-            "-c",
-            cwd,
-            *tmux_mod.env_args(config_dir, None, model_env),
-            "-P",
-            "-F",
-            "#{window_index}",
-            *(["-n", name] if name else []),
-        )
-        # `new-session -e` sets the SESSION env, so without this every later
-        # window spawned into this session inherits this account — silently
-        # billing them to the wrong subscription. This window's shell already
-        # forked with the value; `new-window -e` has no such spillover.
-        if ok and (config_dir or model_env):
-            tmux_mod.scrub_session_env(session)
-    else:
-        ok, msg = _tmux_mutate(
-            "new-window",
-            "-t",
-            f"{session}:",
-            "-c",
-            cwd,
-            *tmux_mod.env_args(config_dir, None, model_env),
-            "-P",
-            "-F",
-            "#{window_index}",
-            *(["-n", name] if name else []),
-        )
-    if not ok:
-        raise SpawnFailed(msg)
-    try:
-        index = int(msg)
-    except ValueError:
-        raise SpawnFailed(f"tmux returned unexpected index: {msg!r}") from None
-    target = f"{session}:{index}"
-
-    # Let the shell rc finish before the `claude` command line arrives, so
-    # it runs as a real prompt entry rather than mid-rc echoed text. The
-    # dev-channels flag is what makes the spawned Claude connect back to
-    # periscope's MCP socket.
-    await asyncio.sleep(0.1)
-    session_id = str(uuid.uuid4())
-    claude_cmd = shlex.join(config.build_agent_command("claude", cwd=cwd, effort=launch.effort, session_id=session_id))
-    # The command lands in the shell history, where a re-run fails: Claude refuses one --session-id twice.
-    tmux("send-keys", "-t", target, claude_cmd, "Enter")
-
-    # Dismiss the consent dialog (see _dev_channels_consent_*).
-    for _ in range(50):  # up to 5s
-        await asyncio.sleep(0.1)
-        if _dev_channels_consent_visible(target):
-            tmux("send-keys", "-t", target, "Enter")
-            break
-
-    # Even after dismissal the React TUI takes another beat to mount its
-    # keyboard handler — `❯` (the input glyph) and `auto mode on` (status
-    # line) both render before paste-buffer is reliably accepted. Wait
-    # for the post-dialog state, then a small settle window.
-    for _ in range(50):  # up to 5s
-        await asyncio.sleep(0.1)
-        snap = _plain_pane_snapshot(target)
-        if "auto mode on" in snap and "Loading development channels" not in snap:
-            await asyncio.sleep(0.5)
-            break
-
-    # Paste the prompt, because send-keys strips embedded newlines (docs/invariants.md, invariant 5).
-    try:
-        bracketed_paste(target, prompt)
-        # Same 100ms bracketed-paste delay as /api/send — without it the Enter
-        # can land before the paste applies, submitting empty input.
-        await asyncio.sleep(0.1)
-        _tmux_checked("send-keys", "-t", target, "Enter")
-    except RuntimeError as e:
-        # The caller reports a failed spawn, so leave no Claude behind whose prompt was not submitted.
-        # A kill that fails only logs: the caller still needs SpawnFailed.
-        try:
-            _tmux_checked("kill-window", "-t", target)
-        except RuntimeError as kill_error:
-            log.warning("spawn: %s keeps a Claude after a failed prompt: %s", target, kill_error)
-        raise SpawnFailed(str(e)) from e
-
-    note_focus(target)
-    note_action(target)
-
-    # Mint + stamp a fresh unique @periscope_id for the brand-new window.
-    # Do NOT resolve via rebind here: a just-created window has no stamp yet,
-    # and resolving a single window (empty taken-set) lets _rebind_pid match it
-    # to a LIVE window's entry on (branch, cwd) — stealing that pid, so every
-    # later write (e.g. the spawn_claude tool's provenance write) would corrupt
-    # that window's row. stamp_new_window mints a guaranteed-unique id,
-    # sidestepping rebind entirely.
-    pid = stamp_new_window(target)
-    pane_id = tmux("display-message", "-t", target, "-p", "#{pane_id}").strip()
-
-    # An explicit spawn name is a deliberate label — pin it so the narrator
-    # never renames it (narrator.is_name_pinned). Only when `name` was passed:
-    # without it tmux auto-names off the command/dir, which carries no intent
-    # to protect.
-    if name and pid:
-        set_window_fields(pid, name_pinned=True)
-    if pid and track_id:
-        tracks.move_pane(pid, track_id)
-    return {
-        "target": target,
-        "session": session,
-        "index": index,
-        "pid": pid,
-        "pane_id": pane_id,
-        "session_id": session_id,
-        "account": launch.account,
-    }
 
 
 async def _do_spawn_claude_tool(pane: str, arguments: dict):
@@ -760,7 +523,7 @@ async def _do_spawn_claude_tool(pane: str, arguments: dict):
             session = str(arguments.get("session") or caller_session or "spawned").strip()
 
     try:
-        spawned = await spawn_claude_with_prompt(
+        spawned = await prompt_spawn.spawn_claude_with_prompt(
             cwd,
             None,
             prompt,
@@ -769,7 +532,7 @@ async def _do_spawn_claude_tool(pane: str, arguments: dict):
             account=arguments.get("account"),
             model=arguments.get("model"),
         )
-    except SpawnFailed as e:
+    except prompt_spawn.SpawnFailed as e:
         return _tool_result({"ok": False, "error": str(e)})
     target, index, pid, pane_id = spawned["target"], spawned["index"], spawned["pid"], spawned["pane_id"]
 
@@ -985,30 +748,22 @@ def _do_get_history_session_tool(pane: str, arguments: dict):
 def _do_resume_session_tool(pane: str, arguments: dict):
     """Resume a past session via the same guarded path as the dashboard's
     resume button — liveness check, double-resume check, sentinel-session
-    auto-create all live in `_window_new_resume`; this just adapts its
+    auto-create all live in `resume.resume_claude`; this just adapts its
     HTTPException contract to the tool-result shape."""
     session_id = str(arguments.get("session_id", "")).strip()
     if not session_id:
         return _tool_result({"ok": False, "error": "session_id is required"})
     if err := _unknown_account_error(arguments):
         return err
-    tmux_session = str(arguments.get("tmux_session") or "resumes").strip()
+    tmux_session = str(arguments.get("tmux_session") or resume.RESUME_SESSION).strip()
     ws_id = str(arguments.get("workspace_id") or "").strip()
 
-    # Lazy import: routes/sessions.py imports from this module at load time
-    # (dismiss_dev_channels_consent_bg) — a top-level import back at it
-    # would be circular.
     from fastapi import HTTPException
 
-    from periscope.config import CLAUDE_EXEC
-    from periscope.routes.sessions import _window_new_resume
-
     try:
-        result = _window_new_resume(
+        result = resume.resume_claude(
             tmux_session,
-            f"{CLAUDE_EXEC} --resume {session_id}",
             session_id,
-            "resume",
             # Account only, never a model: --resume restores the session's own
             # model unless ANTHROPIC_MODEL is set at launch.
             account=usage.choose_launch(arguments.get("account")).account,
@@ -1016,11 +771,10 @@ def _do_resume_session_tool(pane: str, arguments: dict):
     except HTTPException as e:
         return _tool_result({"ok": False, "error": str(e.detail)})
 
-    # A closed pane comes back with its own pid, stamped in the spawn. Any other
-    # window is new: mint one now, so the caller gets the durable handle and its
-    # track without a follow-up list_claudes.
-    target = result.get("target") or f"{result.get('session')}:{result.get('index')}"
-    new_pid = result.get("pid") or stamp_new_window(target)
+    # `resume_claude` stamps `@periscope_id` in the spawn command — either the
+    # closed pane's id or a fresh one — so the caller gets the durable handle
+    # and its track without a second tmux command or follow-up list_claudes.
+    new_pid = result["pid"]
     # Tag the resumed pane into a track (the grouping authority) so it surfaces
     # under that group instead of the default "dev" bucket — the same tagging
     # spawn_claude does. workspace_id is a track id; pane_tracks keys on the
@@ -1463,14 +1217,9 @@ def _do_peek_tool(pane: str, arguments: dict):
     `summary` detail reuses history.search.compact_messages — the same reshape
     the MCP history tools use: text plus one-line tool summaries, results
     dropped except a Bash head."""
-    from history.search import compact_messages
+    from history.search import compact_messages, messages_from_jsonl
 
-    from periscope.turns import (
-        channel_messages_from_jsonl,
-        jsonl_for_session,
-        messages_from_jsonl,
-        session_id_for_pane,
-    )
+    from periscope.turns import channel_messages_from_jsonl, jsonl_for_session, session_id_for_pane
 
     handle = str(arguments.get("handle", "")).strip()
     if not handle:
@@ -2151,7 +1900,9 @@ _CHANNEL_TOOLS: list[_ChannelTool] = [
             "Materialize a session into the rail. Exactly one of: "
             "{path} to open a directory; {repo, branch} to open (and "
             "create if absent) a worktree; {repo, pr} to fetch a PR "
-            "into a worktree. 'create a worktree for X' = open(repo, branch=X)."
+            "into a worktree. 'create a worktree for X' = open(repo, branch=X). "
+            "An agent pane already in the folder is focused; otherwise a new pane runs "
+            "the agent pinned in periscope's header (Claude unless pinned)."
         ),
         "inputSchema": {
             "type": "object",

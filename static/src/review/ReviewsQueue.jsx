@@ -95,14 +95,14 @@ function Row({ row }) {
         {row.owner ? null : <div class="rq-repo">{row.worktree ? "no pane" : "not checked out"}</div>}
       </td>
       <td class="rq-actions">
-        <button type="button" disabled={busy || !canPrepare} title={prepareTitle}
+        <button type="button" class="hist-btn" disabled={busy || !canPrepare} title={prepareTitle}
           onClick={() => act("/api/reviews/prepare", row, setNote, setBusy)}>{wt ? "re-prepare" : "prepare"}</button>
-        <button type="button" disabled={busy || !row.owner || merged || row.unresolved > 0} title={mergeTitle}
+        <button type="button" class="hist-btn" disabled={busy || !row.owner || merged || row.unresolved > 0} title={mergeTitle}
           onClick={async () => {
             if (await confirmDialog(`Ask the owning pane to merge ${row.branch}?`, { okLabel: "Merge" })) act("/api/reviews/merge", row, setNote, setBusy);
           }}>merge</button>
         {(merged || !row.worktree) && (wt || row.unresolved) ? (
-          <button type="button" disabled={busy} title="remove this review's files" onClick={async () => {
+          <button type="button" class="hist-btn" disabled={busy} title="remove this review's files" onClick={async () => {
             if (await confirmDialog(`Remove the walkthrough and comments for ${row.branch}? This can't be undone.`, { okLabel: "Clear", danger: true })) act("/api/reviews/clear", row, setNote, setBusy);
           }}>clear</button>
         ) : null}
@@ -134,7 +134,7 @@ export function ReviewsQueue() {
       {sorted.length === 0 ? <div class="wt-empty">nothing open</div>
         : shown.length === 0 ? <div class="wt-empty">no branches match "{query.trim()}"</div> : (
         <table class="rq-table">
-          <thead><tr>{Object.keys(SORT_COLUMNS).map((col) => <SortHeader key={col} col={col} />)}<th></th></tr></thead>
+          <thead><tr>{Object.keys(SORT_COLUMNS).map((col) => <SortHeader key={col} col={col} />)}<th><span class="sr-only">actions</span></th></tr></thead>
           <tbody>{shown.map((r) => <Row key={`${r.repo}/${r.branch}`} row={r} />)}</tbody>
         </table>
       )}

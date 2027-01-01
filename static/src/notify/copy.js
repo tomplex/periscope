@@ -9,7 +9,7 @@ import { paneLabel, prUrl, waitKind, waitLabel } from "../util.js";
 // Cut by code point, not UTF-16 code unit — a pane name ending in an emoji
 // or other surrogate-pair character would otherwise leave a lone surrogate
 // (an unpaired high surrogate renders as a replacement glyph in the banner).
-const clip = (s, n) => {
+export const clip = (s, n) => {
   const t = String(s || "").trim();
   const chars = Array.from(t);
   return chars.length > n ? `${chars.slice(0, n - 1).join("")}…` : t;
@@ -66,7 +66,27 @@ export function blipReason(w, blip) {
   }
   if (blip === "broken") return BROKEN_REASON[brokenCause(w)];
   if (blip === "done" || blip === "done-old") return "done";
+  if (blip === "unknown") return "state unknown";
   return blip;
+}
+
+// Tooltip explanation when a pane's agent cannot be observed (unknown / error).
+export function unknownReason(w) {
+  return w?.error
+    ? `dashboard can't observe this pane (${w.error})`
+    : "dashboard can't observe this agent right now";
+}
+
+const AGE_TITLES = {
+  working: "working now",
+  asks: "how long it has waited for you",
+  done: "since its last turn finished",
+};
+
+// Tooltip for a pane's age chip in both the rail row (RailRows.rowAge) and
+// its Next card (AttentionSections.NextCard).
+export function ageTitle(kind) {
+  return AGE_TITLES[kind] || AGE_TITLES.done;
 }
 
 // A Next card's words (attention.buildNext's entry): `lead` is what the agent
@@ -82,7 +102,7 @@ export function nextWords(entry) {
         ? { lead: `Allow ${toolLabel(perm.tool)}:`, code: perm.summary, reason }
         : { lead: `Allow ${toolLabel(perm.tool)}?`, code: null, reason };
     }
-    return { lead: message || needsBody(w), code: null, reason };
+    return { lead: message || w?.question || needsBody(w), code: null, reason };
   }
   if (kind === "broken") {
     if (brokenCause(w) === "api") return { lead: "Hit an API error and has written nothing since.", code: null, reason };
@@ -116,7 +136,7 @@ export function payloadFor(ev, ctx = {}) {
       }
       return {
         ...base, title: `${pane(w)} needs you`, subtitle: where(w),
-        body: needsBody(w),
+        body: w.question ? clip(w.question, 180) : needsBody(w),
         category: "needs_dialog", data: { open: "pane", pid: w.pid },
       };
     }

@@ -234,6 +234,27 @@ def agent_process_for_pane(pane_id: str, pane_pid: int | str | None) -> str | Li
     return False
 
 
+# A running agy holds its conversation's presence lock open. agy makes the conversation at its first prompt.
+_AGY_PRESENCE_RE = re.compile(r"^n.*/antigravity-cli/presence/([0-9a-f-]{36})\.lock$", re.MULTILINE)
+
+
+def antigravity_conversation(pane_pid: int) -> str | None:
+    """The id of the conversation that a process under the pane holds open, or None when none does yet."""
+    if pane_pid <= 0:
+        return None  # Every process descends from pid 0: another pane's agy would answer.
+    snapshot = process_snapshot()
+    if snapshot is None:
+        return None
+    pids = ",".join(str(proc.pid) for proc in descendants(pane_pid, snapshot))
+    try:
+        # /usr/sbin is not on launchd's PATH. lsof exits 1 when a pid of the list has gone: read its output anyway.
+        out = subprocess.run(["/usr/sbin/lsof", "-p", pids, "-Fn"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = _AGY_PRESENCE_RE.search(out)
+    return match.group(1) if match else None
+
+
 def agent_started_at(pane_id: str) -> int | None:
     """When the agent process agent_process_for_pane last found under the
     pane started, or None when it found none. A restarted agent is a new one."""

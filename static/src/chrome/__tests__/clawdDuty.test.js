@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DUTY_ORDER, deskView, dutyItems, moreCount, nextMergeWatch, PARTY_S, wallLabel, wallPhrase } from "../clawdDuty.js";
+import { DUTY_ORDER, dutyItems, nextMergeWatch, PARTY_S } from "../clawdDuty.js";
 
 const NOW = 1_800_000_000;
 const pane = (pid, extra = {}) => ({ pid, target: `s:${pid}`, name: `pane-${pid}`, agent: "claude", state: "idle", ...extra });
@@ -24,10 +24,9 @@ describe("dutyItems", () => {
     });
     expect(kinds(items)).toEqual(DUTY_ORDER);
     expect(DUTY_ORDER).toEqual(["bell", "api", "done", "merged", "ctx", "ci", "update"]);
-    expect(moreCount(items)).toBe(1 + 1 + 1 + 1 + 1 + 1);
   });
 
-  it("skips the pane you're looking at for every kind but its merge party", () => {
+  it("skips the pane you're looking at, which the critter itself plays", () => {
     const windows = [
       pane("a", { state: "needs-input", waiting_for: "permission" }), pane("b", { api_error: true }),
       pane("c", { state: "done" }), pane("d", { context_pct: 95 }),
@@ -36,25 +35,25 @@ describe("dutyItems", () => {
       expect(kinds(dutyItems({ windows, selectedPid: pid, nowSec: NOW })), pid).not.toContain(kind);
     }
     const parties = [{ key: "a#9", pid: "a", pr: 9, at: NOW }];
-    expect(kinds(dutyItems({ windows: [pane("a")], parties, selectedPid: "a", nowSec: NOW }))).toEqual(["merged"]);
+    expect(dutyItems({ windows: [pane("a")], parties, selectedPid: "a", nowSec: NOW })).toEqual([]);
+    expect(kinds(dutyItems({ windows: [pane("a")], parties, selectedPid: "b", nowSec: NOW }))).toEqual(["merged"]);
+    // One you have seen in its pane stays silent once another pane is open.
+    expect(dutyItems({ windows: [pane("a")], parties: [{ ...parties[0], isSeen: true }], selectedPid: "b", nowSec: NOW })).toEqual([]);
   });
 
-  it("rings for need_human alerts and goes red after ten minutes", () => {
+  it("rings for need_human alerts, with the wait in minutes", () => {
     const windows = [pane("a")];
     const alerts = [{ id: 1, kind: "need_human", target: "s:a", ts: NOW - 700 }];
     const [bell] = dutyItems({ windows, alerts, nowSec: NOW });
     // An event row reveals its pane, as the rail's event row does.
-    expect(bell).toMatchObject({ kind: "bell", label: "1", urgent: true, target: { action: "reveal", target: "s:a" } });
-    expect(bell.phrase).toBe("pane-a needs you (11 min)");
-    expect(dutyItems({ windows, alerts: [{ ...alerts[0], ts: NOW - 60 }], nowSec: NOW })[0].urgent).toBe(false);
+    expect(bell).toMatchObject({ kind: "bell", count: 1, target: { action: "reveal", target: "s:a" } });
+    expect(bell.phrase).toBe("pane-a needs you (11m)");
   });
 
   it("ages a live question from the server's needs-input stamp, oldest first", () => {
     const windows = [pane("a", { state: "needs-input", waiting_for: "permission", needs_since: NOW - 30 }),
       pane("b", { state: "needs-input", asked_question: true, needs_since: NOW - 900 })];
-    expect(dutyItems({ windows, nowSec: NOW })[0]).toMatchObject({ count: 2, urgent: true, target: { action: "needs", pid: "b" } });
-    // A pane without a stamp (a server from before needs_since) reads as fresh.
-    expect(dutyItems({ windows: [pane("c", { state: "needs-input", waiting_for: "permission" })], nowSec: NOW })[0].urgent).toBe(false);
+    expect(dutyItems({ windows, nowSec: NOW })[0]).toMatchObject({ count: 2, target: { action: "needs", pid: "b" } });
   });
 
   it("counts a pane once when it has both a live row and a need_human event", () => {
@@ -62,7 +61,7 @@ describe("dutyItems", () => {
     const windows = [pane("a", { state: "needs-input", waiting_for: "permission", needs_since: NOW - 30 })];
     const alerts = [{ id: 1, kind: "need_human", target: "s:a", ts: NOW - 20 }];
     const [bell] = dutyItems({ windows, alerts, nowSec: NOW });
-    expect(bell).toMatchObject({ count: 1, label: "1", target: { action: "needs", pid: "a" } });
+    expect(bell).toMatchObject({ count: 1, target: { action: "needs", pid: "a" } });
     expect(bell.phrase).toBe("pane-a needs you");
   });
 
@@ -71,7 +70,7 @@ describe("dutyItems", () => {
     // an hour; the rail marks it wait-urgent from the event, and so does Clawd.
     const windows = [pane("a", { state: "needs-input", waiting_for: "permission", needs_since: NOW - 30 })];
     const alerts = [{ id: 1, kind: "need_human", target: "s:a", ts: NOW - 700 }];
-    expect(dutyItems({ windows, alerts, nowSec: NOW })[0]).toMatchObject({ urgent: true, phrase: "pane-a needs you (11 min)" });
+    expect(dutyItems({ windows, alerts, nowSec: NOW })[0]).toMatchObject({ phrase: "pane-a needs you (11m)" });
   });
 
   it("opens live rows the rail's way and event rows by revealing them", () => {
@@ -124,18 +123,61 @@ describe("dutyItems", () => {
       [{ id: 1, kind: "need_human", target: "s:f", ts: NOW - 120 }])).toEqual({ bell: 1 });
   });
 
-  it("names a nearly-full window by its percent, and labels the bubble with the fullest", () => {
+  it("names a nearly-full window by its percent", () => {
     const windows = [pane("a", { context_pct: 70 }), pane("b", { context_pct: 84 })];
     expect(dutyItems({ windows, nowSec: NOW })[0])
-      .toMatchObject({ kind: "ctx", count: 1, label: "84%", pct: 84, cost: false, phrase: "pane-b is running out of context (84%)" });
+      .toMatchObject({ kind: "ctx", count: 1, cost: false, phrase: "pane-b is running out of context (84%)" });
+  });
+
+  it("names the API status code when there is one", () => {
+    expect(dutyItems({ windows: [pane("a", { api_error: true, api_error_code: 500 })], nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 1,
+        phrase: "the Anthropic API is erroring (HTTP 500) in 1 pane, not your code",
+        target: { action: "select", pid: "a" },
+      });
+    expect(dutyItems({ windows: [pane("a", { api_error: true, api_error_code: null })], nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 1,
+        phrase: "the Anthropic API is erroring in 1 pane, not your code",
+      });
+    expect(dutyItems({ windows: [pane("a", { api_error: true })], nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 1,
+        phrase: "the Anthropic API is erroring in 1 pane, not your code",
+      });
+  });
+
+  it("picks one lead pane for both the code and the target across multiple API-error panes", () => {
+    const bothCoded = [pane("a", { api_error: true, api_error_code: 503 }), pane("b", { api_error: true, api_error_code: 529 })];
+    expect(dutyItems({ windows: bothCoded, nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 2,
+        phrase: "the Anthropic API is erroring (HTTP 503) in 2 panes, not your code",
+        target: { pid: "a" },
+      });
+    const firstUncoded = [pane("a", { api_error: true, api_error_code: null }), pane("b", { api_error: true, api_error_code: 429 })];
+    expect(dutyItems({ windows: firstUncoded, nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 2,
+        phrase: "the Anthropic API is erroring (HTTP 429) in 2 panes, not your code",
+        target: { pid: "b" },
+      });
+    // Excluding the selected pane drops its code too.
+    expect(dutyItems({ windows: bothCoded, selectedPid: "a", nowSec: NOW })[0])
+      .toMatchObject({
+        kind: "api", count: 1,
+        phrase: "the Anthropic API is erroring (HTTP 529) in 1 pane, not your code",
+        target: { pid: "b" },
+      });
   });
 
   it("names a cost-hot pane by its cost, not as running out of context", () => {
     const hint = "each call re-reads 480k of context; clearing pays for itself in ~12 min at this pace";
     expect(dutyItems({ windows: [pane("c", { ctx_class: "hot", context_pct: 40, ctx_hint: hint })], nowSec: NOW })[0])
-      .toMatchObject({ label: "1", pct: null, cost: true, phrase: `pane-c is costly to keep carrying: ${hint}` });
+      .toMatchObject({ count: 1, cost: true, phrase: `pane-c is costly to keep carrying: ${hint}` });
     expect(dutyItems({ windows: [pane("c", { ctx_class: "hot", context_pct: 40 }), pane("d", { context_pct: 90 })], nowSec: NOW })[0])
-      .toMatchObject({ count: 2, label: "90%", phrase: "2 panes worth compacting", target: { pid: "d" } });
+      .toMatchObject({ count: 2, phrase: "2 panes worth compacting", target: { pid: "d" } });
   });
 
   it("ends a merge party after ten minutes", () => {
@@ -157,33 +199,23 @@ describe("dutyItems", () => {
     expect(dutyItems({ update: { behind: 2, running: true }, nowSec: NOW })).toEqual([]);
     expect(dutyItems({ update: { behind: 0 }, nowSec: NOW })).toEqual([]);
   });
-});
 
-describe("wallLabel", () => {
-  it("formats the reset, naming the day only for a far-off one", () => {
-    const at = new Date(2026, 9, 21, 15, 0).getTime() / 1000;
-    expect(wallLabel(at, at - 3600)).toEqual({ day: null, time: "3pm" });
-    expect(wallLabel(at + 40 * 60, at)).toEqual({ day: null, time: "3:40pm" });
-    expect(wallLabel(at + 2 * 86400, at)).toEqual({ day: "Fri", time: "3pm" });
-    expect(wallPhrase({ day: "Fri", time: "3pm" })).toBe("every account is at its limit until Fri 3pm");
-  });
-
-  it("says 'later' when no walling meter reported a reset", () => {
-    expect(wallLabel(null, NOW)).toEqual({ day: null, time: "later" });
-  });
-});
-
-describe("deskView", () => {
-  it("shows the mood only with nothing on duty, and mirrors agents unless the screen is taken", () => {
-    expect(deskView("code", null)).toEqual({ atDesk: true, moodShown: true, showsPanes: true });
-    expect(deskView("code", "bell")).toMatchObject({ moodShown: false, showsPanes: true });
-    expect(deskView("code", "update")).toMatchObject({ showsPanes: true });
-    for (const kind of ["done", "merged", "ci", "api", "ctx"]) expect(deskView("code", kind).showsPanes, kind).toBe(false);
-    expect(deskView("eat", null)).toMatchObject({ atDesk: false, moodShown: false, showsPanes: false });
-  });
-
-  it("leaves the walled nap asleep at the desk: no mood, no agents on the monitor", () => {
-    expect(deskView("nap", null)).toEqual({ atDesk: false, moodShown: false, showsPanes: false });
+  it("offers the update when a restart is pending and not already running", () => {
+    const rp = { release: "v0.11.0", ahead: 0, sha: "6a4af21e" };
+    const items = dutyItems({ update: { behind: 0, running: false, restart_pending: rp }, nowSec: NOW });
+    expect(items).toEqual([
+      {
+        kind: "update",
+        count: 1,
+        phrase: "periscope v0.11.0 is ready — restart to load it",
+        target: { action: "update", says: "restart periscope" },
+      },
+    ]);
+    expect(dutyItems({ update: { behind: 0, running: true, restart_pending: rp }, nowSec: NOW })).toEqual([]);
+    // Remote release takes precedence over a local restart pending.
+    const both = dutyItems({ update: { behind: 2, target: "v0.12.0", running: false, restart_pending: rp }, nowSec: NOW });
+    expect(both).toHaveLength(1);
+    expect(both[0].phrase).toBe("periscope v0.12.0 is out");
   });
 });
 

@@ -45,6 +45,7 @@ export function SpawnAccountPicker() {
           type="button"
           key={c.id ?? "auto"}
           class={`spawn-acct-btn${cur === c.id ? " is-active" : ""}`}
+          aria-pressed={cur === c.id}
           title={c.id === null ? auto?.reason : undefined}
           onClick={() => pickSpawnAccount(c.id)}
         >

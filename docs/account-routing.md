@@ -18,15 +18,14 @@ Periscope's account
 registry and Headroom's `~/.config/headroom/accounts.json` are matched by id.
 
 **Headroom not running, or an account it does not list: no data.** Rule 9
-applies — every unnamed launch goes to the default account with no model
-override — and Clawd's mood stays calm. The last
-reading survives one failed read and is dropped at the second (about 30s):
-one slow answer must not reroute a launch, and stale meters must not keep
-steering them. One WARNING per outage.
+applies: every unnamed launch goes to the default account with no model
+override. The last reading survives one failed read and is dropped at the
+second (about 30s): one slow answer must not reroute a launch, and stale meters
+must not keep steering them. One WARNING per outage.
 
 Periscope shows no meters and sends no usage banners; Headroom does both. What
 periscope keeps is what it decides from the readings: the rules below, the
-header chips, the walls, and Clawd's mood.
+header chips and the walls.
 
 ## Objective
 
@@ -37,11 +36,13 @@ Two measured facts shape the rules (five weeks of samples, 2026-08-19 →
 09-08):
 
 - **Weekly resets are a fixed cadence** (B: Wed 23:00; A: Sun 10:00), even
-  when the first use after a reset comes a day later. `resets_at` is null
-  whenever utilization is 0 — a fresh account, not an unanchored one. Nothing
-  periscope does can move a weekly reset.
+  when the first use after a reset comes a day later. An unused meter reports
+  its next reset (`usage_samples`, December 2026). Nothing periscope does can
+  move a weekly reset.
 - **The 5h session window is anchored at its first message**; a closed window
-  reports `resets_at = null`.
+  reports `resets_at = null` (last read in September 2026). An account with no
+  5h limit (a verified Ultra plan) has no `session` meter at all: the endpoint
+  answers `five_hour: null`.
 - Fable's weekly sub-limit is ~half of weekly-all, so draining an account
   means Fable *and then* a non-Fable model.
 
@@ -49,7 +50,7 @@ Two measured facts shape the rules (five weeks of samples, 2026-08-19 →
 
 | # | Rule | Why |
 |---|---|---|
-| 1 | Accounts are ordered by weekly-all `resets_at`, soonest first; null sorts last; registry order breaks ties | Earliest-deadline-first: the budget expiring soonest is drained first. Null = 0% used = reset most recently. Deterministic so `/api/state.launch_default` and a spawn agree |
+| 1 | Accounts are ordered by weekly-all `resets_at`, soonest first; null sorts last; registry order breaks ties | Earliest-deadline-first: the budget expiring soonest is drained first. Null = no known deadline, so not urgent. Deterministic so `/api/state.launch_default` and a spawn agree |
 | 2 | Within an account: `fable`, then `opus[1m]` | Opus is not a fallback; it is how the non-Fable half of the week gets used |
 | 3 | A pair is skipped only when **walled**: session ≥100, weekly-all ≥100, or the model's sub-limit ≥100 | No projection on the weekly axis — leaving an account before it walls preserves exactly the headroom the objective burns |
 | 4 | The sub-limit meter is matched by prefix (`week_fable`, `week_fable_*`) | Keys are slugified display names; an exact match stops walling the day the name becomes "Fable 5.1" |
@@ -81,12 +82,36 @@ Background-commander jobs (`bg_account`): `claude agents` / `claude stop` are
 per-config-dir, and a job whose account is re-resolved between dispatch and
 sync is the unkillable-job incident `bg_commander._account_env` documents.
 
+## The agent pin (`settings.spawn_agent`)
+
+The header's `agent` row pins the agent that an unnamed open starts. The ⌘K
+omnibox and the launcher preselect it. `POST /api/open` and MCP `open`
+without an `agent` start it (`open_ops.open_target`), unless an agent's pane
+is already at the dir: that pane is focused (`docs/unified-open.md`). Unset means Claude:
+`PATCH /api/settings` stores `"claude"` as unset, because every reader takes
+a set pin for another agent. A pinned agent that no pane can run
+(`session_status.installed_agents`) also reads as Claude, on the server and
+in the header. MCP `spawn_claude`, review prepare and resume always start
+Claude, so the Claude pins above keep applying to them.
+
+A pinned non-Claude agent has its own model and effort pins
+(`spawn_agent_model`, `spawn_agent_effort`), from the ids its CLI lists
+(`agy models`, `codex debug models`). While it is pinned, the header shows
+these rows above Claude's account, model and effort rows. Claude's rows stay,
+under a "Claude" heading, because every Claude start still reads them.
+`ensure_session` gives them only to that agent. `PATCH /api/settings` clears
+both when the agent changes, because another CLI refuses those ids. No policy
+routes them.
+
 ## Moving a running pane (`/api/pane/move-account`)
 
 A preference flip changes only new spawns. Moving a running pane is manual:
 the rail's move action resumes the same session on another account in a
 second pane (the original stays open — every account dir's `projects` is a
-symlink to `~/.claude/projects`, so any account can resume it).
+symlink to `~/.claude/projects`, so any account can resume it). The replacement
+pane keeps the original pane's wrapper profile (`session_status.pane_profiles`,
+via `CLAUDE_WRAPPER_PROFILE`) and passes no model (`--resume` restores the
+session's own model).
 
 The destination is `launch_policy.choose_move`: the rules above applied to
 every account except the pane's own, with both pins ignored — a pin says where
@@ -117,22 +142,7 @@ any account. An account without data is not room (as in `choose`), but no data
 on every account is not a wall either. When every candidate is walled it
 returns `{"until": …}`: the soonest moment some account works again, i.e. the
 latest reset among the meters walling it, minimized over accounts and models.
-The header tamagotchi naps at its desk on this through a weekday's coding
-hours (it knocks off for its pastimes at 4pm rather than 5, and a weekend has
-no desk), showing that time, so its answer and the launch chip's can't diverge;
-it wakes at that time (a pastime half hour under way finishes first), and its
-hover forecasts the plain day past it. Rule 6's hover says the same
-time ("every meter walled; back Thu 15:00") rather than the session reset,
-which a weekly wall outlasts by days.
-
-`walls` says only whether they hold now: the first usage refresh past the
-reset (up to Headroom's 5 minutes later) drops them, a pin change can drop
-them early, and walls that just landed read like walls held all day. The
-tamagotchi fixes each half hour's scene when it starts, so it plans on
-`/api/state.wall_spans` instead (`usage.next_wall_spans`, kept in
-`state.json`): each stretch every account was walled, from the minute after
-the poll that found the walls up, until their reset while they hold, then no
-later than the minute after the poll that found them gone. Lifted stretches
-are kept a day. A half hour begun out stays out when the walls lift, one begun
-at the desk stays there when they land, and the evening's plan doesn't move
-with them.
+The critter says "Out of usage" on this while a Claude pane that does not work is
+open (`static/src/critter/news.js`), so its answer and the launch chip's can't
+diverge. Rule 6's hover says the same time ("every meter walled; back Thu 15:00")
+rather than the session reset, which a weekly wall outlasts by days.

@@ -23,6 +23,99 @@
 // but it never clusters: "(no branch)" says nothing the tabs share.
 const NO_BRANCH = "";
 
+// Group an ordered pid list into flat rows (`{ pid, branch }`) and derived
+// branch sub-clusters (`{ branch, pids }`). Within a track that spans ≥2
+// distinct branches, any real branch shared by ≥2 tabs clusters at its first
+// tab's slot; single-branch tracks and the no-branch bucket stay flat.
+function buildTrackRows(pids, branchOf) {
+  const count = {};
+  for (const pid of pids) count[branchOf[pid]] = (count[branchOf[pid]] || 0) + 1;
+  const multiBranch = Object.keys(count).length >= 2;
+  const clusterOf = {};
+  const rows = [];
+  for (const pid of pids) {
+    const b = branchOf[pid];
+    if (!multiBranch || b === NO_BRANCH || count[b] < 2) {
+      rows.push({ pid, branch: b });
+      continue;
+    }
+    if (!clusterOf[b]) {
+      clusterOf[b] = { branch: b, pids: [] };
+      rows.push(clusterOf[b]);
+    }
+    clusterOf[b].pids.push(pid);
+  }
+  return rows;
+}
+
+// Build the visible rows for one track after omitting `hiddenPids` (panes
+// currently rendered in Next or PINNED). Re-derives branch clusters over the
+// remaining tabs so a branch with only one visible tab flattens instead of
+// wrapping a single row in a branch header, and an emptied branch disappears.
+export function visibleTrackRows(pids, windowsByPid, hiddenPids) {
+  const visible = (pids || []).filter((pid) => windowsByPid[pid] && !hiddenPids?.has(pid));
+  const branchOf = {};
+  for (const pid of visible) branchOf[pid] = windowsByPid[pid].branch || NO_BRANCH;
+  return buildTrackRows(visible, branchOf);
+}
+
+// Reorder `dragPid` before or after `targetPid` within a track's full tab list,
+// accounting for hoisted branch-mates (panes currently in Next or PINNED).
+// Without this, a hoisted pane on the same branch stays at its old index and
+// mergeLiveAndPrefs pulls the dragged pane right back into that branch's slot.
+export function reorderTrackTabs(list, dragPid, targetPid, insertAfter, branchOf, hoistedPids) {
+  const order = [...(list || [])];
+  if (dragPid === targetPid || !order.includes(dragPid) || !order.includes(targetPid)) return order;
+
+  const dragBranch = branchOf[dragPid] || NO_BRANCH;
+  const targetBranch = branchOf[targetPid] || NO_BRANCH;
+
+  // Within the same real branch, simply splice the dragged pane relative to target.
+  if (dragBranch && dragBranch === targetBranch) {
+    const from = order.indexOf(dragPid);
+    const to = order.indexOf(targetPid);
+    const [val] = order.splice(from, 1);
+    let landing = to - (from < to ? 1 : 0);
+    if (insertAfter) landing += 1;
+    order.splice(landing, 0, val);
+    return order;
+  }
+
+  // When no other visible pane remains on `dragBranch`, carry any hoisted
+  // branch-mates along with `dragPid` so they don't anchor the branch behind.
+  const hasOtherVisibleOnDragBranch = Boolean(dragBranch) && order.some(
+    (p) => p !== dragPid && !hoistedPids?.has(p) && (branchOf[p] || NO_BRANCH) === dragBranch,
+  );
+  const movingSet = new Set([dragPid]);
+  if (dragBranch && !hasOtherVisibleOnDragBranch) {
+    for (const p of order) {
+      if (hoistedPids?.has(p) && (branchOf[p] || NO_BRANCH) === dragBranch) movingSet.add(p);
+    }
+  }
+  const moving = order.filter((p) => movingSet.has(p));
+  const rest = order.filter((p) => !movingSet.has(p));
+
+  // Land outside the target's branch (before its first member when dropping
+  // before, after its last member when dropping after) so a preceding hoisted
+  // branch-mate on `targetBranch` doesn't pull `targetPid` back ahead of us.
+  let landing;
+  if (targetBranch) {
+    if (!insertAfter) {
+      landing = rest.findIndex((p) => (branchOf[p] || NO_BRANCH) === targetBranch);
+    } else {
+      let last = -1;
+      for (let i = rest.length - 1; i >= 0; i--) {
+        if ((branchOf[rest[i]] || NO_BRANCH) === targetBranch) { last = i; break; }
+      }
+      landing = last + 1;
+    }
+  } else {
+    landing = rest.indexOf(targetPid) + (insertAfter ? 1 : 0);
+  }
+  rest.splice(landing, 0, ...moving);
+  return rest;
+}
+
 // Merge live /api/state windows with persisted ordering prefs to produce the
 // rail tree. Live windows ARE the membership; prefs are ordering hints — pref
 // entries come first (in pref position), then new live entries append; pref
@@ -103,23 +196,7 @@ export function mergeLiveAndPrefs(windows, _projects, _workspaces, prefs = {}, t
     // Clusters are built from the MERGED order, not the raw live order, so a
     // drag inside a cluster keeps the pref it just wrote instead of snapping
     // back on the next poll.
-    const count = {};
-    for (const pid of merged) count[branchOf[pid]] = (count[branchOf[pid]] || 0) + 1;
-    const multiBranch = Object.keys(count).length >= 2;
-    const clusterOf = {};
-    rowsByTrack[t] = [];
-    for (const pid of merged) {
-      const b = branchOf[pid];
-      if (!multiBranch || b === NO_BRANCH || count[b] < 2) {
-        rowsByTrack[t].push({ pid, branch: b });
-        continue;
-      }
-      if (!clusterOf[b]) {
-        clusterOf[b] = { branch: b, pids: [] };
-        rowsByTrack[t].push(clusterOf[b]);
-      }
-      clusterOf[b].pids.push(pid);
-    }
+    rowsByTrack[t] = buildTrackRows(merged, branchOf);
     // A new pane on a shared branch usually arrives after other branches'
     // tabs; splicing the merged order would then move its whole cluster.
     tabsByTrack[t] = rowsByTrack[t].flatMap((item) => item.pids || [item.pid]);

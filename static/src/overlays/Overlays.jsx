@@ -13,6 +13,7 @@ import { LauncherModal } from "./LauncherModal.jsx";
 import { LightboxHost } from "./Lightbox.jsx";
 import { OpenOmnibox } from "./OpenOmnibox.jsx";
 import { SettingsModal } from "./SettingsModal.jsx";
+import { ShortcutsModal } from "./ShortcutsModal.jsx";
 
 export function Overlays() {
   useEffect(() => {
@@ -33,6 +34,7 @@ export function Overlays() {
       <SettingsModal />
       <LauncherModal />
       <OpenOmnibox />
+      <ShortcutsModal />
       {/* Here, not in the walkthrough: inside #split-view (fixed, z-index 1) the
           sticky header (z-index 10) would paint over it, ✕ included. */}
       <LightboxHost />

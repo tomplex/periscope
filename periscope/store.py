@@ -39,10 +39,6 @@ UI prefs (free-form key/value):
   - `get_ui() -> dict` — copy
   - `update_ui(patch: dict)` — merge + persist; None values delete the key
 
-Walls (usage.next_wall_spans):
-  - `get_wall_spans() -> list[WallSpan]` — copy
-  - `update_wall_spans(step)` — step under the lock, persist on change
-
 Commands (palette):
   - `get_commands() -> list[Command]` — copy
   - `add_command(label, exec_cmd)` — append + persist
@@ -59,9 +55,8 @@ import os
 import shutil
 import threading
 import time
-from collections.abc import Callable
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import NotRequired, TypedDict, cast
 
 from periscope import config
 from periscope.config import CLAUDE_EXEC, instance_file
@@ -76,6 +71,7 @@ class SessionSetting(TypedDict):
 
     value: str
     claude_pid: int | None
+    set_at: NotRequired[float]
 
 
 class WindowAnnotation(TypedDict, total=False):
@@ -114,6 +110,9 @@ class Settings(TypedDict, total=False):
     spawn_account: str  # account id every unnamed spawn lands on; unset => launch_policy decides
     spawn_model: str  # "auto" | "default" | ANTHROPIC_MODEL value; unset => "auto" (launch_policy decides)
     spawn_effort: str  # "default" | config.EFFORT_LEVELS value; unset => "default" (no override)
+    spawn_agent: config.Agent  # the non-Claude agent an unnamed open starts; unset => "claude" (never stored)
+    spawn_agent_model: str  # model id of the pinned non-Claude agent; unset or "default" => its CLI's default
+    spawn_agent_effort: str  # effort of the pinned non-Claude agent; unset or "default" => its CLI's default
     editor: str  # display name of a KNOWN_EDITORS entry; unset => no open-in-editor action
     repo_roots: list[str]  # dirs scanned one level deep for repos, "~" allowed; unset => DEFAULT_REPO_ROOTS
     linear_team_keys: list[str]  # the only keys a branch or PR title names (THI-441); unset => git_pr's shape rule
@@ -124,14 +123,6 @@ class IdleCloseLog(TypedDict, total=False):
 
     date: str  # local YYYY-MM-DD
     at: int
-
-
-class WallSpan(TypedDict):
-    """A stretch every account was walled (usage.next_wall_spans)."""
-
-    since: int  # epoch: the minute after the poll that first found the walls up
-    until: float | None  # their reset; once gone, no later than the poll that found them gone
-    holding: bool  # still up at the last poll
 
 
 class Command(TypedDict):
@@ -570,12 +561,9 @@ def get_ui() -> dict:
         return dict(_STATE.get("ui", {}))
 
 
-def update_ui(patch: dict, writer: str = "", first_of_day: tuple[str, ...] = ()) -> None:
+def update_ui(patch: dict, writer: str = "") -> None:
     """Merge `patch` into ui and persist. Keys with `None` value are removed.
-    `writer` labels the caller in the track_order change log. `first_of_day`
-    names keys holding a local "YYYY-MM-DDTHH:MM" whose stored value stands
-    against a later one from the same day; checked under the lock, so two
-    windows writing at once can't both see the day unnoted."""
+    `writer` labels the caller in the track_order change log."""
     with _STATE_LOCK:
         ui = _STATE.setdefault("ui", {})
         # Diagnostic: tracks jump to the bottom of the rail with no user action,
@@ -583,10 +571,9 @@ def update_ui(patch: dict, writer: str = "", first_of_day: tuple[str, ...] = ())
         if "track_order" in patch and patch["track_order"] != ui.get("track_order"):
             log.info("track_order change by %s: %s -> %s", writer or "?", ui.get("track_order"), patch["track_order"])
         for k, v in patch.items():
-            old = ui.get(k)
             if v is None:
                 ui.pop(k, None)
-            elif not (k in first_of_day and isinstance(old, str) and old[:10] == v[:10] and old <= v):
+            else:
                 ui[k] = v
         _write_state(_STATE)
 
@@ -648,26 +635,6 @@ def record_idle_close(entry: IdleCloseLog) -> None:
     with _STATE_LOCK:
         _STATE["idle_close_log"] = dict(entry)
         _write_state(_STATE)
-
-
-def get_wall_spans() -> list[WallSpan]:
-    """Snapshot of state['wall_spans'] (copies of each span)."""
-    with _STATE_LOCK:
-        return [cast(WallSpan, dict(s)) for s in _STATE.get("wall_spans") or []]
-
-
-def update_wall_spans(step: Callable[[list[WallSpan]], list[WallSpan]]) -> list[WallSpan]:
-    """Apply `step` to the walls' stretches under the lock, since two
-    /api/state polls run in parallel threads, and return the result. Persisted
-    so a restart keeps the day's stretches; written only when `step` changed
-    them, since it runs on every poll."""
-    with _STATE_LOCK:
-        old = [cast(WallSpan, dict(s)) for s in _STATE.get("wall_spans") or []]
-        new = step([cast(WallSpan, dict(s)) for s in old])
-        if new != old:
-            _STATE["wall_spans"] = [dict(s) for s in new]
-            _write_state(_STATE)
-        return [cast(WallSpan, dict(s)) for s in new]
 
 
 def get_commands() -> list[Command]:
