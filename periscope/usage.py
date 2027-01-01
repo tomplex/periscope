@@ -1,7 +1,8 @@
 """Claude usage tracking: two parallel paths.
 
 (1) JSONL parsing: walks ~/.claude/projects/*/*.jsonl and sums token usage
-    in the current 5-hour window. Cheap, no IO with Claude. Returns
+    in the current 5-hour window. No IO with Claude, but it reads each
+    recent transcript in full, so it runs in a background thread. Returns
     approximate numbers (input/output/cache_creation/cache_read tokens).
 
 (2) Plan usage from Anthropic's OAuth usage endpoint — the same data that
