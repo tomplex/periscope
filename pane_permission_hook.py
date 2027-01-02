@@ -135,8 +135,9 @@ def match_key(tool_name: str, tool_input: object) -> str | None:
 def _clip(text: str, keep: str = "head") -> str:
     """Hidden bidi/zero-width characters stripped, whitespace collapsed (so a
     multi-line command still fits in one line), at most _SUMMARY_MAX
-    characters. Display only, for the banner's body — whether Allow actually
-    fires is match_key's job (panes.dialog_matches), not this. `keep` says
+    characters. Whether Allow actually fires is match_key's job
+    (panes.dialog_matches), not this, but the page offers no Allow for a Bash
+    summary with a "…" (isCommandClipped in split/attention.js). `keep` says
     which part survives a clip: "head", "tail" (a path, so the banner still
     shows the filename when the directory is long) or "both" (a command's
     start and end)."""
@@ -151,8 +152,8 @@ def _clip(text: str, keep: str = "head") -> str:
 
 
 def summarize(tool: str, tool_input: object) -> str:
-    """What the dialog asks about, in a few words, for the banner's body —
-    display only; see match_key for what actually gates Allow."""
+    """What the dialog asks about, in a few words, for the banner's body
+    and the rail's card; see match_key for what Allow is checked against."""
     if not isinstance(tool_input, dict):
         return ""
     if tool == "Bash":

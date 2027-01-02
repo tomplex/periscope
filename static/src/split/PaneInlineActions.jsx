@@ -1,17 +1,21 @@
-// Inline Allow / Deny / Reply controls shared by the rail's <NextCard> and
-// lean's <Flyout>. Reuses the verified POST plumbing in notify/actions.js so a
-// stale or changed dialog sends nothing and opens the pane instead.
+// Inline Allow (Open, for a clipped command) / Deny / Reply controls shared by
+// the rail's <NextCard> and lean's <Flyout>. Reuses the verified POST plumbing
+// in notify/actions.js so a stale or changed dialog sends nothing and opens the
+// pane instead.
 import { useState } from "preact/hooks";
 import { sendPanePermission, sendPaneReply } from "../notify/actions.js";
 import { paneLabel } from "../util.js";
 import {
+  highlightAttentionEntry,
+  isAttentionEntryHighlighted,
   markNeedsAnswered,
   openNextEntry,
   permActionStatus,
   setPermActionStatus,
+  showTerminal,
   targetPermissionEntry,
 } from "./alertFeed.js";
-import { cardActionKind } from "./attention.js";
+import { cardActionKind, isCommandClipped } from "./attention.js";
 import { releaseFreeze } from "./layoutFreeze.js";
 
 // Keep plain typing inside the reply input from leaking to card or rail
@@ -54,14 +58,24 @@ export async function submitPermissionChoice({
   return res;
 }
 
-// Approve the active (or top) verifiable permission entry (`a`). Returns a
-// Promise when approval starts, or null synchronously when nothing eligible is
-// pending (or already in flight / answered), so the keydown handler only calls
-// preventDefault when an approval actually fires.
-export function approveAttentionEntry({ send = sendPanePermission, release = releaseFreeze } = {}) {
+// `a` on the active (or top) verifiable permission entry: highlights its card,
+// then approves it, or opens the pane of a clipped command. Returns null
+// synchronously when nothing eligible is pending (or already in flight /
+// answered), so the keydown handler only calls preventDefault when `a` did
+// something.
+export function actOnPermissionEntry({ send = sendPanePermission, release = releaseFreeze } = {}) {
   const entry = targetPermissionEntry();
   const reqId = entry?.w?.pending_permission?.request_id;
   if (!entry || !reqId || permActionStatus.peek()[reqId]) return null;
+  if (!isAttentionEntryHighlighted(entry.key)) {
+    highlightAttentionEntry(entry.key);
+    return entry;
+  }
+  if (isCommandClipped(entry.w.pending_permission)) {
+    openNextEntry(entry);
+    showTerminal(entry.w);
+    return entry;
+  }
   return submitPermissionChoice({
     e: entry,
     choice: "allow",
@@ -120,16 +134,30 @@ export function PaneInlineActions({ e, onOpen, onActed }) {
     };
     return (
       <div class="next-actions" onClick={(ev) => ev.stopPropagation()}>
-        <button
-          type="button"
-          class="next-act next-act-allow"
-          data-action="allow"
-          disabled={disabled}
-          aria-label={`Allow ${paneLabel(w)}`}
-          onClick={choose("allow")}
-        >
-          {status === "allow" ? "Allowing…" : "Allow"}
-        </button>
+        {isCommandClipped(w.pending_permission) ? (
+          <button
+            type="button"
+            class="next-act next-act-open"
+            data-action="open"
+            disabled={disabled}
+            title="The command is longer than this card shows. Read all of it in the pane"
+            aria-label={`Open ${paneLabel(w)} to read the whole command`}
+            onClick={() => { onOpen(); showTerminal(w); }}
+          >
+            Open
+          </button>
+        ) : (
+          <button
+            type="button"
+            class="next-act next-act-allow"
+            data-action="allow"
+            disabled={disabled}
+            aria-label={`Allow ${paneLabel(w)}`}
+            onClick={choose("allow")}
+          >
+            {status === "allow" ? "Allowing…" : "Allow"}
+          </button>
+        )}
         <button
           type="button"
           class="next-act next-act-deny"

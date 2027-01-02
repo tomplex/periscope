@@ -43,10 +43,20 @@ function entryName(e) {
   return e.w ? paneLabel(e.w) : e.row?.name || e.row?.session || "a closed pane";
 }
 
+// A Next entry's words (copy.nextWords), its command in mono, and its age: the
+// card and the lean column's wide tile show both.
+export const NextWords = ({ lead, code }) => <>{lead}{code && <> <code class="next-code">{code}</code></>}</>;
+
+export function NextAge({ e }) {
+  if (!e.since) return null;
+  const tier = e.kind === "asks" ? ` wait-${waitTier(e.since, Math.floor(Date.now() / 1000))}` : "";
+  return <span class={`rail-age${tier}`} title={ageTitle(e.kind)}>{relTime(e.since)}</span>;
+}
+
 // The whole card opens its pane on click; the name is the button a keyboard or
 // screen reader reaches (a role=button card would hide its × and ⋯ from them),
 // and its click bubbles to the card's.
-function NextCard({ e, blip, track, nowS, selected, isAttnActive, onOpen, onDismiss, onActed, onContextMenu, onOpenMenu }) {
+function NextCard({ e, blip, track, selected, isAttnActive, onOpen, onDismiss, onActed, onContextMenu, onOpenMenu }) {
   const { lead, code, reason } = nextWords(e);
   const meta = AGENT_META[e.w?.agent] || AGENT_META.claude;
   const label = entryName(e);
@@ -72,12 +82,7 @@ function NextCard({ e, blip, track, nowS, selected, isAttnActive, onOpen, onDism
         >
           {label}
         </button>
-        {age ? (
-          <span
-            class={`rail-age${e.kind === "asks" ? ` wait-${waitTier(e.since, nowS)}` : ""}`}
-            title={ageTitle(e.kind)}
-          >{age}</span>
-        ) : null}
+        <NextAge e={e} />
         {onOpenMenu && (
           <button
             type="button"
@@ -99,7 +104,7 @@ function NextCard({ e, blip, track, nowS, selected, isAttnActive, onOpen, onDism
         )}
       </div>
       <div class="next-words" title={code ? `${lead} ${code}` : lead}>
-        {lead}{code && <> <code class="next-code">{code}</code></>}
+        <NextWords lead={lead} code={code} />
       </div>
       <div class="next-meta">
         <span class="next-track">{track}</span>
@@ -117,7 +122,6 @@ function NextCard({ e, blip, track, nowS, selected, isAttnActive, onOpen, onDism
 // rail's, so a card's stripe matches its blip and its row.
 export function NextQueue({ entries, stale, collapsed, onToggle, blipOf, trackOf, selectedKey, onPaneMenu, onPaneMenuAt }) {
   const live = windows.value || [];
-  const nowS = Math.floor(Date.now() / 1000);
   const [showAll, setShowAll] = useState(false);
   const section = useRef(null);
   // Where focus goes once a card whose × had keyboard focus is gone: the
@@ -220,7 +224,6 @@ export function NextQueue({ entries, stale, collapsed, onToggle, blipOf, trackOf
           e={e}
           blip={e.w ? blipOf(e.w) : e.kind}
           track={e.w ? trackOf(e.w) : e.row?.session || ""}
-          nowS={nowS}
           selected={Boolean(e.w && selectedKey === `pane:${e.w.pid}`)}
           isAttnActive={e.key === cursorKey}
           onOpen={() => openNextEntry(e)}

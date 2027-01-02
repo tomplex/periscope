@@ -506,10 +506,14 @@ forward on hover or selection.
   pane, then the count) and a 10px legend. A blip opens its pane; a track's label scopes the
   tree to it, marked with the 18% Periscope Glass wash.
 - **Next card**: what wants you, under the strip. A `bg-1` card with 6px corners and the
-  pane's state stripe: name and age, then up to three lines of what the agent said (12px;
-  a command in mono on `bg-2`), then the track in magenta and the reason. Three show; the
+  pane's state stripe: name and age, then up to three lines of what the agent said (12px),
+  then the track in magenta and the reason. A command is in mono on `bg-2` and shows all its
+  lines; a clipped one offers Open in place of Allow. Three cards show; the
   rest fold into a "+N" row. With two or more finished cards, the title row offers "mark
   all seen", an 11px `fg-2` text button.
+- **Wide lean tile**: a blip and the name, then the directory, the git line and the links
+  that Settings choose. In Next, the age and two lines of the agent's words replace the
+  directory, the branch and the line changes.
 - **Menu**: a `bg-1` panel with a 1px `line` edge, 6px corners and 4px padding. Items are
   12px, 6px × 10px, with 4px corners. Hover fills with `bg-2` and turns the text `fg-0`;
   the active item gets the 18% Periscope Glass wash.

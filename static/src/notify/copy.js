@@ -4,7 +4,7 @@
 // pane names are clipped before they push the verb off the end.
 
 import { meterLabel } from "../chrome/usageRules.js";
-import { brokenCause, prKey } from "../split/attention.js";
+import { brokenCause, isCommandClipped, prKey } from "../split/attention.js";
 import { paneLabel, plural, prUrl, waitKind, waitLabel } from "../util.js";
 
 // Cut by code point, not UTF-16 code unit — a pane name ending in an emoji
@@ -128,15 +128,16 @@ export function payloadFor(ev, ctx = {}) {
   const base = { kind: ev.kind, thread: ev.kind, target: w?.target || "", data: {} };
   switch (ev.kind) {
     case "needs_input": {
-      // Allow / Deny only when the server could name the request the dialog
-      // asks (w.pending_permission, from the PermissionRequest hook); it
-      // re-checks that on screen before a key goes in. Otherwise Open only.
+      // Allow only when the server could name the request the dialog asks
+      // (w.pending_permission, from the PermissionRequest hook) and the banner
+      // shows its whole command; the server re-checks the request on screen
+      // before a key goes in. Otherwise Open only.
       const perm = w.pending_permission;
       if (perm?.request_id && w.pid) {
         return {
           ...base, title: `${pane(w)} needs you`, subtitle: where(w),
           body: perm.summary ? `Allow ${toolLabel(perm.tool)}: ${perm.summary}?` : `Allow ${toolLabel(perm.tool)}?`,
-          category: "needs_permission", data: { open: "pane", pid: w.pid, request_id: perm.request_id },
+          category: isCommandClipped(perm) ? "needs_dialog" : "needs_permission", data: { open: "pane", pid: w.pid, request_id: perm.request_id },
         };
       }
       return {

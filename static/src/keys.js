@@ -18,7 +18,7 @@ import {
   selectedPid,
   stepAttentionCursor,
 } from "./split/alertFeed.js";
-import { approveAttentionEntry } from "./split/PaneInlineActions.jsx";
+import { actOnPermissionEntry } from "./split/PaneInlineActions.jsx";
 import { togglePanel } from "./split/panels.js";
 import { docRefreshNonce, historyFocusNonce, paneActiveTab, railSelection } from "./store.js";
 import { requestTerminalReconcile } from "./terminal/terminalCore.js";
@@ -223,7 +223,7 @@ export function installKeys(target = window) {
       return;
     }
     if (e.key === "a") {
-      if (approveAttentionEntry()) {
+      if (actOnPermissionEntry()) {
         e.preventDefault();
         track("key.shortcut", { key: "a" });
       }

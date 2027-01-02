@@ -347,6 +347,30 @@ describe("attention queue keyboard cursor (j / k / Enter / r / Esc)", () => {
     leanStore.alerts.value = [];
     leanStore.windows.value = [];
   });
+
+  it("in lean with the rail closed, a pane counts as highlighted only while its flyout shows", async () => {
+    vi.stubGlobal("location", { search: "?layout=lean" });
+    vi.resetModules();
+    const leanStore = await import("../../store.js");
+    const leanFeed = await import("../alertFeed.js");
+    leanStore.windows.value = [pane("P", { api_error: true }), pane("Q", { api_error: true })];
+    const isShown = () => leanFeed.isAttentionEntryHighlighted("broken:P");
+
+    leanFeed.highlightAttentionEntry("broken:P");
+    expect(isShown()).toBe(false);
+    leanFeed.flyoutAt.value = { key: "next:broken:P" };
+    expect(isShown()).toBe(true);
+    // The pointer crosses another tile, then leaves the column.
+    leanFeed.flyoutAt.value = { key: "next:broken:Q" };
+    expect(isShown()).toBe(false);
+    leanFeed.flyoutAt.value = null;
+    expect(isShown()).toBe(false);
+
+    // Highlighting it again asks the column for its flyout again.
+    const before = leanFeed.highlightCount.value;
+    leanFeed.highlightAttentionEntry("broken:P");
+    expect(leanFeed.highlightCount.value).toBe(before + 1);
+  });
 });
 
 describe("selectHistory and selectArchivedSession", () => {

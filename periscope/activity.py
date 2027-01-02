@@ -130,7 +130,7 @@ CREATE TABLE IF NOT EXISTS pane_permissions (
   agent_id    TEXT,                -- set for a subagent's call (it asks in this pane)
   request_id  TEXT PRIMARY KEY,    -- sha1(session, tool, input, created_at)[:16]
   tool        TEXT NOT NULL,       -- tool_name, e.g. 'Bash'
-  summary     TEXT NOT NULL,       -- what it asks, <= 80 chars (display only)
+  summary     TEXT NOT NULL,       -- what it asks, <= 80 chars, never matched on
   match_key   TEXT,                -- what panes.dialog_matches needs on screen
                                    -- before Allow fires: Bash 'sha256:<hex>',
                                    -- Edit/Write the absolute path, else NULL

@@ -15,7 +15,7 @@ import { pickSpawnAccount } from "../chrome/SpawnAccountPicker.jsx";
 import { openUsageDetails } from "../chrome/UsagePill.jsx";
 import { openCleanupModal } from "../overlays/CleanupModal.jsx";
 import { showToast } from "../overlays/Toast.jsx";
-import { markReadySeen, revealPane, selectPane } from "../split/alertFeed.js";
+import { markReadySeen, revealPane, selectPane, showTerminal } from "../split/alertFeed.js";
 import { windows } from "../store.js";
 import { notify, openExternal } from "../tauri.js";
 import { postJson } from "../util.js";
@@ -68,7 +68,7 @@ export function categories({ accounts = [], moveTargets = {} } = {}) {
 }
 
 export const OPENERS = Object.freeze({
-  openExternal, openUsageDetails, pickSpawnAccount, openCleanupModal, markReadySeen, selectPane, revealPane,
+  openExternal, openUsageDetails, pickSpawnAccount, openCleanupModal, markReadySeen, selectPane, revealPane, showTerminal,
   post: postJson, toast: showToast, notify,
 });
 
@@ -276,6 +276,7 @@ export function runAction({ target, action, text, data } = {}, o = OPENERS) {
         }).then(() => undefined);
       case "open":
         show();
+        if (w?.pending_permission) o.showTerminal(w);
         return;
       default:
         console.warn("[notify] unknown action", action);

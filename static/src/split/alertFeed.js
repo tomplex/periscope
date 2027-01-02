@@ -4,9 +4,11 @@
 // shares the state hub's transport and its notify()-driven kick — an alert
 // lands as soon as the tool call that raised it returns. Native banners and
 // the dock badge are notify/feed.js's. Started once from Split.jsx.
-import { batch, computed, signal } from "@preact/signals";
+import { batch, computed, effect, signal } from "@preact/signals";
 import * as prefs from "../prefs.js";
-import { alerts, dismissedAlertIds, dismissedNeedsPids, dismissedReadyPids, railSelection, windows } from "../store.js";
+import {
+  alerts, dismissedAlertIds, dismissedNeedsPids, dismissedReadyPids, paneActiveTab, railSelection, setActiveTab, windows,
+} from "../store.js";
 import { onNotificationClick } from "../tauri.js";
 import {
   buildNext, isSoftQuestion, nextToOpen, permissionTargetFor, replyTargetFor, resolveAttentionEntry, stepNextCursor,
@@ -54,6 +56,13 @@ export function selectPane(w) {
   closeLeanRail();
   railSelection.value = `pane:${w.pid}`;
   prefs.setLastSelected({ kind: "pane", pid: w.pid });
+}
+
+// Put a pane's terminal in front of its documents and its transcript: only the
+// dialog there has the whole of a clipped command.
+export function showTerminal(w) {
+  if ((paneActiveTab.peek()[w.pid] || "pane") !== "pane") setActiveTab(w.pid, "pane");
+  if (prefs.getDetailMode(w.pid) === "transcript") prefs.setDetailMode(w.pid, "terminal");
 }
 
 // What opening a pane that asks or finished does, shared by the rail's Next
@@ -151,23 +160,51 @@ export function visibleAttentionEntries() {
   return LEAN && railHidden.value ? entries.filter((e) => e.w != null) : entries;
 }
 
-function ensureAttentionVisible() {
-  if (prefs.getRailCollapsed()["sec:next"] === true) {
-    prefs.setRailCollapsedKey("sec:next", false);
-  }
+// The tile whose flyout the lean column shows, `{ key, rect }`, or null.
+export const flyoutAt = signal(null);
+
+// Goes up with each highlight, so that highlighting an entry again makes the
+// lean column show its flyout again.
+export const highlightCount = signal(0);
+
+const isNextCollapsed = () => prefs.getRailCollapsed()["sec:next"] === true;
+
+// Put the attention cursor on an entry and show its card: releases any layout
+// freeze so the rendered queue matches the cursor, and uncollapses Next.
+export function highlightAttentionEntry(key) {
+  releaseFreeze();
+  attnCursorKey.value = key;
+  highlightCount.value += 1;
+  if (isNextCollapsed()) prefs.setRailCollapsedKey("sec:next", false);
   if (!LEAN && railHidden.value) togglePanel("rail");
 }
 
-// Move the attention cursor forward (+1) or backward (-1). Releases any
-// layout freeze so the rendered queue matches the cursor, uncollapses Next,
-// and returns the newly highlighted entry (or null when empty).
+// Whether an entry's card is on screen with the attention cursor on it. With
+// lean's rail closed, its card is the flyout, which the pointer can close or
+// move to another pane.
+export function isAttentionEntryHighlighted(key) {
+  if (attnCursorKey.value !== key || isNextCollapsed()) return false;
+  return !railHidden.value || (LEAN && flyoutAt.value?.key === `next:${key}`);
+}
+
+// The cursor goes with the permission request that its card showed: a pane's
+// next request needs its own highlight before `a` approves it.
+let highlighted = {};
+effect(() => {
+  const key = attnCursorKey.value;
+  const request = resolveAttentionEntry(nextEntries.value, key)?.w?.pending_permission?.request_id;
+  const isOtherRequest = key !== null && key === highlighted.key && request !== highlighted.request;
+  highlighted = { key, request };
+  if (isOtherRequest) clearAttentionCursor();
+});
+
+// Move the attention cursor forward (+1) or backward (-1). Returns the newly
+// highlighted entry (or null when empty).
 export function stepAttentionCursor(delta) {
   const entries = visibleAttentionEntries();
   const nextKey = stepNextCursor(entries, attnCursorKey.value, delta);
   if (!nextKey) return null;
-  releaseFreeze();
-  attnCursorKey.value = nextKey;
-  ensureAttentionVisible();
+  highlightAttentionEntry(nextKey);
   return resolveAttentionEntry(entries, nextKey);
 }
 
@@ -187,20 +224,18 @@ export function openAttentionCursor() {
   return entry;
 }
 
-// The verifiable permission entry `a` should approve right now, or null.
+// The verifiable permission entry `a` should act on right now, or null.
 export function targetPermissionEntry() {
   return permissionTargetFor(visibleAttentionEntries(), attnCursorKey.value);
 }
 
 // Focus the inline reply input of the active (or first) replyable entry (`r`).
-// Releases layout freeze, expands Next if collapsed, and highlights the entry
-// so <NextQueue> / lean <BlipColumn> mounts and focuses its `.next-reply-input`.
+// Highlights the entry so <NextQueue> / lean <BlipColumn> mounts and focuses
+// its `.next-reply-input`.
 export function focusAttentionReply() {
   const target = replyTargetFor(visibleAttentionEntries(), attnCursorKey.value);
   if (!target) return null;
-  releaseFreeze();
-  attnCursorKey.value = target.key;
-  ensureAttentionVisible();
+  highlightAttentionEntry(target.key);
   replyFocusRequest.value = { key: target.key, seq: ++replyFocusSeq };
   return target;
 }

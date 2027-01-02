@@ -58,7 +58,7 @@ function TileFieldSettings() {
   return (
     <fieldset>
       <legend>Wide lean tiles show</legend>
-      <p class="settings-overrides-hint">The pane name always shows.</p>
+      <p class="settings-overrides-hint">The pane name always shows. In Next, what the agent says replaces the directory, the branch and the line changes.</p>
       {TILE_FIELDS.map(([key, label]) => (
         <label key={key} class="tile-field-option">
           <input type="checkbox" name={`tile-${key}`} checked={fields[key]}

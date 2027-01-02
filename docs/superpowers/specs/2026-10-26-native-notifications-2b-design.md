@@ -155,6 +155,8 @@ This supersedes every button list in this spec, in PR 1's sections and PR 2's al
 
 **What moved to the click.** The banner's click (`openFromBanner`) already opens the pane, the PR or the usage details, so the dropped Open / Open PR / Details buttons were duplicates.
 
+**A clipped command gets Open, not Allow.** The hook clips a long Bash command to its start and its end, so the banner can't show what Allow would run. Its words still say `Allow Bash: …`, and its category is `needs_dialog`. The rail's card and lean's flyout follow the same rule (`isCommandClipped` in `split/attention.js`).
+
 **Deny has no button now.** Clicking the banner opens the pane, where the dialog's own No is one key away. `runAction` still handles `deny` and `open`, so a banner posted before the change still works.
 
 A test pins one action per category.
@@ -170,7 +172,7 @@ What shipped, checked against real Claude Code 2.1.280 captures (`tests/fixtures
 - an AskUserQuestion asking "Do you want to …?" passed as a permission dialog.
 
 So:
-- **The hook stores a `match_key`** beside the summary, which is now display only:
+- **The hook stores a `match_key`** beside the summary. The server matches on the key alone. The summary is for display, and a clipped one gets Open (above). The key is:
   - **Bash:** `sha256:` + the hex digest of the squashed command + the squashed description. Squashed means all whitespace and the hidden controls removed, since a long command wraps mid-word on screen. A digest, so the WHOLE command never sits in the key: a command can carry a token, and `periscope.db` is 0644. The summary is display text by design, and keeps the command's head and tail in clear text (it's on `/api/state`).
   - **Edit / Write:** the absolute `file_path`, in the clear, since the suffix check needs it.
   - **Anything else** (NotebookEdit, WebFetch, MCP tools, …): no key. Their dialogs aren't verified, so their banners offer Open only.

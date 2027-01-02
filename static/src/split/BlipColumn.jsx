@@ -24,10 +24,12 @@ import { openShortcutsModal } from "../overlays/ShortcutsModal.jsx";
 import * as prefs from "../prefs.js";
 import { unresolvedTotal } from "../review/walkthrough.js";
 import { lastStateAt, projects, railSelection, reviews, tmuxRunning, tracks, windows, workspaces, closedPanes } from "../store.js";
-import { formatFreshness, paneLabel, prStateMeta, prUrl } from "../util.js";
+import { formatFreshness, paneLabel, prStateMeta, prUrl, relTime } from "../util.js";
 import {
   attnCursorKey,
   clearReplyFocusRequest,
+  flyoutAt,
+  highlightCount,
   nextEntries,
   openNextEntry,
   replyFocusRequest,
@@ -36,6 +38,7 @@ import {
   selectReviewsQueue,
   waitingSince,
 } from "./alertFeed.js";
+import { NextAge, NextWords } from "./AttentionSections.jsx";
 import { cardActionKind, paneBlip } from "./attention.js";
 import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
 import { linearTicket } from "./linearTicket.js";
@@ -141,8 +144,9 @@ function Tile({ tile, isSel, isAttnActive, wide, fly, flyout }) {
   const { w, blip, words, narration } = tile;
   const narrationId = useId();
   const attnKey = tile.key.startsWith("next:") ? tile.entry?.key : undefined;
-  // What the wide tile shows besides the name (Settings).
-  const fields = prefs.getBlipTileFields();
+  // What the wide tile shows besides the name (Settings). In Next, the agent's
+  // words replace the directory, the branch and its changes; the flyout has those.
+  const fields = { ...prefs.getBlipTileFields(), ...(attnKey && { directory: false, branch: false, changes: false }) };
   const lin = wide && fields.linear && linearTicket(w);
   // A linkable PR leaves the git line for the links line: a click in the button selects the pane.
   const prHref = wide && fields.pr && w.pr && prUrl(w.repo_slug, w.pr);
@@ -161,8 +165,11 @@ function Tile({ tile, isSel, isAttnActive, wide, fly, flyout }) {
     if (openPaneMenuAtEvent(w, e, paneMenuActions(w))) fly.close();
   };
   // What the wide tile and the flyout show, since a screen reader gets neither:
-  // the facts as the name, the narrator line as the description.
-  const label = [`${paneLabel(w)}: ${words}`, tildify(w.cwd), w.branch, w.git !== "clean" && w.git, w.pr && `PR #${w.pr}`,
+  // the facts as the name, the agent's words or the narrator line as the
+  // description.
+  const asksSince = tile.entry?.kind === "asks" && tile.entry.since;
+  const label = [`${paneLabel(w)}: ${words}`, asksSince && `waiting ${relTime(asksSince)}`,
+    tildify(w.cwd), w.branch, w.git !== "clean" && w.git, w.pr && `PR #${w.pr}`,
     colour && `color ${prefs.getTabColourName(colour)}`].filter(Boolean).join(", ");
   const button = (
     <Box type={renaming ? undefined : "button"} class={`blip-col-tile${isSel ? " is-selected" : ""}${isAttnActive ? " is-attn-active" : ""}${lin || prHref ? " has-links" : ""}${tabColourClass(colour)}`}
@@ -178,6 +185,8 @@ function Tile({ tile, isSel, isAttnActive, wide, fly, flyout }) {
           {renaming
             ? <RenameInput label={paneLabel(w)} onCommit={(next) => renamePane(w, next)} onDone={doneRenaming} />
             : <span class="blip-col-tile-name" onDblClick={() => setRenaming(true)}>{paneLabel(w)}</span>}
+          {attnKey && <NextAge e={tile.entry} />}
+          {attnKey && <span class="blip-col-next-words"><NextWords {...nextWords(tile.entry)} /></span>}
           {blip === "unknown" && <span class="blip-col-unknown">state unknown</span>}
           {fields.directory && w.cwd && <span class="blip-col-dir"><bdi>{tildify(w.cwd)}</bdi></span>}
           <GitLine w={w} fields={prHref ? { ...fields, pr: false } : fields} />
@@ -236,7 +245,7 @@ export function Flyout({ tile, rect, fly, flyRef }) {
       <GitLine w={w} />
       {askWords ? (
         <div class="blip-fly-ask" title={askWords.code ? `${askWords.lead} ${askWords.code}` : askWords.lead}>
-          {askWords.lead}{askWords.code && <> <code class="next-code">{askWords.code}</code></>}
+          <NextWords {...askWords} />
         </div>
       ) : (
         narration && <div class="blip-fly-narration">{narration}</div>
@@ -293,14 +302,14 @@ export function BlipColumn() {
   const nextCollapsed = prefs.getRailCollapsed()["sec:next"] === true;
   const narrator = (w) => w.status_rail || w.status_line;
 
-  const askSummary = (entry) => {
+  const nextSummary = (entry) => {
     const { lead, code } = nextWords(entry);
     return code ? `${lead} ${code}` : lead;
   };
   // A done entry's time is its notify(done) event's, as the rail's Next card shows.
   const nextTiles = next.map((e) => ({
     key: `next:${e.key}`, w: e.w, blip: e.kind, words: blipWords(e.w, e.kind, e.since),
-    narration: e.kind === "asks" ? askSummary(e) : (e.message || narrator(e.w)),
+    narration: nextSummary(e),
     open: () => openNextEntry(e), entry: e,
   }));
   // Hide panes shown in expanded Next from their track group so each pane
@@ -316,7 +325,7 @@ export function BlipColumn() {
     const askEntry = blip === "asks" ? asksByPid.get(w.pid) || null : null;
     groups.at(-1).tiles.push({
       key: `pane:${w.pid}`, w, blip, words: blipWords(w, blip),
-      narration: askEntry ? askSummary(askEntry) : narrator(w),
+      narration: askEntry ? nextSummary(askEntry) : narrator(w),
       open: () => selectPane(w), entry: askEntry,
     });
   }
@@ -326,16 +335,14 @@ export function BlipColumn() {
   // inside its inline controls, and Escape closes it (restoring focus to the
   // triggering tile when Escape came from inside the flyout). Not over the
   // open rail, whose rows say the same.
-  const [flyAt, setFlyAt] = useState(null);
-  const flyAtRef = useRef(null);
-  flyAtRef.current = flyAt;
+  const flyAt = flyoutAt.value;
   const flyRef = useRef(null);
   const flyCtrlRef = useRef(null);
   if (!flyCtrlRef.current) {
     flyCtrlRef.current = createFlyoutController({
       getFlyEl: () => flyRef.current,
-      getFlyAt: () => flyAtRef.current,
-      setFlyAt,
+      getFlyAt: () => flyoutAt.peek(),
+      setFlyAt: (at) => { flyoutAt.value = at; },
     });
   }
   const fly = flyCtrlRef.current;
@@ -357,7 +364,7 @@ export function BlipColumn() {
     prevCursorRef.current = cursorKey;
     if (railOpen) return;
     if (!cursorKey) {
-      if (prev && flyAtRef.current?.key?.startsWith("next:") && !fly.hasFocus()) fly.close();
+      if (prev && flyoutAt.peek()?.key === `next:${prev}` && !fly.hasFocus()) fly.close();
       return;
     }
     if (nextCollapsed || !navRef.current) return;
@@ -373,7 +380,7 @@ export function BlipColumn() {
     if (!replyFocusRequest.peek() && active !== el && !flyRef.current?.contains(active)) {
       el.focus?.();
     }
-  }, [cursorKey, replyReq?.seq, nextCollapsed, railOpen, next.length, fly]);
+  }, [cursorKey, highlightCount.value, replyReq?.seq, nextCollapsed, railOpen, next.length, fly]);
 
   useEffect(() => {
     if (railOpen || !replyReq || !flyRef.current) return;

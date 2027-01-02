@@ -24,7 +24,7 @@ export const SHORTCUT_SECTIONS = [
       { keys: ["j"], desc: "Next item needing attention" },
       { keys: ["k"], desc: "Previous item needing attention" },
       { keys: ["Enter"], desc: "Open highlighted item" },
-      { keys: ["a"], desc: "Approve pending permission" },
+      { keys: ["a"], desc: "Highlight the top permission, then approve it" },
       { keys: ["r"], desc: "Focus inline reply" },
       { keys: ["⌘J", "Ctrl+Shift+J"], sep: "/", desc: "Open next item directly" },
     ],

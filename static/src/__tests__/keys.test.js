@@ -32,8 +32,9 @@ const {
   permActionStatus,
   replyFocusRequest,
 } = await import("../split/alertFeed.js");
-const { approveAttentionEntry } = await import("../split/PaneInlineActions.jsx");
+const { actOnPermissionEntry } = await import("../split/PaneInlineActions.jsx");
 const { freezeReleases } = await import("../split/layoutFreeze.js");
+const { prefsSignal, setPanelHidden, setRailCollapsedKey } = await import("../prefs.js");
 const { alerts, historyFocusNonce, railSelection, windows } = await import("../store.js");
 
 const key = (over = {}) => ({ key: "r", metaKey: false, ctrlKey: false, shiftKey: false, ...over });
@@ -266,6 +267,10 @@ describe("attention queue single-key shortcuts (j, k, Enter, a, r, ?, Esc)", () 
   const pane = (pid, over = {}) => ({
     pid, target: `s:${pid}`, agent: "claude", state: "idle", focused_at: 0, acted_at: 0, ...over,
   });
+  const permissionPane = (pid, requestId, command) => pane(pid, {
+    state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
+    pending_permission: { request_id: requestId, tool: "Bash", summary: command },
+  });
   const dispatch = (target, props = {}, eventTarget = mockEl({ tag: "BODY" })) => {
     const ev = Object.assign(new Event("keydown", { cancelable: true }), {
       metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, ...props,
@@ -329,22 +334,22 @@ describe("attention queue single-key shortcuts (j, k, Enter, a, r, ?, Esc)", () 
   it("approves pending permission with `a`, guards double-trigger, and handles 409 fallback", async () => {
     let resolveSend;
     sendPanePermissionMock.mockImplementation(() => new Promise((r) => { resolveSend = r; }));
-    windows.value = [
-      pane("P", {
-        state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
-        pending_permission: { request_id: "req-1", tool: "Bash", summary: "npm test" },
-      }),
-    ];
+    windows.value = [permissionPane("P", "req-1", "npm test")];
     const target = new EventTarget();
     installKeys(target);
+
+    // With no card highlighted, `a` only highlights the one it would approve.
+    expect(dispatch(target, { key: "a" }).defaultPrevented).toBe(true);
+    expect(attnCursorKey.value).toBe("asks:pid:P");
+    expect(sendPanePermissionMock).not.toHaveBeenCalled();
     const beforeRelease = freezeReleases.value;
 
-    // First `a` fires sendPanePermission and marks in-flight.
+    // The next `a` fires sendPanePermission and marks in-flight.
     expect(dispatch(target, { key: "a" }).defaultPrevented).toBe(true);
     expect(sendPanePermissionMock).toHaveBeenCalledTimes(1);
     expect(permActionStatus.value["req-1"]).toBe("allow");
 
-    // Second `a` while in flight is ignored.
+    // `a` while in flight is ignored.
     expect(dispatch(target, { key: "a" }).defaultPrevented).toBe(false);
     expect(sendPanePermissionMock).toHaveBeenCalledTimes(1);
 
@@ -354,7 +359,7 @@ describe("attention queue single-key shortcuts (j, k, Enter, a, r, ?, Esc)", () 
     expect(permActionStatus.value["req-1"]).toBe("answered");
     expect(freezeReleases.value).toBe(beforeRelease + 1);
 
-    // Third `a` after answered is still ignored.
+    // `a` after answered is still ignored.
     expect(dispatch(target, { key: "a" }).defaultPrevented).toBe(false);
     expect(sendPanePermissionMock).toHaveBeenCalledTimes(1);
 
@@ -364,10 +369,88 @@ describe("attention queue single-key shortcuts (j, k, Enter, a, r, ?, Esc)", () 
       opts.onOpen();
       return { ok: false, status: 409 };
     });
-    const res = await approveAttentionEntry();
+    const res = await actOnPermissionEntry();
     expect(res).toEqual({ ok: false, status: 409 });
     expect(railSelection.value).toBe("pane:P");
     expect(permActionStatus.value["req-1"]).toBeUndefined();
+  });
+
+  it("opens the pane with `a`, and approves nothing, when the card shows only part of the command", () => {
+    windows.value = [permissionPane("P", "req-1", "npm run build && rsync -av dist/ host:/srv/app/rel…/app/releases/new && echo done")];
+    const target = new EventTarget();
+    installKeys(target);
+
+    dispatch(target, { key: "a" });
+    expect(railSelection.value).toBeNull();
+    expect(dispatch(target, { key: "a" }).defaultPrevented).toBe(true);
+    expect(railSelection.value).toBe("pane:P");
+    expect(sendPanePermissionMock).not.toHaveBeenCalled();
+  });
+
+  it("shows a hidden card again before `a` approves it", () => {
+    windows.value = [permissionPane("P", "req-1", "npm test")];
+    const target = new EventTarget();
+    installKeys(target);
+
+    dispatch(target, { key: "a" });
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
+    dispatch(target, { key: "a" });
+    expect(sendPanePermissionMock).not.toHaveBeenCalled();
+    expect(setRailCollapsedKey).toHaveBeenLastCalledWith("sec:next", false);
+    prefsSignal.value = { ...prefsSignal.value, ui: {} };
+    dispatch(target, { key: "a" });
+    expect(sendPanePermissionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a card in the hidden rail again before `a` approves it", () => {
+    windows.value = [permissionPane("P", "req-1", "npm test")];
+    const target = new EventTarget();
+    installKeys(target);
+
+    dispatch(target, { key: "a" });
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_hidden: true } };
+    dispatch(target, { key: "a" });
+    expect(sendPanePermissionMock).not.toHaveBeenCalled();
+    expect(setPanelHidden).toHaveBeenLastCalledWith("rail", false);
+    prefsSignal.value = { ...prefsSignal.value, ui: {} };
+  });
+
+  it("highlights a pane's next request before `a` approves it", async () => {
+    sendPanePermissionMock.mockResolvedValue({ ok: true, status: 200 });
+    windows.value = [permissionPane("P", "req-1", "npm test")];
+    const target = new EventTarget();
+    installKeys(target);
+
+    dispatch(target, { key: "a" });
+    dispatch(target, { key: "a" });
+    expect(sendPanePermissionMock).toHaveBeenCalledTimes(1);
+
+    // Approved here, or answered in the pane: the highlight goes with the request.
+    windows.value = [pane("P", { state: "working" })];
+    expect(attnCursorKey.value).toBeNull();
+
+    windows.value = [permissionPane("P", "req-2", "git push --force")];
+    dispatch(target, { key: "a" });
+    expect(sendPanePermissionMock).toHaveBeenCalledTimes(1);
+    expect(attnCursorKey.value).toBe("asks:pid:P");
+
+    // A request that replaces another without a gap needs its own highlight too.
+    windows.value = [permissionPane("P", "req-3", "rm -rf build")];
+    dispatch(target, { key: "a" });
+    expect(sendPanePermissionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to the next waiting pane with `a` once the first one is answered", () => {
+    windows.value = [permissionPane("P", "req-1", "npm test"), permissionPane("Q", "req-2", "npm run lint")];
+    const target = new EventTarget();
+    installKeys(target);
+
+    dispatch(target, { key: "a" });
+    expect(attnCursorKey.value).toBe("asks:pid:P");
+    windows.value = [pane("P", { state: "working" }), permissionPane("Q", "req-2", "npm run lint")];
+    dispatch(target, { key: "a" });
+    expect(attnCursorKey.value).toBe("asks:pid:Q");
+    expect(sendPanePermissionMock).not.toHaveBeenCalled();
   });
 
   it("focuses inline reply with `r` and calls preventDefault so `r` is not typed into the input", () => {

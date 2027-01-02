@@ -281,7 +281,8 @@ export function nextToOpen(entries, selectedPid, opened) {
 }
 
 // Which inline control an attention entry offers:
-// - "permission": Allow / Deny (server named a verifiable permission prompt)
+// - "permission": Allow (Open, for a clipped command) / Deny (server named a
+//   verifiable permission prompt)
 // - "reply": inline reply input (live Claude pane with no blocking dialog:
 //   a need_human event or a soft asked_question)
 // - null: open-only (closed/non-Claude pane, or a blocking non-permission
@@ -291,6 +292,13 @@ export function cardActionKind(e) {
   if (e.w.pending_permission?.request_id) return "permission";
   if (e.w.state !== "needs-input" || isSoftQuestion(e.w)) return "reply";
   return null;
+}
+
+// Whether a permission's card or banner shows only part of the Bash command
+// that Allow would run: the hook keeps its start and its end around an "…"
+// (pane_permission_hook._clip). A command with an "…" of its own counts too.
+export function isCommandClipped(perm) {
+  return perm.tool === "Bash" && perm.summary.includes("…");
 }
 
 // Step the keyboard attention cursor forward (+1) or backward (-1) across
@@ -329,7 +337,7 @@ export function prunedPermActionStatus(statusMap, windows) {
   return changed ? next : statusMap;
 }
 
-// Which entry keyboard `a` approves: when the cursor is set, ONLY that entry
+// Which entry keyboard `a` acts on: when the cursor is set, ONLY that entry
 // (never silently falling through to another pane if it vanished); when no
 // cursor is set, the top entry only if it is a verifiable permission.
 export function permissionTargetFor(entries, cursorKey) {
