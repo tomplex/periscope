@@ -511,6 +511,9 @@ forward on hover or selection.
   lines; one that the server has cut offers Open in place of Allow. Three cards show; the
   rest fold into a "+N" row. With two or more finished cards, the title row offers "mark
   all seen", an 11px `fg-2` text button.
+- **Wide lean tile**: a blip and the name, then the directory, the git line and the links
+  that Settings choose. In Next, the age and two lines of the agent's words replace the
+  directory, the branch and the line changes.
 - **Menu**: a `bg-1` panel with a 1px `line` edge, 6px corners and 4px padding. Items are
   12px, 6px × 10px, with 4px corners. Hover fills with `bg-2` and turns the text `fg-0`;
   the active item gets the 18% Periscope Glass wash.

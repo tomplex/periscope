@@ -144,6 +144,29 @@ describe("<BlipColumn> tiles", () => {
     expect(labels(html)[0]).toBe("weighting: idle, /dev/myproj, master, +3 -1, PR #42");
   });
 
+  it("says on a wide Next tile what the agent asks and for how long, in place of the directory and the branch", () => {
+    projects.value = [];
+    tracks.value = [];
+    const needs_since = Math.floor(Date.now() / 1000) - 7200;
+    windows.value = [
+      paneWin({ state: "needs-input", waiting_for: "permission prompt", needs_since,
+        pending_permission: { request_id: "r1", tool: "Bash", summary: "uv run pytest -x" } }),
+      paneWin({ pid: "p2", target: "managed:1", name: "quiet" }),
+    ];
+    prefsSignal.value = { ...prefsSignal.value, ui: { blip_column_wide: true } };
+    const [next, track] = render(<BlipColumn />).split('class="blip-col-tile-wrap"').slice(1);
+    expect(next).toContain('<span class="blip-col-next-words">Allow Bash: <code class="next-code">uv run pytest -x</code></span>');
+    expect(next).toContain('<span class="rail-age wait-urgent" title="how long it has waited for you">2h</span>');
+    expect(next).not.toContain("blip-col-dir");
+    expect(next).not.toContain("blip-col-branch");
+    expect(track).toContain("blip-col-dir");
+    expect(track).not.toContain("blip-col-next-words");
+
+    // Narrow, a tile is its blip alone.
+    prefsSignal.value = { ...prefsSignal.value, ui: {} };
+    expect(render(<BlipColumn />)).not.toContain("blip-col-next-words");
+  });
+
   it("links a wide tile's PR beside its button, as the Linear ticket is: a click in the button selects the pane", () => {
     projects.value = [];
     tracks.value = [];
@@ -197,7 +220,7 @@ describe("<BlipColumn> tiles", () => {
     expect(tileTags(html)).toHaveLength(1);  // the track's tile only
   });
 
-  it("shows the selected pane's directory, git line and PR chip in the wide column", () => {
+  it("shows the selected pane's words and PR chip on its wide Next tile", () => {
     projects.value = [];
     tracks.value = [];
     prefsSignal.value = { ...prefsSignal.value, ui: { blip_column_wide: true } };
@@ -210,8 +233,7 @@ describe("<BlipColumn> tiles", () => {
     const current = tiles.filter((t) => attr(t, "aria-current") === "true");
     expect(current).toHaveLength(1);
     expect(attr(current[0], "class")).toContain("is-selected");
-    expect(html).toContain('<span class="blip-col-dir"><bdi>/dev/myproj/api</bdi></span>');
-    expect(html).toContain("<span>+3 -1</span>");
+    expect(html).toContain('<span class="blip-col-next-words">Checks are failing on #42.</span>');
     expect(html).toContain('class="pane-ci pane-ci-bad"');
   });
 

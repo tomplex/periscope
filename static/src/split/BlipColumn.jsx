@@ -36,6 +36,7 @@ import {
   selectReviewsQueue,
   waitingSince,
 } from "./alertFeed.js";
+import { NextAge, NextWords } from "./AttentionSections.jsx";
 import { cardActionKind, paneBlip } from "./attention.js";
 import { freezeLatch, useFrozenRows } from "./layoutFreeze.js";
 import { linearTicket } from "./linearTicket.js";
@@ -141,8 +142,9 @@ function Tile({ tile, isSel, isAttnActive, wide, fly, flyout }) {
   const { w, blip, words, narration } = tile;
   const narrationId = useId();
   const attnKey = tile.key.startsWith("next:") ? tile.entry?.key : undefined;
-  // What the wide tile shows besides the name (Settings).
-  const fields = prefs.getBlipTileFields();
+  // What the wide tile shows besides the name (Settings). In Next, the agent's
+  // words replace the directory, the branch and its changes; the flyout has those.
+  const fields = { ...prefs.getBlipTileFields(), ...(attnKey && { directory: false, branch: false, changes: false }) };
   const lin = wide && fields.linear && linearTicket(w);
   // A linkable PR leaves the git line for the links line: a click in the button selects the pane.
   const prHref = wide && fields.pr && w.pr && prUrl(w.repo_slug, w.pr);
@@ -178,6 +180,8 @@ function Tile({ tile, isSel, isAttnActive, wide, fly, flyout }) {
           {renaming
             ? <RenameInput label={paneLabel(w)} onCommit={(next) => renamePane(w, next)} onDone={doneRenaming} />
             : <span class="blip-col-tile-name" onDblClick={() => setRenaming(true)}>{paneLabel(w)}</span>}
+          {attnKey && <NextAge e={tile.entry} />}
+          {attnKey && <span class="blip-col-next-words"><NextWords {...nextWords(tile.entry)} /></span>}
           {blip === "unknown" && <span class="blip-col-unknown">state unknown</span>}
           {fields.directory && w.cwd && <span class="blip-col-dir"><bdi>{tildify(w.cwd)}</bdi></span>}
           <GitLine w={w} fields={prHref ? { ...fields, pr: false } : fields} />
@@ -236,7 +240,7 @@ export function Flyout({ tile, rect, fly, flyRef }) {
       <GitLine w={w} />
       {askWords ? (
         <div class="blip-fly-ask" title={askWords.code ? `${askWords.lead} ${askWords.code}` : askWords.lead}>
-          {askWords.lead}{askWords.code && <> <code class="next-code">{askWords.code}</code></>}
+          <NextWords {...askWords} />
         </div>
       ) : (
         narration && <div class="blip-fly-narration">{narration}</div>

@@ -4193,8 +4193,9 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 }
 .blip-fly .next-actions { margin: 7px 0 0; }
 
-/* Wide: a tile per pane with its name, working directory and git line, the
-   track names across, and the critter as wide as the column. */
+/* Wide: a tile per pane with its name, working directory and git line (in
+   Next, the agent's words), the track names across, and the critter as wide
+   as the column. */
 .blip-col.is-wide { align-items: stretch; }
 .blip-col.is-wide .blip-col-home { width: auto; margin: 0 8px; padding: 0 8px; display: flex; align-items: center; gap: 4px; }
 .blip-col.is-wide .blip-col-group { grid-template-columns: minmax(0, 1fr); row-gap: 6px; padding: 10px 8px; }
@@ -4205,7 +4206,7 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
   grid-template-columns: 13px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 2px;
   justify-items: stretch; align-items: center;
 }
-.blip-col.is-wide .blip-col-tile > :is(.blip-col-dir, .blip-col-git, .blip-col-unknown) { grid-column: 2 / 4; }
+.blip-col.is-wide .blip-col-tile > :is(.blip-col-dir, .blip-col-git, .blip-col-unknown, .blip-col-next-words) { grid-column: 2 / 4; }
 .blip-col.is-wide .blip-col-tile > .blip { justify-self: center; }
 /* Wide tiles sit 2px apart: the focus ring stays inside its own tile. */
 .blip-col.is-wide .blip-col-tile:focus-visible,
@@ -4215,14 +4216,14 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
   box-shadow: 0 1px 8px oklch(0 0 0 / .3), inset 0 0 0 1px color-mix(in oklch, var(--accent) 45%, transparent);
 }
 /* fg-2 is 4.1:1 on bg-1-hi; fg-1 keeps the lit tile's lines above 4.5:1. */
-.blip-col.is-wide .blip-col-tile:is(:hover, .is-selected, .is-attn-active) :is(.blip-col-dir, .blip-col-git, .blip-col-unknown) { color: var(--fg-1); }
+.blip-col.is-wide .blip-col-tile:is(:hover, .is-selected, .is-attn-active) :is(.blip-col-dir, .blip-col-git, .blip-col-unknown, .rail-age:not(.wait-stale, .wait-urgent)) { color: var(--fg-1); }
 /* A tab colour tints the tile, as it tints the rail's card, and never its
    blip; its lines start from fg-1, as on a tinted card. */
 .blip-col-tile.tab-colour { background: var(--tab-bg-0); }
 .blip-col-tile.tab-colour:hover,
 .blip-col-tile.tab-colour.is-attn-active,
 .blip-col.is-wide .blip-col-tile.tab-colour.is-selected { background: var(--tab-bg-1-hi); }
-.blip-col.is-wide .blip-col-tile.tab-colour :is(.blip-col-dir, .blip-col-git, .blip-col-unknown) { color: color-mix(in srgb, var(--tab-colour) 20%, var(--fg-1)); }
+.blip-col.is-wide .blip-col-tile.tab-colour :is(.blip-col-dir, .blip-col-git, .blip-col-unknown, .blip-col-next-words) { color: color-mix(in srgb, var(--tab-colour) 20%, var(--fg-1)); }
 /* The × shows on the tile's hover or focus, over the tile's top-right corner. */
 .blip-col-tile-wrap { position: relative; }
 .blip-col-close {
@@ -4231,6 +4232,7 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
   font-size: 14px; line-height: 1; cursor: pointer; opacity: 0;
 }
 .blip-col-tile-wrap:is(:hover, :focus-within) .blip-col-close { opacity: 1; }
+.blip-col-tile-wrap:is(:hover, :focus-within) .rail-age { padding-right: 18px; }
 .blip-col-close:hover { color: var(--fg-0); }
 .blip-col-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 /* The Linear ticket and the PR, links on their own line under the tile's text:
@@ -4257,6 +4259,10 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
 .blip-col.is-wide .blip-col-add { margin-left: 5px; }
 .blip-col-tile-name { color: var(--fg-0); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .blip-col-unknown { color: var(--fg-2); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blip-col-next-words {
+  color: var(--fg-1); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
 /* Clipped at the start, so a long worktree path keeps its folder; <bdi>
    stops the rtl box from moving the "~/" to the end. */
 .blip-col-dir { color: var(--fg-2); font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
