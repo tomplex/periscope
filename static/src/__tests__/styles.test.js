@@ -54,6 +54,11 @@ describe("styles.css", () => {
     expect(duration).toBe("0s");
   });
 
+  // Allow sits under the command, and isCommandClipped sees only the server's clip.
+  it("shows all the lines of a command in the Next card and the flyout", () => {
+    expect(readCss("styles.css")).toMatch(/:is\(\.next-words, \.blip-fly-ask\):has\(\.next-code\)\s*\{[^}]*-webkit-line-clamp:\s*none/);
+  });
+
   it("defines each keyframes name once", () => {
     const names = keyframeNames(readCss("styles.css"));
     expect(names.length).toBeGreaterThan(0);
