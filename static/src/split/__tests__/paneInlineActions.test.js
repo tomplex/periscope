@@ -1,7 +1,8 @@
-import { h } from "preact";
+import { h, options } from "preact";
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { alerts, dismissedAlertIds, dismissedNeedsPids } from "../../store.js";
+import { prefsSignal } from "../../prefs.js";
+import { alerts, dismissedAlertIds, dismissedNeedsPids, paneActiveTab } from "../../store.js";
 import { markNeedsAnswered, permActionStatus } from "../alertFeed.js";
 import { cardActionKind } from "../attention.js";
 import { freezeReleases } from "../layoutFreeze.js";
@@ -22,6 +23,7 @@ afterEach(() => {
   dismissedAlertIds.value = new Set();
   dismissedNeedsPids.value = new Set();
   permActionStatus.value = {};
+  vi.unstubAllGlobals();
 });
 
 describe("cardActionKind", () => {
@@ -114,14 +116,34 @@ describe("submitPermissionChoice + permActionStatus rendering", () => {
     expect(onActed).not.toHaveBeenCalled();
   });
 
-  it("offers Open and Deny, never Allow, when the card shows only part of a command; a cut path keeps Allow", () => {
+  it("offers Open and Deny, never Allow, when the card shows only part of a command; a clipped path keeps Allow", () => {
     const html = (pending_permission) => render(h(PaneInlineActions, {
       e: { ...permEntry, w: { ...permEntry.w, pending_permission } }, onOpen: () => {},
     }));
-    const cut = html({ request_id: "req2", tool: "Bash", summary: "npm run build && rsync -av dist/ host:/srv/app/rel…/app/releases/new && echo done" });
-    expect([...cut.matchAll(/data-action="(\w+)"/g)].map((m) => m[1])).toEqual(["open", "deny"]);
+    const clipped = html({ request_id: "req2", tool: "Bash", summary: "npm run build && rsync -av dist/ host:/srv/app/rel…/app/releases/new && echo done" });
+    expect([...clipped.matchAll(/data-action="(\w+)"/g)].map((m) => m[1])).toEqual(["open", "deny"]);
     const path = html({ request_id: "req3", tool: "Edit", summary: "…/worktrees/rail/static/src/split/AttentionSections.jsx" });
     expect([...path.matchAll(/data-action="(\w+)"/g)].map((m) => m[1])).toEqual(["allow", "deny"]);
+  });
+
+  it("opens the pane's terminal with Open, over a document and the transcript, and approves nothing", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({}) })));
+    paneActiveTab.value = { p1: "file:/r/a.md" };
+    prefsSignal.value = { ...prefsSignal.value, loaded: true, ui: { detail_mode_by_pid: { p1: "transcript" } } };
+    // render-to-string drops handlers; options.vnode sees them.
+    const prevVnode = options.vnode;
+    let open;
+    options.vnode = (v) => { prevVnode?.(v); if (v.props?.["data-action"] === "open") open = v; };
+    const onOpen = vi.fn();
+    const clipped = { request_id: "req2", tool: "Bash", summary: "npm run build && rsync -av dist/ host:/srv/app/rel…/app/releases/new && echo done" };
+    render(h(PaneInlineActions, { e: { ...permEntry, w: { ...permEntry.w, pending_permission: clipped } }, onOpen }));
+    options.vnode = prevVnode;
+
+    open.props.onClick();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(permActionStatus.value).toEqual({});
+    expect(paneActiveTab.value.p1).toBe("pane");
+    expect(prefsSignal.value.ui.detail_mode_by_pid.p1).toBe("terminal");
   });
 
   it("renders disabled Allowing… / Denying… / answered states directly from permActionStatus", () => {

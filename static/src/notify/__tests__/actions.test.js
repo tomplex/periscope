@@ -13,7 +13,7 @@ const { categories, fixMessage, runAction, sendPanePermission, sendPaneReply, OP
 
 const openers = () => ({
   openExternal: vi.fn(), openUsageDetails: vi.fn(), pickSpawnAccount: vi.fn(), openCleanupModal: vi.fn(),
-  markReadySeen: vi.fn(), selectPane: vi.fn(), revealPane: vi.fn(),
+  markReadySeen: vi.fn(), selectPane: vi.fn(), revealPane: vi.fn(), showTerminal: vi.fn(),
   post: vi.fn(async () => ({ ok: true, status: 200, detail: "" })), toast: vi.fn(), notify: vi.fn(),
 });
 
@@ -143,6 +143,16 @@ describe("runAction", () => {
     windows.value = [];
     runAction({ target: "s:1", action: "cleanup", data: { pid: "p1" } }, o);
     expect(o.revealPane).toHaveBeenCalledWith("s:1");
+  });
+
+  it("Open shows the terminal of a pane that asks for a permission", () => {
+    const o = openers();
+    windows.value = [{ pid: "p1", target: "s:4", pending_permission: { request_id: "r1" } }, { pid: "p2", target: "s:5" }];
+    runAction({ target: "s:1", action: "open", data: { pid: "p1" } }, o);
+    expect(o.selectPane).toHaveBeenCalledWith(windows.value[0]);
+    expect(o.showTerminal).toHaveBeenCalledWith(windows.value[0]);
+    runAction({ target: "s:1", action: "open", data: { pid: "p2" } }, o);
+    expect(o.showTerminal).toHaveBeenCalledTimes(1);
   });
 
   it("reveals the pane when an opener throws, and never throws itself", () => {

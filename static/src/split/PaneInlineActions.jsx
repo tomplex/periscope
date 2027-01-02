@@ -12,6 +12,7 @@ import {
   openNextEntry,
   permActionStatus,
   setPermActionStatus,
+  showTerminal,
   targetPermissionEntry,
 } from "./alertFeed.js";
 import { cardActionKind, isCommandClipped } from "./attention.js";
@@ -72,6 +73,7 @@ export function actOnPermissionEntry({ send = sendPanePermission, release = rele
   }
   if (isCommandClipped(entry.w.pending_permission)) {
     openNextEntry(entry);
+    showTerminal(entry.w);
     return entry;
   }
   return submitPermissionChoice({
@@ -140,7 +142,7 @@ export function PaneInlineActions({ e, onOpen, onActed }) {
             disabled={disabled}
             title="The command is longer than this card shows. Read all of it in the pane"
             aria-label={`Open ${paneLabel(w)} to read the whole command`}
-            onClick={() => onOpen()}
+            onClick={() => { onOpen(); showTerminal(w); }}
           >
             Open
           </button>

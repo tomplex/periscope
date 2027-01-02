@@ -6,7 +6,9 @@
 // the dock badge are notify/feed.js's. Started once from Split.jsx.
 import { batch, computed, effect, signal } from "@preact/signals";
 import * as prefs from "../prefs.js";
-import { alerts, dismissedAlertIds, dismissedNeedsPids, dismissedReadyPids, railSelection, windows } from "../store.js";
+import {
+  alerts, dismissedAlertIds, dismissedNeedsPids, dismissedReadyPids, paneActiveTab, railSelection, setActiveTab, windows,
+} from "../store.js";
 import { onNotificationClick } from "../tauri.js";
 import {
   buildNext, isSoftQuestion, nextToOpen, permissionTargetFor, replyTargetFor, resolveAttentionEntry, stepNextCursor,
@@ -54,6 +56,13 @@ export function selectPane(w) {
   closeLeanRail();
   railSelection.value = `pane:${w.pid}`;
   prefs.setLastSelected({ kind: "pane", pid: w.pid });
+}
+
+// Put a pane's terminal in front of its documents and its transcript: only the
+// dialog there has the whole of a clipped command.
+export function showTerminal(w) {
+  if ((paneActiveTab.peek()[w.pid] || "pane") !== "pane") setActiveTab(w.pid, "pane");
+  if (prefs.getDetailMode(w.pid) === "transcript") prefs.setDetailMode(w.pid, "terminal");
 }
 
 // What opening a pane that asks or finished does, shared by the rail's Next
