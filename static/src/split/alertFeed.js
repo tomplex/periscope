@@ -151,23 +151,30 @@ export function visibleAttentionEntries() {
   return LEAN && railHidden.value ? entries.filter((e) => e.w != null) : entries;
 }
 
-function ensureAttentionVisible() {
-  if (prefs.getRailCollapsed()["sec:next"] === true) {
-    prefs.setRailCollapsedKey("sec:next", false);
-  }
-  if (!LEAN && railHidden.value) togglePanel("rail");
+const isNextCollapsed = () => prefs.getRailCollapsed()["sec:next"] === true;
+const isNextRailHidden = () => !LEAN && railHidden.value;
+
+// Put the attention cursor on an entry and show its card: releases any layout
+// freeze so the rendered queue matches the cursor, and uncollapses Next.
+export function highlightAttentionEntry(key) {
+  releaseFreeze();
+  attnCursorKey.value = key;
+  if (isNextCollapsed()) prefs.setRailCollapsedKey("sec:next", false);
+  if (isNextRailHidden()) togglePanel("rail");
 }
 
-// Move the attention cursor forward (+1) or backward (-1). Releases any
-// layout freeze so the rendered queue matches the cursor, uncollapses Next,
-// and returns the newly highlighted entry (or null when empty).
+// Whether an entry's card is on screen with the attention cursor on it.
+export function isAttentionEntryHighlighted(key) {
+  return attnCursorKey.value === key && !isNextCollapsed() && !isNextRailHidden();
+}
+
+// Move the attention cursor forward (+1) or backward (-1). Returns the newly
+// highlighted entry (or null when empty).
 export function stepAttentionCursor(delta) {
   const entries = visibleAttentionEntries();
   const nextKey = stepNextCursor(entries, attnCursorKey.value, delta);
   if (!nextKey) return null;
-  releaseFreeze();
-  attnCursorKey.value = nextKey;
-  ensureAttentionVisible();
+  highlightAttentionEntry(nextKey);
   return resolveAttentionEntry(entries, nextKey);
 }
 
@@ -187,20 +194,18 @@ export function openAttentionCursor() {
   return entry;
 }
 
-// The verifiable permission entry `a` should approve right now, or null.
+// The verifiable permission entry `a` should act on right now, or null.
 export function targetPermissionEntry() {
   return permissionTargetFor(visibleAttentionEntries(), attnCursorKey.value);
 }
 
 // Focus the inline reply input of the active (or first) replyable entry (`r`).
-// Releases layout freeze, expands Next if collapsed, and highlights the entry
-// so <NextQueue> / lean <BlipColumn> mounts and focuses its `.next-reply-input`.
+// Highlights the entry so <NextQueue> / lean <BlipColumn> mounts and focuses
+// its `.next-reply-input`.
 export function focusAttentionReply() {
   const target = replyTargetFor(visibleAttentionEntries(), attnCursorKey.value);
   if (!target) return null;
-  releaseFreeze();
-  attnCursorKey.value = target.key;
-  ensureAttentionVisible();
+  highlightAttentionEntry(target.key);
   replyFocusRequest.value = { key: target.key, seq: ++replyFocusSeq };
   return target;
 }

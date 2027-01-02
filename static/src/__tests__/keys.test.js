@@ -34,6 +34,7 @@ const {
 } = await import("../split/alertFeed.js");
 const { approveAttentionEntry } = await import("../split/PaneInlineActions.jsx");
 const { freezeReleases } = await import("../split/layoutFreeze.js");
+const { prefsSignal, setRailCollapsedKey } = await import("../prefs.js");
 const { alerts, historyFocusNonce, railSelection, windows } = await import("../store.js");
 
 const key = (over = {}) => ({ key: "r", metaKey: false, ctrlKey: false, shiftKey: false, ...over });
@@ -337,14 +338,19 @@ describe("attention queue single-key shortcuts (j, k, Enter, a, r, ?, Esc)", () 
     ];
     const target = new EventTarget();
     installKeys(target);
+
+    // With no card highlighted, `a` only highlights the one it would approve.
+    expect(dispatch(target, { key: "a" }).defaultPrevented).toBe(true);
+    expect(attnCursorKey.value).toBe("asks:pid:P");
+    expect(sendPanePermissionMock).not.toHaveBeenCalled();
     const beforeRelease = freezeReleases.value;
 
-    // First `a` fires sendPanePermission and marks in-flight.
+    // The next `a` fires sendPanePermission and marks in-flight.
     expect(dispatch(target, { key: "a" }).defaultPrevented).toBe(true);
     expect(sendPanePermissionMock).toHaveBeenCalledTimes(1);
     expect(permActionStatus.value["req-1"]).toBe("allow");
 
-    // Second `a` while in flight is ignored.
+    // `a` while in flight is ignored.
     expect(dispatch(target, { key: "a" }).defaultPrevented).toBe(false);
     expect(sendPanePermissionMock).toHaveBeenCalledTimes(1);
 
@@ -354,7 +360,7 @@ describe("attention queue single-key shortcuts (j, k, Enter, a, r, ?, Esc)", () 
     expect(permActionStatus.value["req-1"]).toBe("answered");
     expect(freezeReleases.value).toBe(beforeRelease + 1);
 
-    // Third `a` after answered is still ignored.
+    // `a` after answered is still ignored.
     expect(dispatch(target, { key: "a" }).defaultPrevented).toBe(false);
     expect(sendPanePermissionMock).toHaveBeenCalledTimes(1);
 
@@ -368,6 +374,43 @@ describe("attention queue single-key shortcuts (j, k, Enter, a, r, ?, Esc)", () 
     expect(res).toEqual({ ok: false, status: 409 });
     expect(railSelection.value).toBe("pane:P");
     expect(permActionStatus.value["req-1"]).toBeUndefined();
+  });
+
+  it("opens the pane with `a`, and approves nothing, when the card shows only part of the command", () => {
+    windows.value = [
+      pane("P", {
+        state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
+        pending_permission: { request_id: "req-1", tool: "Bash", summary: "npm run build && rsync -av dist/ host:/srv/app/rel…/app/releases/new && echo done" },
+      }),
+    ];
+    const target = new EventTarget();
+    installKeys(target);
+
+    dispatch(target, { key: "a" });
+    expect(railSelection.value).toBeNull();
+    expect(dispatch(target, { key: "a" }).defaultPrevented).toBe(true);
+    expect(railSelection.value).toBe("pane:P");
+    expect(sendPanePermissionMock).not.toHaveBeenCalled();
+  });
+
+  it("shows a hidden card again before `a` approves it", () => {
+    windows.value = [
+      pane("P", {
+        state: "needs-input", waiting_for: "permission prompt", needs_since: 1,
+        pending_permission: { request_id: "req-1", tool: "Bash", summary: "npm test" },
+      }),
+    ];
+    const target = new EventTarget();
+    installKeys(target);
+
+    dispatch(target, { key: "a" });
+    prefsSignal.value = { ...prefsSignal.value, ui: { rail_collapsed: { "sec:next": true } } };
+    dispatch(target, { key: "a" });
+    expect(sendPanePermissionMock).not.toHaveBeenCalled();
+    expect(setRailCollapsedKey).toHaveBeenLastCalledWith("sec:next", false);
+    prefsSignal.value = { ...prefsSignal.value, ui: {} };
+    dispatch(target, { key: "a" });
+    expect(sendPanePermissionMock).toHaveBeenCalledTimes(1);
   });
 
   it("focuses inline reply with `r` and calls preventDefault so `r` is not typed into the input", () => {

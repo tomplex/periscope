@@ -2593,6 +2593,8 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: -3
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
   margin: 3px 0 0 21px; font-size: 12px; line-height: 1.5; color: var(--fg-1); overflow-wrap: anywhere;
 }
+/* A command shows all its lines: Allow sits under it. */
+:is(.next-words, .blip-fly-ask):has(.next-code) { -webkit-line-clamp: none; }
 /* A command that wraps keeps its padding and corners on every line. */
 .next-code {
   font: 400 11px/1.5 var(--mono); color: var(--fg-0); background: var(--bg-2); border-radius: 3px; padding: 1px 5px;
@@ -2639,12 +2641,12 @@ button.blip:focus-visible { outline: 2px solid var(--accent); outline-offset: -3
 }
 .next-reply-input:focus { border-color: var(--accent); }
 .next-reply-input:disabled { opacity: 0.5; }
-.next-act-send:not(:disabled) {
+:is(.next-act-send, .next-act-open):not(:disabled) {
   background: color-mix(in oklch, var(--accent) 16%, transparent);
   border-color: color-mix(in oklch, var(--accent) 45%, transparent);
   color: var(--fg-0);
 }
-.next-act-send:hover:not(:disabled) {
+:is(.next-act-send, .next-act-open):hover:not(:disabled) {
   background: color-mix(in oklch, var(--accent) 26%, transparent);
 }
 .next-more {

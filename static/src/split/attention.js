@@ -293,6 +293,13 @@ export function cardActionKind(e) {
   return null;
 }
 
+// Whether a permission's card shows only part of the Bash command that Allow
+// would run: the hook keeps its start and its end around an "…"
+// (pane_permission_hook._clip). A command with an "…" of its own counts too.
+export function isCommandCut(perm) {
+  return perm.tool === "Bash" && perm.summary.includes("…");
+}
+
 // Step the keyboard attention cursor forward (+1) or backward (-1) across
 // `entries`, wrapping cleanly at both ends. When unset or pointing at an entry
 // that has since left the queue, forward lands on the first entry and backward
@@ -329,7 +336,7 @@ export function prunedPermActionStatus(statusMap, windows) {
   return changed ? next : statusMap;
 }
 
-// Which entry keyboard `a` approves: when the cursor is set, ONLY that entry
+// Which entry keyboard `a` acts on: when the cursor is set, ONLY that entry
 // (never silently falling through to another pane if it vanished); when no
 // cursor is set, the top entry only if it is a verifiable permission.
 export function permissionTargetFor(entries, cursorKey) {

@@ -114,6 +114,16 @@ describe("submitPermissionChoice + permActionStatus rendering", () => {
     expect(onActed).not.toHaveBeenCalled();
   });
 
+  it("offers Open and Deny, never Allow, when the card shows only part of a command; a cut path keeps Allow", () => {
+    const html = (pending_permission) => render(h(PaneInlineActions, {
+      e: { ...permEntry, w: { ...permEntry.w, pending_permission } }, onOpen: () => {},
+    }));
+    const cut = html({ request_id: "req2", tool: "Bash", summary: "npm run build && rsync -av dist/ host:/srv/app/rel…/app/releases/new && echo done" });
+    expect([...cut.matchAll(/data-action="(\w+)"/g)].map((m) => m[1])).toEqual(["open", "deny"]);
+    const path = html({ request_id: "req3", tool: "Edit", summary: "…/worktrees/rail/static/src/split/AttentionSections.jsx" });
+    expect([...path.matchAll(/data-action="(\w+)"/g)].map((m) => m[1])).toEqual(["allow", "deny"]);
+  });
+
   it("renders disabled Allowing… / Denying… / answered states directly from permActionStatus", () => {
     const idleHtml = render(h(PaneInlineActions, { e: permEntry, onOpen: () => {} }));
     expect(idleHtml).toContain(">Allow</button>");
