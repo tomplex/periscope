@@ -9,7 +9,8 @@ dependencies = [
     "python-dotenv",
     # channel_server.py (sibling script) uses these via PEP-723; mirrored
     # here so the project venv resolves them for editor / LSP support.
-    "mcp==1.27.*",
+    "mcp==2.4.*",
+    "jsonschema",
     "httpx",
     "websockets>=15,<17",
 ]

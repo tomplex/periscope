@@ -72,11 +72,9 @@ _CHANNELS_LOCK = threading.Lock()
 _CHANNEL_ALERTS: dict[str, list[dict]] = {}
 # pane_id -> int          unread alert count, cleared when modal opens
 _CHANNEL_UNREAD: dict[str, int] = {}
-# pane_id -> MCP ServerSession reference. Presence is the "channel
-# attached" indicator and the route for notification emission. Typed Any
-# because the SDK's BaseSession-derived objects aren't reliably importable
-# at module load (we lazy-load mcp); attribute access happens in
-# emit_channel_event where the runtime shape is what matters.
+# pane_id -> the stream that sends MCP messages to the pane's Claude. Presence
+# is the "channel attached" indicator and the route for notification emission.
+# Typed Any because mcp is lazy-loaded.
 _MCP_SESSIONS: dict[str, Any] = {}
 
 
@@ -806,11 +804,11 @@ async def emit_channel_event(pane: str, content: str, meta: dict | None = None) 
     Activity timeline (a 'channel' event) so the user can see what periscope
     pushed in."""
     from mcp.shared.message import SessionMessage
-    from mcp.types import JSONRPCMessage, JSONRPCNotification
+    from mcp.types import JSONRPCNotification
 
     with _CHANNELS_LOCK:
-        session = _MCP_SESSIONS.get(pane)
-    if session is None:
+        to_claude = _MCP_SESSIONS.get(pane)
+    if to_claude is None:
         return False
 
     notification = JSONRPCNotification(
@@ -819,9 +817,7 @@ async def emit_channel_event(pane: str, content: str, meta: dict | None = None) 
         params={"content": content, "meta": meta or {}},
     )
     try:
-        await session._write_stream.send(  # type: ignore[attr-defined]
-            SessionMessage(message=JSONRPCMessage(notification))
-        )
+        await to_claude.send(SessionMessage(message=notification))
     except Exception:
         return False
 
@@ -1940,49 +1936,53 @@ async def _run_mcp_for_pane(
     per-pane state without needing thread-local lookups."""
     # Lazy-imported — MCP SDK is heavy; only loaded once any pane connects.
     import anyio
+    import jsonschema
     from mcp import types
     from mcp.server import Server
     from mcp.server.models import InitializationOptions
+    from mcp.server.runner import serve_loop
     from mcp.shared.message import SessionMessage
-    from mcp.types import JSONRPCMessage, ServerCapabilities, ToolsCapability
-
-    server = Server("periscope")
-
-    @server.list_tools()
-    async def _list_tools() -> list[types.Tool]:
-        # Capture this connection's session for notification emission. Claude
-        # always calls tools/list during init, so this fires reliably and
-        # before any tools/call could need it.
-        try:
-            sess = server.request_context.session  # type: ignore[attr-defined]
-            with _CHANNELS_LOCK:
-                _MCP_SESSIONS[pane] = sess
-                if registered is not None:
-                    registered["sess"] = sess
-        except LookupError:
-            pass
-        return [
-            types.Tool(
-                name=t["name"],
-                description=t["description"],
-                inputSchema=t["inputSchema"],
-            )
-            for t in _CHANNEL_TOOLS
-        ]
-
-    @server.call_tool()
-    async def _call_tool(name: str, arguments: dict) -> list[types.TextContent]:
-        for tool in _CHANNEL_TOOLS:
-            if tool["name"] == name:
-                handler = tool["handler"]
-                if asyncio.iscoroutinefunction(handler):
-                    return await handler(pane, arguments)
-                return handler(pane, arguments)
-        raise ValueError(f"unknown tool: {name}")
+    from mcp.types import ServerCapabilities, ToolsCapability
 
     # Bridge: asyncio socket → anyio object stream of SessionMessage.
     read_send, read_recv = anyio.create_memory_object_stream[SessionMessage | Exception](0)
     write_send, write_recv = anyio.create_memory_object_stream[SessionMessage](0)
+
+    async def _list_tools(_ctx: Any, _params: Any) -> types.ListToolsResult:
+        # Register this connection for notification emission. Claude always
+        # calls tools/list during init, so this fires reliably and before any
+        # tools/call could need it.
+        with _CHANNELS_LOCK:
+            _MCP_SESSIONS[pane] = write_send
+            if registered is not None:
+                registered["sess"] = write_send
+        return types.ListToolsResult(
+            tools=[
+                types.Tool(name=t["name"], description=t["description"], input_schema=t["inputSchema"])
+                for t in _CHANNEL_TOOLS
+            ]
+        )
+
+    async def _call_tool(_ctx: Any, params: types.CallToolRequestParams) -> types.CallToolResult:
+        # Every failure is a tool result, which Claude reads and can correct.
+        # The SDK turns an exception into a protocol error.
+        arguments = params.arguments or {}
+        try:
+            tool = next((t for t in _CHANNEL_TOOLS if t["name"] == params.name), None)
+            if tool is None:
+                raise ValueError(f"unknown tool: {params.name}")
+            jsonschema.validate(arguments, tool["inputSchema"])
+            content = tool["handler"](pane, arguments)
+            if asyncio.iscoroutine(content):
+                content = await content
+            return types.CallToolResult(content=content)
+        except jsonschema.ValidationError as e:
+            error = f"Input validation error: {e.message}"
+        except Exception as e:
+            error = str(e)
+        return types.CallToolResult(content=[types.TextContent(type="text", text=error)], is_error=True)
+
+    server = Server("periscope", on_list_tools=_list_tools, on_call_tool=_call_tool)
 
     async def socket_reader_loop() -> None:
         try:
@@ -1991,18 +1991,7 @@ async def _run_mcp_for_pane(
                 if not line:
                     break
                 try:
-                    msg = JSONRPCMessage.model_validate_json(line.decode())
-                    # shortcut: the MCP SDK 1.x does not know this request and logs a page of
-                    # validation errors, delete this branch with the move to 2.x. After a
-                    # plain error the client uses `initialize`.
-                    if isinstance(msg.root, types.JSONRPCRequest) and msg.root.method == "server/discover":
-                        refusal = types.JSONRPCError(
-                            jsonrpc="2.0",
-                            id=msg.root.id,
-                            error=types.ErrorData(code=types.METHOD_NOT_FOUND, message="Method not found"),
-                        )
-                        await write_send.send(SessionMessage(message=JSONRPCMessage(refusal)))
-                        continue
+                    msg = types.jsonrpc_message_adapter.validate_json(line, by_name=False)
                     await read_send.send(SessionMessage(message=msg))
                 except Exception as e:
                     await read_send.send(e)
@@ -2024,7 +2013,7 @@ async def _run_mcp_for_pane(
         server_version="0.1.0",
         capabilities=ServerCapabilities(
             experimental={"claude/channel": {}},
-            tools=ToolsCapability(listChanged=False),
+            tools=ToolsCapability(list_changed=False),
         ),
         instructions=CHANNEL_INSTRUCTIONS,
     )
@@ -2033,6 +2022,10 @@ async def _run_mcp_for_pane(
         tg.start_soon(socket_reader_loop)
         tg.start_soon(socket_writer_loop)
         try:
-            await server.run(read_recv, write_send, init_options)
+            # Not server.run(): it also answers `server/discover`, which opens a
+            # connection without `initialize`, the one place where Claude learns
+            # that this server is a channel. Here that request gets "Method not
+            # found", and the client falls back to `initialize`.
+            await serve_loop(server, read_recv, write_send, lifespan_state={}, init_options=init_options)
         finally:
             tg.cancel_scope.cancel()
