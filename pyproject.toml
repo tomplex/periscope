@@ -13,7 +13,7 @@ dependencies = [
     "websockets>=15,<17",
     # The conversation indexer (package `history`). Pinned: `uv run server.py`
     # resolves from server.py's header with no lockfile — keep the two in step.
-    "claude-history @ git+https://github.com/tomplex/claude-history@117168ab26b3ac596fb1ea69275f9d32cca61651",
+    "claude-history @ git+https://github.com/tomplex/claude-history@518c68377915288d43e637c8f1649edb095c5394",
 ]
 
 [dependency-groups]

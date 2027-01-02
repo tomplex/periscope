@@ -143,9 +143,10 @@ wheels = [
 [[package]]
 name = "claude-history"
 version = "0.1.0"
-source = { git = "https://github.com/tomplex/claude-history?rev=117168ab26b3ac596fb1ea69275f9d32cca61651#117168ab26b3ac596fb1ea69275f9d32cca61651" }
+source = { git = "https://github.com/tomplex/claude-history?rev=518c68377915288d43e637c8f1649edb095c5394#518c68377915288d43e637c8f1649edb095c5394" }
 dependencies = [
     { name = "anthropic" },
+    { name = "httpx" },
     { name = "python-dotenv" },
 ]
 
@@ -541,7 +542,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic" },
-    { name = "claude-history", git = "https://github.com/tomplex/claude-history?rev=117168ab26b3ac596fb1ea69275f9d32cca61651" },
+    { name = "claude-history", git = "https://github.com/tomplex/claude-history?rev=518c68377915288d43e637c8f1649edb095c5394" },
     { name = "fastapi" },
     { name = "mcp", specifier = "==1.27.*" },
     { name = "python-dotenv" },

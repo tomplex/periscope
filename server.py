@@ -12,7 +12,7 @@
 #     "mcp==1.27.*",
 #     "websockets>=15,<17",
 #     # The conversation indexer (package `history`); same pin as pyproject.toml.
-#     "claude-history @ git+https://github.com/tomplex/claude-history@117168ab26b3ac596fb1ea69275f9d32cca61651",
+#     "claude-history @ git+https://github.com/tomplex/claude-history@518c68377915288d43e637c8f1649edb095c5394",
 # ]
 # ///
 """Periscope — live tmux dashboard. Run with: uv run server.py
