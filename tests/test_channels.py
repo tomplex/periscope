@@ -1100,7 +1100,7 @@ def test_emit_channel_event_records_full_text_into_activity(fresh_activity_db):
     body = "a long message periscope pushed into the pane " * 3
     sent = asyncio.run(channels.emit_channel_event("%5", body))
     assert sent is True
-    sess._write_stream.send.assert_awaited_once()
+    sess.send.assert_awaited_once()
     out = activity.events_for("%5", None, None)
     assert len(out) == 1
     assert out[0]["src"] == "channel"
@@ -1869,44 +1869,111 @@ def test_send_to_reports_queued_not_delivered(mocker):
     assert "peek" in body["verify"]
 
 
-def test_server_discover_is_refused_quietly_and_initialize_still_works(caplog):
-    """A newer client asks `server/discover` first, and falls back to
-    `initialize` on any plain error."""
+INITIALIZE = {
+    "method": "initialize",
+    "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}},
+}
+
+
+def _talk_to_server(requests, then=None):
+    """Send `requests` down one shim connection for pane %1, await `then()`
+    while it is open, and return every message the server sent."""
     import asyncio
     import json
 
     from periscope import channels
 
-    requests = [
-        {"method": "server/discover", "params": {"_meta": {}}},
-        {
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2025-06-18",
-                "capabilities": {},
-                "clientInfo": {"name": "test", "version": "0"},
-            },
-        },
-    ]
-    replies = []
+    sent = []
 
     class Writer:
         def write(self, data):
-            replies.append(json.loads(data))
+            sent.append(json.loads(data))
 
         async def drain(self):
             pass
 
+        def close(self):
+            pass
+
+        async def wait_closed(self):
+            pass
+
     async def run():
         reader = asyncio.StreamReader()
+        reader.feed_data(b'{"pane": "%1"}\n')
+        connection = asyncio.create_task(channels._handle_mcp_connection(reader, Writer()))
         for i, request in enumerate(requests):
             reader.feed_data(json.dumps({"jsonrpc": "2.0", "id": i, **request}).encode() + b"\n")
+            async with asyncio.timeout(5):
+                while not any(m.get("id") == i for m in sent):
+                    await asyncio.sleep(0.001)
+        if then is not None:
+            await then()
         reader.feed_eof()
-        await asyncio.wait_for(channels._run_mcp_for_pane(reader, Writer(), "%1"), 5)
+        await asyncio.wait_for(connection, 5)
 
     asyncio.run(run())
+    return sent
 
-    refused, initialized = replies
-    assert (refused["id"], refused["error"]["code"]) == (0, -32601)
+
+def test_server_discover_is_refused_quietly_and_initialize_still_works(caplog):
+    """A newer client asks `server/discover` first. An answer would open a
+    connection without `initialize`, where the channel is announced."""
+    envelope = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+    }
+    bare, modern, initialized = _talk_to_server(
+        [
+            {"method": "server/discover", "params": {"_meta": {}}},
+            {"method": "server/discover", "params": {"_meta": envelope}},
+            INITIALIZE,
+        ]
+    )
+    assert [bare["error"]["code"], modern["error"]["code"]] == [-32601, -32601]
     assert initialized["result"]["serverInfo"]["name"] == "periscope"
-    assert "Failed to validate request" not in caplog.text
+    assert initialized["result"]["capabilities"]["experimental"] == {"claude/channel": {}}
+    assert not caplog.records
+
+
+def test_a_push_reaches_a_connected_claude_and_fails_once_it_left(fresh_activity_db):
+    import asyncio
+
+    from periscope import channels
+
+    delivered = []
+
+    async def push():
+        delivered.append(await channels.emit_channel_event("%1", "hello", {"kind": "message"}))
+
+    sent = _talk_to_server([INITIALIZE, {"method": "tools/list"}], then=push)
+    assert delivered == [True]
+    assert sent[-1] == {
+        "jsonrpc": "2.0",
+        "method": "notifications/claude/channel",
+        "params": {"content": "hello", "meta": {"kind": "message"}},
+    }
+    assert asyncio.run(channels.emit_channel_event("%1", "late")) is False
+
+
+def test_a_failed_tool_call_is_a_result_that_claude_can_read(mocker):
+    """A protocol error would hide the reason from the model."""
+    from periscope import channels
+
+    def broken(pane, arguments):
+        raise RuntimeError("no such pane")
+
+    schema = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
+    tool = {"name": "broken", "description": "", "inputSchema": schema, "handler": broken}
+    mocker.patch.object(channels, "_CHANNEL_TOOLS", [tool])
+    calls = [("broken", {"text": "x"}), ("broken", {"text": 5}), ("broken", None), ("missing", {})]
+    _, *replies = _talk_to_server(
+        [INITIALIZE, *({"method": "tools/call", "params": {"name": n, "arguments": a}} for n, a in calls)]
+    )
+    assert [r["result"]["isError"] for r in replies] == [True] * 4
+    assert [r["result"]["content"][0]["text"] for r in replies] == [
+        "no such pane",
+        "Input validation error: 5 is not of type 'string'",
+        "Input validation error: 'text' is a required property",
+        "unknown tool: missing",
+    ]

@@ -10,7 +10,8 @@
 #     "anthropic",
 #     "httpx",
 #     "python-dotenv",
-#     "mcp==1.27.*",
+#     "mcp==2.4.*",
+#     "jsonschema",
 #     "websockets>=15,<17",
 # ]
 # ///

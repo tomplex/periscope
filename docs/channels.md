@@ -88,8 +88,12 @@ Repos and rail groups:
 
 Notifications go the other way as `notifications/claude/channel`
 messages, surfacing in Claude's prompt as `<channel source="periscope">`
-blocks. The pinned `mcp==1.27.*` is checked at startup and exercised by
-`tests/test_channel_shim.py`; bump both together.
+blocks. Claude accepts them only from a server that announces
+`experimental: {"claude/channel": {}}` in its `initialize` answer. So the
+server runs the MCP SDK's `serve_loop`, not `Server.run`, which also lets a
+client connect through `server/discover`, with no `initialize`.
+The pinned `mcp==2.4.*` is in both `server.py` and `pyproject.toml`, and
+`tests/test_channel_shim.py` exercises it.
 
 ## Shim survives periscope restarts
 
