@@ -95,11 +95,14 @@ def _apply_floor(target: str, window: str, cols: int | None = None) -> None:
 @contextlib.asynccontextmanager
 async def _viewing(viewer: object, window: str, pane: str, rows: int):
     """Hold `viewer`'s ask (`rows`; 0 = none yet) while it views `window`, and
-    on leaving give back the height it held the window down to."""
+    on leaving give back the height it held the window down to. A page that
+    closes, also during a send, ends the view."""
     if rows:
         _HEIGHTS.ask(viewer, window, pane, rows)
     try:
         yield
+    except WebSocketDisconnect:
+        pass
     finally:
         held = _HEIGHTS.leave(viewer)
         if held:
@@ -292,11 +295,13 @@ async def ws_pane(
         #    close the socket — strictly more honest than the old silent
         #    FIFO; the client's reconnect FSM takes it from there.
         async def forward_out():
-            async for chunk in sub:
-                if isinstance(chunk, tmux_mirror.PaneSize):
-                    await websocket.send_text(_size_message(chunk))
-                else:
-                    await websocket.send_bytes(chunk)
+            # The page can close the socket while a chunk is on its way.
+            with contextlib.suppress(WebSocketDisconnect):
+                async for chunk in sub:
+                    if isinstance(chunk, tmux_mirror.PaneSize):
+                        await websocket.send_text(_size_message(chunk))
+                    else:
+                        await websocket.send_bytes(chunk)
             with contextlib.suppress(Exception):
                 await websocket.close()
 
@@ -356,8 +361,6 @@ async def ws_pane(
                             sub.request_reconcile()
                         continue
                 keystroke_q.put_nowait(text)
-        except WebSocketDisconnect:
-            pass
         finally:
             forward_task.cancel()
             drain_task.cancel()
