@@ -155,6 +155,8 @@ This supersedes every button list in this spec, in PR 1's sections and PR 2's al
 
 **What moved to the click.** The banner's click (`openFromBanner`) already opens the pane, the PR or the usage details, so the dropped Open / Open PR / Details buttons were duplicates.
 
+**A cut command gets Open, not Allow.** The hook's summary keeps only the start and the end of a long Bash command, so the banner can't show what Allow would run. Its words still say `Allow Bash: …`, and its category is `needs_dialog`. The rail's card and lean's flyout follow the same rule (`isCommandCut` in `split/attention.js`).
+
 **Deny has no button now.** Clicking the banner opens the pane, where the dialog's own No is one key away. `runAction` still handles `deny` and `open`, so a banner posted before the change still works.
 
 A test pins one action per category.

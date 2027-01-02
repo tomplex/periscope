@@ -293,8 +293,8 @@ export function cardActionKind(e) {
   return null;
 }
 
-// Whether a permission's card shows only part of the Bash command that Allow
-// would run: the hook keeps its start and its end around an "…"
+// Whether a permission's card or banner shows only part of the Bash command
+// that Allow would run: the hook keeps its start and its end around an "…"
 // (pane_permission_hook._clip). A command with an "…" of its own counts too.
 export function isCommandCut(perm) {
   return perm.tool === "Bash" && perm.summary.includes("…");
