@@ -281,7 +281,8 @@ export function nextToOpen(entries, selectedPid, opened) {
 }
 
 // Which inline control an attention entry offers:
-// - "permission": Allow / Deny (server named a verifiable permission prompt)
+// - "permission": Allow (Open, for a clipped command) / Deny (server named a
+//   verifiable permission prompt)
 // - "reply": inline reply input (live Claude pane with no blocking dialog:
 //   a need_human event or a soft asked_question)
 // - null: open-only (closed/non-Claude pane, or a blocking non-permission
@@ -296,7 +297,7 @@ export function cardActionKind(e) {
 // Whether a permission's card or banner shows only part of the Bash command
 // that Allow would run: the hook keeps its start and its end around an "…"
 // (pane_permission_hook._clip). A command with an "…" of its own counts too.
-export function isCommandCut(perm) {
+export function isCommandClipped(perm) {
   return perm.tool === "Bash" && perm.summary.includes("…");
 }
 

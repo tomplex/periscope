@@ -32,7 +32,7 @@ const {
   permActionStatus,
   replyFocusRequest,
 } = await import("../split/alertFeed.js");
-const { approveAttentionEntry } = await import("../split/PaneInlineActions.jsx");
+const { actOnPermissionEntry } = await import("../split/PaneInlineActions.jsx");
 const { freezeReleases } = await import("../split/layoutFreeze.js");
 const { prefsSignal, setRailCollapsedKey } = await import("../prefs.js");
 const { alerts, historyFocusNonce, railSelection, windows } = await import("../store.js");
@@ -370,7 +370,7 @@ describe("attention queue single-key shortcuts (j, k, Enter, a, r, ?, Esc)", () 
       opts.onOpen();
       return { ok: false, status: 409 };
     });
-    const res = await approveAttentionEntry();
+    const res = await actOnPermissionEntry();
     expect(res).toEqual({ ok: false, status: 409 });
     expect(railSelection.value).toBe("pane:P");
     expect(permActionStatus.value["req-1"]).toBeUndefined();

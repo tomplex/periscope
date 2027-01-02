@@ -1,6 +1,6 @@
-// Inline Allow (Open, for a cut command) / Deny / Reply controls shared by the
-// rail's <NextCard> and lean's <Flyout>. Reuses the verified POST plumbing in
-// notify/actions.js so a stale or changed dialog sends nothing and opens the
+// Inline Allow (Open, for a clipped command) / Deny / Reply controls shared by
+// the rail's <NextCard> and lean's <Flyout>. Reuses the verified POST plumbing
+// in notify/actions.js so a stale or changed dialog sends nothing and opens the
 // pane instead.
 import { useState } from "preact/hooks";
 import { sendPanePermission, sendPaneReply } from "../notify/actions.js";
@@ -14,7 +14,7 @@ import {
   setPermActionStatus,
   targetPermissionEntry,
 } from "./alertFeed.js";
-import { cardActionKind, isCommandCut } from "./attention.js";
+import { cardActionKind, isCommandClipped } from "./attention.js";
 import { releaseFreeze } from "./layoutFreeze.js";
 
 // Keep plain typing inside the reply input from leaking to card or rail
@@ -57,12 +57,12 @@ export async function submitPermissionChoice({
   return res;
 }
 
-// `a` on the active (or top) verifiable permission entry. It approves only
-// what its card shows: a card that is not highlighted yet gets the highlight
-// first, and one with a cut command opens its pane. Returns null synchronously
-// when nothing eligible is pending (or already in flight / answered), so the
-// keydown handler only calls preventDefault when `a` did something.
-export function approveAttentionEntry({ send = sendPanePermission, release = releaseFreeze } = {}) {
+// `a` on the active (or top) verifiable permission entry: highlights its card,
+// then approves it, or opens the pane of a clipped command. Returns null
+// synchronously when nothing eligible is pending (or already in flight /
+// answered), so the keydown handler only calls preventDefault when `a` did
+// something.
+export function actOnPermissionEntry({ send = sendPanePermission, release = releaseFreeze } = {}) {
   const entry = targetPermissionEntry();
   const reqId = entry?.w?.pending_permission?.request_id;
   if (!entry || !reqId || permActionStatus.peek()[reqId]) return null;
@@ -70,7 +70,7 @@ export function approveAttentionEntry({ send = sendPanePermission, release = rel
     highlightAttentionEntry(entry.key);
     return entry;
   }
-  if (isCommandCut(entry.w.pending_permission)) {
+  if (isCommandClipped(entry.w.pending_permission)) {
     openNextEntry(entry);
     return entry;
   }
@@ -132,7 +132,7 @@ export function PaneInlineActions({ e, onOpen, onActed }) {
     };
     return (
       <div class="next-actions" onClick={(ev) => ev.stopPropagation()}>
-        {isCommandCut(w.pending_permission) ? (
+        {isCommandClipped(w.pending_permission) ? (
           <button
             type="button"
             class="next-act next-act-open"

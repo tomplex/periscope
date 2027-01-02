@@ -508,7 +508,7 @@ forward on hover or selection.
 - **Next card**: what wants you, under the strip. A `bg-1` card with 6px corners and the
   pane's state stripe: name and age, then up to three lines of what the agent said (12px),
   then the track in magenta and the reason. A command is in mono on `bg-2` and shows all its
-  lines; one that the server has cut offers Open in place of Allow. Three cards show; the
+  lines; a clipped one offers Open in place of Allow. Three cards show; the
   rest fold into a "+N" row. With two or more finished cards, the title row offers "mark
   all seen", an 11px `fg-2` text button.
 - **Wide lean tile**: a blip and the name, then the directory, the git line and the links

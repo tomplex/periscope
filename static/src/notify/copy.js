@@ -4,7 +4,7 @@
 // pane names are clipped before they push the verb off the end.
 
 import { meterLabel } from "../chrome/usageRules.js";
-import { brokenCause, isCommandCut, prKey } from "../split/attention.js";
+import { brokenCause, isCommandClipped, prKey } from "../split/attention.js";
 import { paneLabel, plural, prUrl, waitKind, waitLabel } from "../util.js";
 
 // Cut by code point, not UTF-16 code unit — a pane name ending in an emoji
@@ -137,7 +137,7 @@ export function payloadFor(ev, ctx = {}) {
         return {
           ...base, title: `${pane(w)} needs you`, subtitle: where(w),
           body: perm.summary ? `Allow ${toolLabel(perm.tool)}: ${perm.summary}?` : `Allow ${toolLabel(perm.tool)}?`,
-          category: isCommandCut(perm) ? "needs_dialog" : "needs_permission", data: { open: "pane", pid: w.pid, request_id: perm.request_id },
+          category: isCommandClipped(perm) ? "needs_dialog" : "needs_permission", data: { open: "pane", pid: w.pid, request_id: perm.request_id },
         };
       }
       return {

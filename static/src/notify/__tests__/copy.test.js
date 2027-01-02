@@ -152,10 +152,10 @@ describe("payloadFor", () => {
       category: "needs_permission", data: { open: "pane", pid: "p1", request_id: "a1b2c3d4e5f60718" },
     });
     expect(payloadFor({ kind: "needs_input", w: w({ pending_permission: { ...perm, summary: "" } }) }).body).toBe("Allow Bash?");
-    // A banner can't show the part of a command that the hook cut, so it offers Open.
-    const cut = "npm run build && rsync -av dist/ host:/srv/app/rel…/app/releases/new && echo done";
-    expect(payloadFor({ kind: "needs_input", w: w({ pending_permission: { ...perm, summary: cut } }) })).toMatchObject({
-      body: `Allow Bash: ${cut}?`, category: "needs_dialog", data: { open: "pane", pid: "p1" },
+    // A banner can't show the part of a command that the hook clipped, so it offers Open.
+    const clipped = "npm run build && rsync -av dist/ host:/srv/app/rel…/app/releases/new && echo done";
+    expect(payloadFor({ kind: "needs_input", w: w({ pending_permission: { ...perm, summary: clipped } }) })).toMatchObject({
+      body: `Allow Bash: ${clipped}?`, category: "needs_dialog", data: { open: "pane", pid: "p1" },
     });
     // Not named (two requests, or an older pane without the hook): Open only, 2a's words.
     const unnamed = payloadFor({ kind: "needs_input", w: w({ waiting_for: "permission prompt", pending_permission: null }) });
