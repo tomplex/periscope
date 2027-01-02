@@ -3,6 +3,30 @@
 What changed in each periscope release, newest first. The dashboard's Update
 button installs releases, and its popover shows these sections.
 
+## v0.17.0 — 2027-01-01
+
+Another app can now start Codex, and the card of a Codex pane shows the right
+state more often.
+
+- **Start Codex from another app.** `/api/linear/start` now takes `codex` as
+  its `agent`. Periscope starts Codex in the worktree of the ticket or the pull
+  request, sends it the prompt, and answers with the session id. Codex trusts
+  the worktree for that run only. Periscope does not start Codex on a pull
+  request from a fork. When Codex asks something first, such as a sign-in, the
+  start fails and presses no key: open Codex once in a terminal, answer, and
+  start again. Codex versions before 0.180.0 are not tested.
+- **Codex cards after a resume.** With periscope's hook for Codex turned on,
+  the card of a resumed session changed to `unknown` at the next prompt. It now
+  keeps its state. After `/new` or `/clear`, the card shows `unknown`, because
+  periscope does not follow the new session yet. Before, it showed the state of
+  the old session.
+- **Antigravity and pull requests.** An app that starts Antigravity on a pull
+  request must send its number in `pr`. When it sends `pr-<N>` as the `branch`,
+  periscope no longer trusts the folder for you, because the code can come from
+  a fork.
+- **Fewer false alarms in the log.** A closed page and the start of a Claude
+  session no longer write long errors to the log when nothing is wrong.
+
 ## v0.16.1 — 2027-01-01
 
 Three fixes for things that went wrong in the background.
