@@ -6,10 +6,11 @@ So the lines are grouped into one entry per model, carrying its levels.
 """
 
 import json
+import os
 import re
 import subprocess
 
-from periscope import config, session_status, usage
+from periscope import config, session_status
 
 _LEVEL_SUFFIX = re.compile(rf"^(?P<model>.+)-(?P<level>{'|'.join(config.AGY_EFFORT_LEVELS)})$")
 
@@ -33,12 +34,23 @@ def parse_antigravity_models(text: str) -> list[dict]:
     return list(models.values())
 
 
+# argv[0] of the catalog call. Not `agy`: agent_processes takes a process of
+# that name under a pane for an Antigravity agent, and a server started in a
+# pane (the dev loop) would turn its own pane's card into one on every call.
+_AGY_ARGV0 = "periscope-agy"
+
+
 def antigravity_models() -> list[dict]:
     """The models of `agy models`; [] when agy is not installed. Raises
     OSError / SubprocessError when the call fails."""
-    proc = usage.run_agy("models")
-    if proc is None:
+    agy = session_status.pane_which("agy")
+    if not agy:
         return []
+    # `--log-file` goes before the subcommand (agy rejects it after) and keeps
+    # each call from leaving a ~13 KB log under ~/.gemini/antigravity-cli/log.
+    proc = subprocess.run(
+        [_AGY_ARGV0, "--log-file", os.devnull, "models"], executable=agy, capture_output=True, text=True, timeout=20
+    )
     _check(proc, "agy")
     return parse_antigravity_models(proc.stdout)
 
@@ -53,7 +65,7 @@ def parse_codex_models(text: str) -> list[dict]:
     ]
 
 
-# argv[0] of the catalog call. Not `codex`, for the reason of usage._AGY_ARGV0.
+# argv[0] of the catalog call. Not `codex`, for the reason of _AGY_ARGV0.
 # shortcut: an npm install's JS shim starts a native child named `codex`, which
 # still shows for the call's length; skip the server's own children in
 # agent_processes if a dev pane's card flickers to Codex.

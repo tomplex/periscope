@@ -13,6 +13,7 @@ def no_transcripts(mocker):
 def test_history_search_with_query(client, mocker, no_transcripts):
     mocker.patch(
         "history.search",
+        autospec=True,
         return_value=[{"session_id": "abc", "title": "x"}],
     )
     r = client.get("/api/history/search?q=hello")
@@ -33,7 +34,7 @@ def test_history_search_rows_resume_when_claude_has_a_quiet_transcript(client, m
     os.utime(jsonl, (time.time() - 600, time.time() - 600))
     mocker.patch("periscope.routes.history.jsonl_by_session", return_value={"abc": jsonl})
     mocker.patch("periscope.store.all_windows", return_value={})
-    mocker.patch("history.recent", return_value=[{"session_id": "abc", "branch": "main"}])
+    mocker.patch("history.recent", autospec=True, return_value=[{"session_id": "abc", "branch": "main"}])
     r = client.get("/api/history/search?q=")
     assert r.json()["results"][0]["resume_refusal"] is None
 
@@ -56,6 +57,7 @@ def test_history_search_rows_carry_the_pane_that_last_ran_the_session(client, mo
     )
     mocker.patch(
         "history.recent",
+        autospec=True,
         return_value=[{"session_id": "abc", "branch": "main"}, {"session_id": "def", "branch": "thi-402-rank"}],
     )
     mocker.patch("periscope.store.linear_team_keys", return_value=frozenset({"THI"}))
@@ -72,7 +74,7 @@ def test_history_search_rows_carry_the_pane_that_last_ran_the_session(client, mo
 def test_history_search_lists_the_transcripts_once_for_all_rows(client, mocker):
     listing = mocker.patch("periscope.routes.history.jsonl_by_session", return_value={})
     mocker.patch("periscope.store.all_windows", return_value={})
-    mocker.patch("history.recent", return_value=[{"session_id": "abc"}, {"session_id": "def"}])
+    mocker.patch("history.recent", autospec=True, return_value=[{"session_id": "abc"}, {"session_id": "def"}])
     client.get("/api/history/search?q=")
     assert listing.call_count == 1
 
@@ -83,7 +85,7 @@ def test_history_search_drops_a_placeholder_pane_name(client, mocker, no_transcr
     mocker.patch(
         "periscope.store.all_windows", return_value={"p": {"last_seen": {"sid": "abc", "ts": 1, "name": name}}}
     )
-    mocker.patch("history.recent", return_value=[{"session_id": "abc", "branch": "main"}])
+    mocker.patch("history.recent", autospec=True, return_value=[{"session_id": "abc", "branch": "main"}])
     assert client.get("/api/history/search?q=").json()["results"][0]["pane_name"] is None
 
 
@@ -100,7 +102,7 @@ def test_history_search_rows_say_when_idle_close_closed_the_session(client, mock
             "closed_at": 1795078800,
         }
     )
-    mocker.patch("history.recent", return_value=[{"session_id": "abc"}, {"session_id": "def"}])
+    mocker.patch("history.recent", autospec=True, return_value=[{"session_id": "abc"}, {"session_id": "def"}])
     rows = client.get("/api/history/search?q=").json()["results"]
     assert [r["closed_at"] for r in rows] == [1795078800, None]
 
@@ -108,7 +110,7 @@ def test_history_search_rows_say_when_idle_close_closed_the_session(client, mock
 def test_history_search_says_rerank_was_used_only_when_a_row_was_scored(client, mocker, no_transcripts):
     """A failed Haiku call (no key, 401) keeps the FTS order; the page must not
     head that order "Reranked by relevance"."""
-    search = mocker.patch("history.search", return_value=[{"session_id": "a"}, {"session_id": "b"}])
+    search = mocker.patch("history.search", autospec=True, return_value=[{"session_id": "a"}, {"session_id": "b"}])
     assert client.get("/api/history/search?q=x&rerank=true").json()["rerank_used"] is False
     search.return_value = [{"session_id": "a", "rerank_score": 0.9}, {"session_id": "b", "rerank_score": 0.1}]
     assert client.get("/api/history/search?q=x&rerank=true").json()["rerank_used"] is True
@@ -127,16 +129,16 @@ def test_history_search_says_rerank_was_used_only_when_a_row_was_scored(client, 
 )
 def test_history_search_answers_with_the_limit_that_applied(client, mocker, no_transcripts, query, expected):
     """The page writes "first N" only when the list is full at this limit."""
-    mocker.patch("history.search", return_value=[])
-    mocker.patch("history.recent", return_value=[])
+    mocker.patch("history.search", autospec=True, return_value=[])
+    mocker.patch("history.recent", autospec=True, return_value=[])
     assert client.get(f"/api/history/search?{query}").json()["limit"] == expected
 
 
 def test_history_search_with_no_rows_counts_the_unsummarized_matches(client, mocker, no_transcripts):
     """The empty state names the unsummarized sessions that match the query,
     not every unsummarized session in the index."""
-    mocker.patch("history.search", return_value=[])
-    count = mocker.patch("history.count_unsummarized", return_value=3)
+    mocker.patch("history.search", autospec=True, return_value=[])
+    count = mocker.patch("history.count_unsummarized", autospec=True, return_value=3)
     body = client.get("/api/history/search?q=cohort&project=/p").json()
     assert body["unsummarized_hidden"] == 3
     count.assert_called_once_with("cohort", project="/p", branch=None, since=None, until=None)
@@ -151,16 +153,16 @@ def test_history_search_with_no_rows_counts_the_unsummarized_matches(client, moc
     ],
 )
 def test_history_search_counts_unsummarized_only_for_a_query_with_no_rows(client, mocker, no_transcripts, query, rows):
-    mocker.patch("history.search", return_value=rows)
-    mocker.patch("history.recent", return_value=rows)
-    count = mocker.patch("history.count_unsummarized")
+    mocker.patch("history.search", autospec=True, return_value=rows)
+    mocker.patch("history.recent", autospec=True, return_value=rows)
+    count = mocker.patch("history.count_unsummarized", autospec=True)
     assert client.get(f"/api/history/search?{query}").json()["unsummarized_hidden"] is None
     count.assert_not_called()
 
 
 def test_history_search_forwards_include_unsummarized(client, mocker, no_transcripts):
-    search = mocker.patch("history.search", return_value=[])
-    recent = mocker.patch("history.recent", return_value=[])
+    search = mocker.patch("history.search", autospec=True, return_value=[])
+    recent = mocker.patch("history.recent", autospec=True, return_value=[])
     client.get("/api/history/search?q=cohort&include_unsummarized=true")
     assert search.call_args.kwargs["include_unsummarized"] is True
     client.get("/api/history/search?q=&include_unsummarized=true")
@@ -168,7 +170,7 @@ def test_history_search_forwards_include_unsummarized(client, mocker, no_transcr
 
 
 def test_history_search_empty_query_uses_recent(client, mocker):
-    recent = mocker.patch("history.recent", return_value=[])
+    recent = mocker.patch("history.recent", autospec=True, return_value=[])
     r = client.get("/api/history/search?q=")
     assert r.status_code == 200
     assert r.json()["results"] == []
@@ -196,7 +198,7 @@ def test_history_session_missing_returns_404(client, mocker):
 
 
 def test_history_stats(client, mocker):
-    mocker.patch("history.stats", return_value={"sessions": 42})
+    mocker.patch("history.stats", autospec=True, return_value={"sessions": 42})
     r = client.get("/api/history/stats")
     assert r.status_code == 200
     assert r.json() == {"sessions": 42}

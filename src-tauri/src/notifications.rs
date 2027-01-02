@@ -139,7 +139,7 @@ fn user_info_json(req: &NotifyRequest) -> Option<String> {
 
 /// The category a banner's buttons come from: its own, explicitly named.
 /// Never falls back to `kind` — 2b's category ids reuse 2a's kind names
-/// (done, usage, pr_merged, …), and the registered set outlives the webview,
+/// (done, ci_failed, pr_merged, …), and the registered set outlives the webview,
 /// so a kind-only fallback would let an old webview's plain-kind banner
 /// (after a JS rollback) match a stale category and grow buttons whose
 /// presses nothing listens for.

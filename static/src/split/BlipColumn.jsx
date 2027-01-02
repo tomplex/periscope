@@ -16,7 +16,6 @@ import { PeriscopeMark } from "../chrome/PeriscopeMark.jsx";
 import { Tamagotchi } from "../chrome/Tamagotchi.jsx";
 import { TopbarPills } from "../chrome/TopbarPills.jsx";
 import { updatePopoverOpen } from "../chrome/UpdatePill.jsx";
-import { usageExpanded } from "../chrome/UsagePill.jsx";
 import { useEscape } from "../hooks/useEscape.js";
 import { usePopoverDismiss } from "../hooks/usePopoverDismiss.js";
 import { nextWords } from "../notify/copy.js";
@@ -438,17 +437,16 @@ export function BlipColumn() {
   // their buttons by id when they mount (Overlays.jsx).
   const [more, setMore] = useState(false);
   const moreRef = useRef(null);
-  // The update menu and expanded usage pill live in this popover, so they close with it.
+  // The update menu lives in this popover, so it closes with it.
   const closeMore = useCallback(() => {
     setMore(false);
     updatePopoverOpen.value = false;
-    usageExpanded.value = false;
   }, []);
   usePopoverDismiss(moreRef, more, closeMore);
-  // The critter opens the update menu; tray/banner usage clicks expand usage.
-  useEffect(() => effect(() => { if (updatePopoverOpen.value || usageExpanded.value) setMore(true); }), []);
+  // The critter opens the update menu.
+  useEffect(() => effect(() => { if (updatePopoverOpen.value) setMore(true); }), []);
   const unresolved = unresolvedTotal(reviews.value);
-  const moreHint = "Usage, new sessions, settings";
+  const moreHint = "Resources, new sessions, settings";
   const buildHomeTitle = () =>
     `${railOpen ? "Hide" : "Show"} every pane (⌘B)${nextStale ? ". Next is paused: move the pointer or focus out of the column to update it" : ""}${lastStateAt.value ? ` · ${formatFreshness(lastStateAt.value)}` : ""}`;
   const refreshHomeTitle = (e) => { e.currentTarget.title = buildHomeTitle(); };
@@ -496,10 +494,7 @@ export function BlipColumn() {
           <button type="button" class="blip-col-btn" aria-expanded={more} aria-controls="blip-col-pop"
                   aria-label={moreHint} title={moreHint}
                   onClick={() => setMore((v) => {
-                    if (v) {
-                      updatePopoverOpen.value = false;
-                      usageExpanded.value = false;
-                    }
+                    if (v) updatePopoverOpen.value = false;
                     return !v;
                   })}>⋯</button>
           <div id="blip-col-pop" class="blip-col-pop" hidden={!more}>

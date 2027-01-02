@@ -3,7 +3,7 @@
 // to every tab). The REST /api/state endpoint stays as the fallback when the
 // socket is down and as the one-shot forced refresh `poll()`.
 //
-// Writes the transient signals (`windows`, `projects`, `usage`) and selects the
+// Writes the transient signals (`windows`, `projects`) and selects the
 // pane another app asks for (POST /api/select); never commits while a rename or
 // drag is in flight (`editingTarget` / `dragState`) — that preserves the user's
 // in-flight input. First poll failure enters the quiet "reconnecting" state
@@ -42,7 +42,6 @@ import {
   tmuxRunning,
   tracks,
   updateInfo,
-  usage,
   walls,
   windows,
   workspaces,
@@ -104,14 +103,6 @@ export function applyState(data) {
     workspaces.value = data.workspaces || [];
     tracks.value = data.tracks || [];
     syncTabsFromWindows(windows.value);
-    // UsagePill reads { plan, fallback, poke, antigravity }. Everything else
-    // that reads `usage` (alerts, the mascot) reads `plan`, Claude's accounts.
-    usage.value = {
-      plan: data.usage_plan,
-      fallback: data.usage,
-      poke: data.poke || {},
-      antigravity: data.usage_antigravity || null,
-    };
     updateInfo.value = data.update || null;
     resources.value = data.resources || null;
     buildStats.value = data.build_stats || null;

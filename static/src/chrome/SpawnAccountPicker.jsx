@@ -13,9 +13,7 @@ import { accountLabel, multiAccount } from "../accounts.js";
 import { accounts, launchDefault, spawnAccount } from "../store.js";
 import { apiCall } from "../util.js";
 
-// Exported for a usage banner's "Spawn on {B}" (notify/actions.js), which pins
-// every new spawn to B exactly as clicking B here does.
-export async function pickSpawnAccount(id) {
+async function pickSpawnAccount(id) {
   const prev = spawnAccount.value;
   spawnAccount.value = id; // optimistic; the poll carries the persisted value
   const res = await apiCall("spawn account", "/api/settings", {

@@ -1,6 +1,6 @@
 // Transient read model — the single source of in-flight UI state for the
 // Preact app. Components read these signals; the poll loop (Task 5) writes
-// `windows`/`projects`/`usage`. Durable state lives in prefs.js (the signal
+// `windows`/`projects`. Durable state lives in prefs.js (the signal
 // there is the persistence boundary). Nothing here is persisted.
 //
 // These replace the ad-hoc mutable fields the vanilla app kept in state.js
@@ -41,7 +41,6 @@ export const currentFilter = signal("all");
 export const activeTarget = signal(null);     // detail-pane focused pane "session:index" (split); shared paste/poll target
 export const railSelection = signal(null);    // string highlight-key: "pane:<pid>" | "review:<repo>/<slug>" | "reviews" | "history:all" | "history:closed" | "archived:<tab>:<session_id>" | null
 export const dragState = signal(null);
-export const usage = signal(null);
 export const updateInfo = signal(null);       // /api/state update summary: { behind, ahead, checked_at, running }
 export const resources = signal(null);        // /api/state resources: { server, webview, panes, elsewhere, machine }, or null when the server's snapshot failed
 export const buildStats = signal(null);       // /api/state build_stats: { build_s, build_max_s, gap_s, forks_per_min, top_forks } — what a dashboard poll costs (forks.py)

@@ -22,10 +22,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple, TypeVar
 
-import periscope.activity as activity
-import periscope.session_status as session_status
 from history.jsonl import parse_rows
 from history.search import messages_from_events
+
+import periscope.activity as activity
+import periscope.session_status as session_status
 from periscope.tmux import tmux
 
 

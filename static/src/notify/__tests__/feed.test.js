@@ -11,7 +11,6 @@ vi.mock("../../tauri.js", () => ({
 const tauri = await import("../../tauri.js");
 const { prefsSignal } = await import("../../prefs.js");
 const { alerts, dismissedAlertIds, dismissedNeedsPids, railSelection, stateSeq, windows } = await import("../../store.js");
-const { usageExpanded } = await import("../../chrome/UsagePill.jsx");
 const { createNotifyFeed, enabled, makeDelivery, openFromBanner, REGISTRATION_TIMEOUT_MS, runPass, startNotifyFeed } = await import("../feed.js");
 const { notificationsPausedUntil, PAUSE_DURATION_MS, pauseNotificationsFor, resumeNotifications } = await import("../pause.js");
 const { payloadFor } = await import("../copy.js");
@@ -24,7 +23,6 @@ afterEach(() => {
   dismissedNeedsPids.value = new Set();
   prefsSignal.value = { ...prefsSignal.value, ui: {} };
   railSelection.value = null;
-  usageExpanded.value = false;
   resumeNotifications(null);
   vi.useRealTimers();
   vi.clearAllMocks();
@@ -34,11 +32,6 @@ describe("openFromBanner", () => {
   it("opens a PR banner's link in the browser", () => {
     openFromBanner({ target: "s:1", data: { open: "url", url: "https://github.com/o/r/pull/7" } });
     expect(tauri.openExternal).toHaveBeenCalledWith("https://github.com/o/r/pull/7");
-  });
-
-  it("opens the usage pill for a usage banner", () => {
-    openFromBanner({ target: "", data: { open: "usage" } });
-    expect(usageExpanded.value).toBe(true);
   });
 
   it("selects the pane by pid, even after tmux renumbered it", () => {
@@ -86,7 +79,7 @@ describe("runPass", () => {
   const PREFS = { needs_input: true, done: true, quiet_when_focused: true, group: true, badge: true };
   const win = (over = {}) => ({ pid: "p1", target: "s:1", session: "s", name: "pane", state: "idle", ...over });
   const asks = (pid, since = 100) => win({ pid, target: `s:${pid}`, name: pid, state: "needs-input", needs_since: since });
-  const snapOf = (windows, over = {}) => ({ windows, alerts: [], plan: {}, accounts: [], ...over });
+  const snapOf = (windows, over = {}) => ({ windows, alerts: [], ...over });
   const fresh = (over = {}) => ({ state: null, recent: [], held: [], heldSince: null, lastBadge: undefined, editing: false, ...over });
   // Seed on `before`; returns the ctx the next pass starts from.
   const seeded = (before, over = {}) => {
@@ -204,36 +197,14 @@ describe("runPass", () => {
     expect(r.timerAt).toBe(1000 + 2 * BURST_MS);
   });
 
-  it("sends the category set on the first pass, then only when it changes", () => {
-    const accounts = [{ id: "default", label: "A" }, { id: "b", label: "B" }];
-    const first = runPass(fresh(), snapOf([win()], { accounts, moveTargets: { default: "b" } }), PREFS, 0);
-    expect(first.categories.map((c) => c.id)).toContain("usage_to_b");
-    const ctx = fresh({ state: first.state, lastBadge: first.lastBadge, lastCategories: first.lastCategories });
-    expect(runPass(ctx, snapOf([win()], { accounts, moveTargets: { default: "b" } }), PREFS, 1000).categories).toBeNull();
-    const moved = runPass(ctx, snapOf([win()], { accounts, moveTargets: { default: "b", b: "default" } }), PREFS, 1000);
-    expect(moved.categories.map((c) => c.id)).toContain("usage_to_default");
-  });
-
-  it("a thrown category-set build can't cost the pass", () => {
-    const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    const ctx = seeded([win()], { lastCategories: "prev" });
-    // accounts as a non-array reaches accountLabel's registry.find and
-    // throws — the category build must not take the badge, the sends, or the
-    // last-registered set with it.
-    const r = runPass(ctx, snapOf([asks("p1")], { accounts: {}, moveTargets: { default: "b" } }), PREFS, 1000);
-    expect(r.sends).toHaveLength(1);
-    expect(r.badge).toBe(1);
-    expect(r.categories).toBeNull();
-    expect(r.lastCategories).toBe("prev");
-    expect(err).toHaveBeenCalled();
-    err.mockRestore();
-  });
-
   it("sends no categories before the first /api/state, but registers them on the first real pass", () => {
     const r = runPass(fresh(), snapOf([], { alerts: null }), PREFS, 0);
     expect(r.categories).toBeNull();
-    expect(r.lastCategories).toBeUndefined();
-    expect(runPass(fresh({ lastCategories: r.lastCategories }), snapOf([win()]), PREFS, 0).categories).not.toBeNull();
+    expect(r.categoriesSent).toBeFalsy();
+    const first = runPass(fresh({ categoriesSent: r.categoriesSent }), snapOf([win()]), PREFS, 0);
+    expect(first.categories).not.toBeNull();
+    // A fixed set: the next pass registers nothing.
+    expect(runPass(fresh({ categoriesSent: first.categoriesSent }), snapOf([win()]), PREFS, 0).categories).toBeNull();
   });
 
   it("registers the category set even on a seeding-skipped first pass (empty windows, or mid-edit)", () => {
@@ -241,14 +212,12 @@ describe("runPass", () => {
     expect(runPass(fresh({ editing: true }), snapOf([asks("p1")]), PREFS, 0).categories).not.toBeNull();
   });
 
-  it("suppresses all 6 notification kinds while paused, advances watermarks so resume never replays, and keeps the dock badge accurate", () => {
+  it("suppresses all 5 notification kinds while paused, advances watermarks so resume never replays, and keeps the dock badge accurate", () => {
     const nowSec = 10_000;
-    const resetsAt = nowSec + 3600;
     const allPrefs = {
       ...PREFS,
       ci_failed: true,
       pr_merged: true,
-      usage: true,
     };
     const baseWindows = [
       win({ pid: "p1", target: "s:1", name: "one", state: "idle" }),
@@ -257,12 +226,9 @@ describe("runPass", () => {
       win({ pid: "p4", target: "s:4", name: "four", state: "working", pr: 12, pr_linked: true, pr_state: "open", ci: "✓", repo_slug: "o/r" }),
       win({ pid: "p5", target: "s:5", name: "five", state: "working", pr: 13, pr_linked: true, pr_state: "open", ci: "✓", repo_slug: "o/r" }),
     ];
-    const basePlan = {
-      default: { available: true, fetched_at: nowSec, meters: { session: { percent: 20, resets_at: resetsAt } } },
-    };
-    const seed = runPass(fresh(), snapOf(baseWindows, { plan: basePlan }), allPrefs, nowSec * 1000);
+    const seed = runPass(fresh(), snapOf(baseWindows), allPrefs, nowSec * 1000);
 
-    // Every kind triggers while paused: needs_input, question, done, ci_failed, pr_merged, usage.
+    // Every kind triggers while paused: needs_input, question, done, ci_failed, pr_merged.
     const duringPauseWindows = [
       asks("p1", nowSec),
       win({ pid: "p2", target: "s:2", name: "two", state: "idle" }),
@@ -273,19 +239,16 @@ describe("runPass", () => {
     const duringPauseAlerts = [
       { id: "q1", kind: "need_human", target: "s:2", pane_id: "%2", ts: nowSec + 5, message: "Ship it?" },
     ];
-    const hotPlan = {
-      default: { available: true, fetched_at: nowSec + 10, meters: { session: { percent: 80, hot: true, resets_at: resetsAt } } },
-    };
     const pausedPass = runPass(
       fresh({
         state: seed.state,
         lastBadge: seed.lastBadge,
-        lastCategories: seed.lastCategories,
+        categoriesSent: seed.categoriesSent,
         held: [{ kind: "needs_input", w: asks("old") }],
         heldSince: nowSec * 1000,
         paused: true,
       }),
-      snapOf(duringPauseWindows, { alerts: duringPauseAlerts, plan: hotPlan }),
+      snapOf(duringPauseWindows, { alerts: duringPauseAlerts }),
       allPrefs,
       (nowSec + 10) * 1000,
     );
@@ -299,7 +262,7 @@ describe("runPass", () => {
     // Resuming on the same state must NOT replay the suppressed events.
     const resumedSame = runPass(
       { ...pausedPass, editing: false, paused: false },
-      snapOf(duringPauseWindows, { alerts: duringPauseAlerts, plan: hotPlan }),
+      snapOf(duringPauseWindows, { alerts: duringPauseAlerts }),
       allPrefs,
       (nowSec + 20) * 1000,
     );
@@ -309,7 +272,7 @@ describe("runPass", () => {
     // A brand-new event after resuming fires normally.
     const afterResume = runPass(
       { ...resumedSame, editing: false, paused: false },
-      snapOf([...duringPauseWindows, asks("p6", nowSec + 30)], { alerts: duringPauseAlerts, plan: hotPlan }),
+      snapOf([...duringPauseWindows, asks("p6", nowSec + 30)], { alerts: duringPauseAlerts }),
       allPrefs,
       (nowSec + 30) * 1000,
     );

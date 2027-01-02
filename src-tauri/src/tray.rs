@@ -1,5 +1,5 @@
 // macOS menu bar extra (Tauri tray-icon): template mark, waiting count,
-// NEEDS YOU / WORKING / DONE panes, usage readout, Open dashboard, and
+// NEEDS YOU / WORKING / DONE panes, Open dashboard, and
 // 1-hour notification pause.
 //
 // Like notifications.rs, this shell outlives the webview JS served from
@@ -22,12 +22,11 @@ use crate::{bring_to_front, null_to_default};
 const TRAY_ID: &str = "periscope-tray";
 /// Webview -> Rust: full snapshot of the menu bar extra's state.
 const TRAY_STATE_EVENT: &str = "periscope:tray-state";
-/// Rust -> webview: user clicked a pane, usage line, or pause/resume item.
+/// Rust -> webview: user clicked a pane or the pause/resume item.
 const TRAY_ACTION_EVENT: &str = "periscope:tray-action";
 
 const ID_OPEN: &str = "tray:open";
 const ID_TOGGLE_PAUSE: &str = "tray:toggle_pause";
-const ID_USAGE: &str = "tray:usage";
 const ID_EMPTY: &str = "tray:empty";
 const REVEAL_PREFIX: &str = "tray:reveal|";
 
@@ -62,8 +61,6 @@ pub struct TrayState {
     #[serde(default, deserialize_with = "null_to_default")]
     pub done: Vec<TrayPane>,
     #[serde(default, deserialize_with = "null_to_default")]
-    pub usage: String,
-    #[serde(default, deserialize_with = "null_to_default")]
     pub paused_until: String,
 }
 
@@ -81,7 +78,6 @@ pub enum TrayMenuEntry {
 pub enum TrayAction {
     OpenDashboard,
     TogglePause,
-    OpenUsage,
     Reveal { pid: String, target: String },
 }
 
@@ -126,7 +122,6 @@ pub fn decode_action_id(id: &str) -> Option<TrayAction> {
     match id {
         ID_OPEN => return Some(TrayAction::OpenDashboard),
         ID_TOGGLE_PAUSE => return Some(TrayAction::TogglePause),
-        ID_USAGE => return Some(TrayAction::OpenUsage),
         _ => {}
     }
     let rest = id.strip_prefix(REVEAL_PREFIX)?;
@@ -148,7 +143,6 @@ pub fn decode_action_id(id: &str) -> Option<TrayAction> {
 pub fn action_dispatch(action: &TrayAction) -> (bool, Option<serde_json::Value>) {
     match action {
         TrayAction::OpenDashboard => (true, None),
-        TrayAction::OpenUsage => (true, Some(serde_json::json!({ "action": "open_usage" }))),
         TrayAction::TogglePause => (
             false,
             Some(serde_json::json!({ "action": "toggle_pause" })),
@@ -231,15 +225,6 @@ pub fn build_menu_spec(state: &TrayState) -> Vec<TrayMenuEntry> {
     }
 
     entries.push(TrayMenuEntry::Separator);
-
-    if !state.usage.is_empty() {
-        entries.push(TrayMenuEntry::Item {
-            id: ID_USAGE.to_string(),
-            text: state.usage.clone(),
-            enabled: true,
-        });
-        entries.push(TrayMenuEntry::Separator);
-    }
 
     // No accelerator here: an NSStatusItem menu key equivalent only works while
     // the dropdown is open, so advertising a shortcut would mislead users.
@@ -431,7 +416,6 @@ mod tests {
                 "needs_you": [{"pid": "p1", "target": "dev:1", "label": "auth", "subtitle": "dev · main", "extra": 9}],
                 "working": [{"pid": "p2", "target": "dev:2", "label": "api", "subtitle": ""}],
                 "done": [{"pid": "p3", "target": "dev:3", "label": "ui", "subtitle": "feat"}],
-                "usage": "Usage: session 42% · week 68%",
                 "paused_until": "3:45 PM",
                 "future_field": {"nested": [1, 2, 3]}
             }"#,
@@ -442,7 +426,6 @@ mod tests {
         assert_eq!(full.needs_you[0].pid, "p1");
         assert_eq!(full.working.len(), 1);
         assert_eq!(full.done.len(), 1);
-        assert_eq!(full.usage, "Usage: session 42% · week 68%");
         assert!(is_paused(&full));
         assert_eq!(full.paused_until, "3:45 PM");
 
@@ -456,7 +439,6 @@ mod tests {
                 "needs_you": null,
                 "working": [{"pid": null, "target": null, "label": null, "subtitle": null}],
                 "done": null,
-                "usage": null,
                 "paused_until": null
             }"#,
         )
@@ -465,7 +447,6 @@ mod tests {
         assert!(nulls.needs_you.is_empty());
         assert_eq!(nulls.working, vec![TrayPane::default()]);
         assert!(nulls.done.is_empty());
-        assert!(nulls.usage.is_empty());
         assert!(!is_paused(&nulls));
         assert!(nulls.paused_until.is_empty());
     }
@@ -524,7 +505,6 @@ mod tests {
                 pane("", "", "", ""),
             ],
             done: vec![pane("p3", "work:3", "docs", "main")],
-            usage: "Usage: session 42% · week 68%".into(),
             paused_until: String::new(),
         };
         let spec = build_menu_spec(&state);
@@ -548,8 +528,6 @@ mod tests {
                 ("---", None),
                 ("DONE", Some(false)),
                 ("docs · main", Some(true)),
-                ("---", None),
-                ("Usage: session 42% · week 68%", Some(true)),
                 ("---", None),
                 ("Open dashboard", Some(true)),
                 ("Pause notifications for 1 hour", Some(true)),
@@ -626,7 +604,6 @@ mod tests {
     fn action_ids_round_trip_with_pipes_colons_and_unicode() {
         assert_eq!(decode_action_id(ID_OPEN), Some(TrayAction::OpenDashboard));
         assert_eq!(decode_action_id(ID_TOGGLE_PAUSE), Some(TrayAction::TogglePause));
-        assert_eq!(decode_action_id(ID_USAGE), Some(TrayAction::OpenUsage));
         assert_eq!(decode_action_id("tray:hdr:needs"), None);
         assert_eq!(decode_action_id(ID_EMPTY), None);
         assert_eq!(decode_action_id("reload"), None);
@@ -655,12 +632,8 @@ mod tests {
     }
 
     #[test]
-    fn action_dispatch_routes_all_four_variants() {
+    fn action_dispatch_routes_every_variant() {
         assert_eq!(action_dispatch(&TrayAction::OpenDashboard), (true, None));
-        assert_eq!(
-            action_dispatch(&TrayAction::OpenUsage),
-            (true, Some(serde_json::json!({ "action": "open_usage" })))
-        );
         assert_eq!(
             action_dispatch(&TrayAction::TogglePause),
             (false, Some(serde_json::json!({ "action": "toggle_pause" })))

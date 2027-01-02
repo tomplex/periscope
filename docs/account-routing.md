@@ -7,13 +7,35 @@ That is the one choke point; the policy it applies lives in
 `periscope/launch_policy.py`, pure, tested as a table in
 `tests/test_launch_policy.py`.
 
+## Where the readings come from
+
+Periscope does not fetch plan usage. [Headroom](https://github.com/tomplex/headroom),
+a menu-bar app, polls each account's meters every 5 minutes, keeps the samples
+and computes the projections (`projected_percent`, `limit_at`, `hot`), and
+shows them. `usage.cached_plan_usage` reads its `GET /usage` on
+`127.0.0.1:17380` (re-read every `HEADROOM_REFRESH_S`, off the request path,
+also while no dashboard is open). Periscope's account registry and Headroom's
+`~/.config/headroom/accounts.json` are matched by id.
+
+**Headroom not running, or an account it does not list: no data.** Rule 9
+applies: every unnamed launch goes to the default account with no model
+override. The last reading survives one failed read and is dropped at the
+second (about 30s): one slow answer must not reroute a launch, and stale meters
+must not keep steering them. One WARNING per outage. A reading that Headroom
+fetched more than 10 minutes ago (`HEADROOM_STALE_S`, two of its refetches) is
+no data either, for that account only.
+
+Periscope shows no meters and sends no usage banners; Headroom does both. What
+periscope keeps is what it decides from the readings: the rules below, the
+header chips and the walls.
+
 ## Objective
 
 At each account's weekly reset, its Fable sub-limit and its weekly-all meter
 are both at 100%. Any headroom at reset is waste.
 
-Two measured facts shape the rules (five weeks of prod `usage_samples`,
-2026-08-19 → 09-08):
+Two measured facts shape the rules (five weeks of samples, 2026-08-19 →
+09-08):
 
 - **Weekly resets are a fixed cadence** (B: Wed 23:00; A: Sun 10:00), even
   when the first use after a reset comes a day later. An unused meter reports
@@ -49,14 +71,7 @@ it and the launcher preselects from it, sending both values explicitly.
 Resurrect (`resurrect.py`) re-emits a restored pane's OWN account and model
 env — it restores intent, it does not choose.
 
-Google's Antigravity quota (`usage.cached_antigravity_usage`, from `agy
---log-file /dev/null usage --json` every `PLAN_USAGE_REFRESH_S`) is shown on
-the usage pill and read by nothing else. It rides `/api/state` as
-`usage_antigravity`, deliberately outside `usage_plan`: every reader of
-`usage_plan` (`choose_launch`, walls, the poke, usage alerts, the mascot's
-mood) takes its keys for Claude accounts. No samples are recorded for it, so
-it has no projections. `--log-file` goes before the subcommand, where agy
-accepts it, and keeps each fetch from leaving a log file in agy's state dir.
+Google's Antigravity quota is Headroom's to show; periscope does not read it.
 
 Effort (`settings.spawn_effort`, the header's third pin): no meter depends on
 it, so `launch_policy` never sees it. `choose_launch` copies the pin (or an
@@ -88,33 +103,7 @@ these rows above Claude's account, model and effort rows. Claude's rows stay,
 under a "Claude" heading, because every Claude start still reads them.
 `ensure_session` gives them only to that agent. `PATCH /api/settings` clears
 both when the agent changes, because another CLI refuses those ids. No policy
-routes them: the Antigravity quota is shown and nothing reads it.
-
-## Session poke (`poke.py`)
-
-Every day at `settings.poke_at` (default 08:00; `""` disables) periscope runs
-`claude -p ok --model claude-haiku-5-5 --strict-mcp-config` under each
-account's `CLAUDE_CONFIG_DIR` so the 5h session window is anchored at 08:00
-and resets ~13:00 — four hours on each side of the working day. Every account
-that has a 5h limit gets one: with session-pressure rerouting each sees daily
-use, and a second call costs nothing.
-
-| Guard | Rule | Why |
-|---|---|---|
-| no 5h limit | skip an account with no `session` meter | there is no window to open |
-| open window | skip while `session.resets_at` is in the future; re-check every tick | the poke could not move the reset; the window may close inside the grace |
-| grace | fire only inside `[poke_at, poke_at + poke_grace_min)` (default 90 min) | a 10:00 catch-up shortens the first work block instead of helping it |
-| once a day | skip an account whose `poke_log` entry carries today's date | — |
-| in flight | skip an account whose worker thread is running | the 08:00 and 08:01 ticks must not both spend |
-| credential | skip an unavailable account | it could not authenticate either |
-| prod only | the task is registered only under `config.is_prod()` | the dev instance never spends |
-| verify | after the poke, `usage.refresh_plan_usage_now` until the reading's `fetched_at` postdates the poke (one retry after 15s — a refresh already in flight yields the pre-poke cache); `verified` iff `session.resets_at` is within ±5 min of poke + 5h; logged at WARNING when not — "NOT anchored — reset did not move" for a real post-poke reading, "no post-poke reading" when none could be had | "reset did not move" is the signal that the anchoring assumption is wrong, so it must never be logged from a stale reading; the second text keeps the two apart |
-
-The outcome rides `/api/state.poke` and shows in the usage pill's account
-tooltip (`poked 08:01 → resets 13:01`). The poke's env comes from
-`config.claude_subprocess_env`, which also serves background-commander jobs:
-API-key vars stripped (bill the subscription, not API credits) and
-`CLAUDE_CONFIG_DIR` set-or-popped (never an account nobody chose).
+routes them.
 
 ## Moving a running pane (`/api/pane/move-account`)
 
@@ -159,10 +148,3 @@ The critter says "Out of usage" on this while a Claude pane that does not work i
 open (`static/src/critter/news.js`), so its answer and the launch chip's can't
 diverge. Rule 6's hover says the same time ("every meter walled; back Thu 15:00")
 rather than the session reset, which a weekly wall outlasts by days.
-
-## 💤 — Fable budget on pace to go unused
-
-The pill marks an account 💤 when its `week_fable*` meter projects under 100%
-at reset and the reset is within 48h: past that point the remaining budget is
-unlikely to be burned. It is the inverse of 🔥 (on pace to blow), computed on
-the client from the same `projected_percent` field (`usageSummary.wasteMark`).

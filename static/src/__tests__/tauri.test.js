@@ -30,7 +30,7 @@ describe("updateTray", () => {
 
   it("emits periscope:tray-state in Tauri", async () => {
     const { invoke } = stubTauri();
-    const state = { badge: 2, needs_you: [], working: [], done: [], usage: "", paused_until: "" };
+    const state = { badge: 2, needs_you: [], working: [], done: [], paused_until: "" };
     await updateTray(state);
     expect(invoke).toHaveBeenCalledWith("plugin:event|emit", {
       event: "periscope:tray-state",

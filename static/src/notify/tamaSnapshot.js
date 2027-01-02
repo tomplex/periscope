@@ -6,7 +6,7 @@ import { getTamaCritter } from "../prefs.js";
 const UNIT = 8;
 const [WIDTH, HEIGHT] = [68 * UNIT, 48 * UNIT];
 // Where the picture begins, in the 96 units of the scene: the critter with most of its screen, or in the middle.
-const FROM = { failed: 14, spent: 14 };
+const FROM = { failed: 14 };
 const FROM_ALONE = 2;
 const DEFAULT_BG = "#282b30";
 
@@ -18,7 +18,6 @@ export const STILL_OF = {
   done: "finished",
   pr_merged: "finished",
   ci_failed: "failed",
-  usage: "spent",
 };
 
 // Null for a kind without a picture, and where there is no canvas.

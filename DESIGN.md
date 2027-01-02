@@ -349,8 +349,8 @@ content. A track name shown as a label is uppercase; the same name inside a sent
 
 ## Layout
 
-One full-bleed split view sits under a sticky header. The header has two rows: the wordmark,
-usage meters and spawn pins on top, and filters with the window counts below. The header
+One full-bleed split view sits under a sticky header. The header is one row: the wordmark,
+the filters and the window counts on the left, and the pills and actions on the right. The header
 gutter is 20px (`header-gutter`).
 
 Below the header is a two-column grid: the **rail** (default 320px, clamped between 180px

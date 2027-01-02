@@ -2,17 +2,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { prefsSignal } from "../../prefs.js";
 import { waitingPanes } from "../../split/attention.js";
 import {
-  accounts,
   alerts,
   dismissedAlertIds,
   dismissedNeedsPids,
   dismissedReadyPids,
   stateSeq,
-  usage,
   windows,
 } from "../../store.js";
 import { notificationsPausedUntil, PAUSE_DURATION_MS, pauseNotificationsFor, resumeNotifications } from "../pause.js";
-import { buildTrayState, createTraySync, formatUsageLine, MAX_SECTION_PANES } from "../tray.js";
+import { buildTrayState, createTraySync, MAX_SECTION_PANES } from "../tray.js";
 
 const win = (over = {}) => ({
   pid: "p1",
@@ -28,8 +26,6 @@ const win = (over = {}) => ({
 afterEach(() => {
   windows.value = [];
   alerts.value = null;
-  usage.value = null;
-  accounts.value = [];
   dismissedAlertIds.value = new Set();
   dismissedNeedsPids.value = new Set();
   dismissedReadyPids.value = new Set();
@@ -169,88 +165,6 @@ describe("buildTrayState", () => {
   });
 });
 
-describe("formatUsageLine", () => {
-  const nowSec = 1_700_000_000;
-
-  it("formats single-account session and week meters, projections, and stale markers", () => {
-    const fresh = formatUsageLine({
-      usage: {
-        plan: {
-          default: {
-            available: true,
-            fetched_at: nowSec - 60,
-            meters: {
-              session: { percent: 42 },
-              week_all: { percent: 68 },
-            },
-          },
-        },
-      },
-      accounts: [{ id: "default", label: "A" }],
-      nowSec,
-    });
-    expect(fresh).toBe("Usage: session 42% · week 68%");
-
-    const projectedAndStale = formatUsageLine({
-      usage: {
-        plan: {
-          default: {
-            available: true,
-            fetched_at: nowSec - 900,
-            meters: {
-              session: { percent: 75, projected_percent: 120 },
-              week_all: { percent: 30 },
-            },
-          },
-        },
-      },
-      accounts: [{ id: "default", label: "A" }],
-      nowSec,
-    });
-    expect(projectedAndStale).toBe("Usage: session 75% →120% · week 30% (stale)");
-  });
-
-  it("formats multi-account headline meters in registry order and skips unavailable accounts", () => {
-    const line = formatUsageLine({
-      usage: {
-        plan: {
-          b: {
-            available: true,
-            fetched_at: nowSec - 30,
-            meters: { session: { percent: 20 }, week_all: { percent: 88 } },
-          },
-          a: {
-            available: true,
-            fetched_at: nowSec - 30,
-            meters: { session: { percent: 45 }, week_all: { percent: 15 } },
-          },
-          c: { available: false, meters: {} },
-        },
-      },
-      accounts: [
-        { id: "a", label: "A" },
-        { id: "b", label: "B" },
-        { id: "c", label: "C" },
-      ],
-      nowSec,
-    });
-    expect(line).toBe("Usage: A session 45% · B week 88%");
-  });
-
-  it("falls back to 5h token estimate or returns empty string when unavailable", () => {
-    expect(formatUsageLine({
-      usage: {
-        plan: { a: { available: false } },
-        fallback: { available: true, input_tokens: 8000, cache_creation_tokens: 2000, output_tokens: 2300 },
-      },
-      nowSec,
-    })).toBe("Usage: 5h 12.3K tokens");
-
-    expect(formatUsageLine({ usage: null, nowSec })).toBe("");
-    expect(formatUsageLine({ usage: { plan: { a: { available: false } } }, nowSec })).toBe("");
-  });
-});
-
 describe("createTraySync", () => {
   it("no-ops outside Tauri", () => {
     const updateTray = vi.fn();
@@ -358,13 +272,12 @@ describe("createTraySync", () => {
     sync.dispose();
   });
 
-  it("routes reveal through openReadyPane / openNeedsPane / selectPane and handles open_usage", () => {
+  it("routes reveal through openReadyPane / openNeedsPane / selectPane", () => {
     let handler;
     const selectPane = vi.fn();
     const openReadyPane = vi.fn();
     const openNeedsPane = vi.fn();
     const revealPane = vi.fn();
-    const openUsageDetails = vi.fn();
     const updateTray = vi.fn();
 
     const pDone = win({ pid: "p1", target: "dev:4", state: "done" });
@@ -384,7 +297,6 @@ describe("createTraySync", () => {
       openReadyPane,
       openNeedsPane,
       revealPane,
-      openUsageDetails,
     });
 
     // Done pane resolves by pid (surviving renumber) and uses openReadyPane.
@@ -402,10 +314,6 @@ describe("createTraySync", () => {
     // Missing pid falls back to target.
     handler({ action: "reveal", pid: "gone", target: "dev:9" });
     expect(revealPane).toHaveBeenCalledWith("dev:9");
-
-    // Usage click expands usage pill.
-    handler({ action: "open_usage" });
-    expect(openUsageDetails).toHaveBeenCalledTimes(1);
 
     sync.dispose();
   });

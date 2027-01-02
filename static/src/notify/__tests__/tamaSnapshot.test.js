@@ -27,13 +27,13 @@ describe("snapshotForKind", () => {
     expect(painted.length).toBeGreaterThan(5);
   });
 
-  it("tells a question, an end, a failure and no usage apart", () => {
+  it("tells a question, an end and a failure apart", () => {
     const of = (kind) => {
       const { painted } = stubCanvas();
       snapshotForKind(kind);
       return JSON.stringify(painted);
     };
-    expect(new Set(["question", "done", "ci_failed", "usage"].map(of)).size).toBe(4);
+    expect(new Set(["question", "done", "ci_failed"].map(of)).size).toBe(3);
   });
 
   it("shows the picked critter", () => {

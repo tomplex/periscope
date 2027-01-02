@@ -41,12 +41,7 @@ from periscope.pids import _attach_git_then_resolve_pids
 from periscope.projects import all_projects
 from periscope.store import get_settings, set_window_fields_bulk
 from periscope.tmux import server_status as tmux_server_status
-from periscope.usage import (
-    annotate_cost_pressure,
-    cached_antigravity_usage,
-    cached_claude_usage,
-    cached_plan_usage,
-)
+from periscope.usage import annotate_cost_pressure
 from periscope.window_view import build_window_view
 
 router = APIRouter()
@@ -200,8 +195,6 @@ def build_state() -> dict:
 
     stored = time.monotonic()
     walls = usage.walls()
-    usage_plan = cached_plan_usage()
-    has_live_plan = any(a["available"] for a in usage_plan.values())
     blob = {
         "windows": result,
         "projects": projects_view,
@@ -209,13 +202,6 @@ def build_state() -> dict:
         "tracks": tracks_view,
         "alerts": recent_alerts(windows),
         "ts": int(time.time()),
-        # The pill shows this estimate only while no account has live meters,
-        # and it costs a read of every recent transcript.
-        "usage": {"available": False} if has_live_plan else cached_claude_usage(),
-        "usage_plan": usage_plan,
-        # Google quota from `agy usage`: its own key, because everything that
-        # reads usage_plan (routing, alerts, the mascot) treats it as Claude accounts.
-        "usage_antigravity": cached_antigravity_usage(),
         # Rides the poll (not /api/settings) so the header chip and the
         # launcher's seed stay fresh without a second fetch path.
         "spawn_account": store.get_settings().get("spawn_account"),
@@ -236,8 +222,6 @@ def build_state() -> dict:
         "accounts": [{"id": a["id"], "label": a.get("label") or a["id"]} for a in store.get_accounts() if a.get("id")],
         # current account id -> where the rail's move chip sends a pane on it.
         "move_targets": usage.move_targets(),
-        # Each account's most recent session poke; the pill tooltip shows it.
-        "poke": store.get_poke_log(),
         "update": updater.summary(),
         # The agents a pane can run: the launcher and the ⌘K omnibox offer only these.
         "installed_agents": session_status.installed_agents(),

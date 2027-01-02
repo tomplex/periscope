@@ -1,5 +1,5 @@
 // Render-path test for <ResourcePill>. Same rationale/technique as
-// usagePillRender.test.jsx: catches wiring errors a build alone can't.
+// updatePillRender.test.jsx: catches wiring errors a build alone can't.
 
 import render from "preact-render-to-string";
 import { afterEach, describe, expect, it } from "vitest";

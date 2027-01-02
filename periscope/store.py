@@ -114,21 +114,8 @@ class Settings(TypedDict, total=False):
     spawn_agent_model: str  # model id of the pinned non-Claude agent; unset or "default" => its CLI's default
     spawn_agent_effort: str  # effort of the pinned non-Claude agent; unset or "default" => its CLI's default
     editor: str  # display name of a KNOWN_EDITORS entry; unset => no open-in-editor action
-    poke_at: (
-        str  # local HH:MM the session poke fires; unset => "08:00", "" => disabled (validated by PATCH /api/settings)
-    )
-    poke_grace_min: int  # minutes past poke_at a missed poke may still fire; unset => 90
     repo_roots: list[str]  # dirs scanned one level deep for repos, "~" allowed; unset => DEFAULT_REPO_ROOTS
     linear_team_keys: list[str]  # the only keys a branch or PR title names (THI-441); unset => git_pr's shape rule
-
-
-class PokeEntry(TypedDict):
-    """One account's most recent session poke (periscope.poke)."""
-
-    date: str  # local YYYY-MM-DD — what "already poked today" reads
-    at: int  # epoch of the poke
-    resets_at: int | None  # the 5h session reset observed right after
-    verified: bool  # resets_at landed within tolerance of at + 5h
 
 
 class IdleCloseLog(TypedDict, total=False):
@@ -163,7 +150,6 @@ _STATE_DEFAULTS: dict = {
     "projects": {},
     "workspaces": {},
     "settings": {},
-    "poke_log": {},
     "idle_close_log": {},
 }
 
@@ -637,19 +623,6 @@ def repo_roots() -> list[str]:
     if roots is None:
         roots = list(DEFAULT_REPO_ROOTS)
     return [os.path.expanduser(r) for r in roots]
-
-
-def get_poke_log() -> dict[str, PokeEntry]:
-    """Snapshot of state['poke_log'] (copies of each entry). `.get` because a
-    state file written before the key existed loads without it."""
-    with _STATE_LOCK:
-        return {k: cast(PokeEntry, dict(v)) for k, v in (_STATE.get("poke_log") or {}).items()}
-
-
-def record_poke(account_id: str, entry: PokeEntry) -> None:
-    with _STATE_LOCK:
-        _STATE.setdefault("poke_log", {})[account_id] = dict(entry)
-        _write_state(_STATE)
 
 
 def get_idle_close_log() -> IdleCloseLog:

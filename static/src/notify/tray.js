@@ -1,24 +1,19 @@
 // Menu bar extra (Tauri tray icon) snapshot builder and reactive bridge.
 // Pure helpers build the exact JSON payload `src-tauri/src/tray.rs` renders:
 // waiting badge count (identical to feed.js's dock badge), NEEDS YOU / WORKING /
-// DONE pane lists, a concise usage line, and notification pause status.
+// DONE pane lists, and notification pause status.
 // No-op outside the Tauri shell.
 import { effect, untracked } from "@preact/signals";
-import { openUsageDetails } from "../chrome/UsagePill.jsx";
-import { fmtTokens, projectsPastLimit } from "../chrome/usageRules.js";
-import { summarizeAccounts } from "../chrome/usageSummary.js";
 import { showToast } from "../overlays/Toast.jsx";
 import { getNotifyPrefs, prefsSignal } from "../prefs.js";
 import { openNeedsPane, openReadyPane, revealPane, selectPane } from "../split/alertFeed.js";
 import { buildReady, buildRunning, waitingPanes } from "../split/attention.js";
 import {
-  accounts,
   alerts,
   dismissedAlertIds,
   dismissedNeedsPids,
   dismissedReadyPids,
   stateSeq,
-  usage,
   windows,
 } from "../store.js";
 import { inTauri, onTrayAction, updateTray } from "../tauri.js";
@@ -34,44 +29,6 @@ import {
 } from "./pause.js";
 
 export const MAX_SECTION_PANES = 15;
-
-function fmtMeter(item) {
-  const pct = Math.round(item.m.percent ?? 0);
-  if (projectsPastLimit(item.m)) {
-    const cands = [item.m.projected_percent, item.m.projected_recent].filter((v) => v != null);
-    const hi = Math.round(Math.max(...cands));
-    return `${item.label} ${pct}% →${hi}%`;
-  }
-  return `${item.label} ${pct}%`;
-}
-
-// Concise single-line usage summary built on summarizeAccounts / usageRules.js.
-// Empty string when no usage data is available so the tray omits the row.
-export function formatUsageLine({ usage: u, accounts: registry = [], nowSec = Math.floor(Date.now() / 1000) } = {}) {
-  const available = summarizeAccounts(u?.plan, nowSec, registry || []).filter((a) => a.available);
-  if (available.length) {
-    const multi = (registry || []).length > 1 || available.length > 1;
-    if (!multi) {
-      const a = available[0];
-      const session = a.meters.find((x) => x.key === "session");
-      const nonSession = a.meters.filter((x) => x.key !== "session");
-      const topWeek = nonSession.length
-        ? nonSession.reduce((best, x) => ((x.m.percent || 0) > (best.m.percent || 0) ? x : best))
-        : null;
-      const picks = session && topWeek ? [session, topWeek] : [a.headline];
-      return `Usage: ${picks.map(fmtMeter).join(" · ")}${a.stale ? " (stale)" : ""}`;
-    }
-    const parts = available.map((a) => `${a.label} ${fmtMeter(a.headline)}${a.stale ? " (stale)" : ""}`);
-    return `Usage: ${parts.join(" · ")}`;
-  }
-
-  const fb = u?.fallback;
-  if (fb?.available) {
-    const active = (fb.input_tokens || 0) + (fb.cache_creation_tokens || 0) + (fb.output_tokens || 0);
-    return `Usage: 5h ${fmtTokens(active)} tokens`;
-  }
-  return "";
-}
 
 function trayPane(w, row = null) {
   const pid = w?.pid != null ? String(w.pid) : "";
@@ -99,8 +56,6 @@ export function buildTrayState({
   dismissedAlertIds: dAlerts = new Set(),
   dismissedNeedsPids: dNeeds = new Set(),
   dismissedReadyPids: dReady = new Set(),
-  usage: u = null,
-  accounts: registry = [],
   prefs = { badge: true },
   pausedUntil = null,
   now = Date.now(),
@@ -144,7 +99,6 @@ export function buildTrayState({
     needs_you,
     working,
     done,
-    usage: formatUsageLine({ usage: u, accounts: registry, nowSec }),
     paused_until,
   };
 }
@@ -158,7 +112,7 @@ function safeToast(toastFn, msg) {
 }
 
 // Testable reactive sync factory. Dedupes identical serialized payloads and
-// routes Rust tray actions (`reveal`, `toggle_pause`, `open_usage`).
+// routes Rust tray actions (`reveal`, `toggle_pause`).
 export function createTraySync(deps = {}) {
   const {
     inTauri: checkTauri = inTauri,
@@ -168,7 +122,6 @@ export function createTraySync(deps = {}) {
     openReadyPane: doOpenReadyPane = openReadyPane,
     openNeedsPane: doOpenNeedsPane = openNeedsPane,
     revealPane: doRevealPane = revealPane,
-    openUsageDetails: doOpenUsage = openUsageDetails,
     now: getNow = () => Date.now(),
     togglePause: doTogglePause = () => toggleNotificationPause(getNow()),
     toast: doToast = showToast,
@@ -196,8 +149,6 @@ export function createTraySync(deps = {}) {
         doToast,
         until ? `Notifications paused until ${formatPauseTime(until)}` : "Notifications resumed",
       );
-    } else if (action === "open_usage") {
-      doOpenUsage();
     }
   });
 
@@ -228,8 +179,6 @@ export function createTraySync(deps = {}) {
           dismissedAlertIds: dAlerts,
           dismissedNeedsPids: dNeeds,
           dismissedReadyPids: dReady,
-          usage: usage.peek(),
-          accounts: accounts.peek() || [],
           prefs: getNotifyPrefs(),
           pausedUntil: notificationsPausedUntil.peek(),
           now: nowMs,

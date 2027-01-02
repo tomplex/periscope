@@ -263,7 +263,7 @@ case "$1" in
     # permission dialog (no matcher: every tool) so a native banner can offer
     # Allow / Deny for exactly that request; it prints nothing, since JSON
     # output would answer the dialog. SessionEnd runs the history indexer
-    # (`history/`) so the finished transcript is summarized into
+    # (the claude-history dependency) so the finished transcript is summarized into
     # ~/.claude/history.db — without it the /history search UI has nothing
     # behind it. Idempotent merge — joins an existing matcher-less hook group,
     # preserves everything else.
@@ -288,13 +288,16 @@ pane_cmd = f"python3 {shlex.quote(os.path.join(repo, 'pane_session_hook.py'))} |
 # under a bare /usr/bin/python3 with no venv or PYTHONPATH poisoning it.
 perm_cmd = f"python3 -I -S {shlex.quote(os.path.join(repo, 'pane_permission_hook.py'))} || true"
 # `cd` + `uv run`: Claude fires hooks from the pane's cwd, and `-m history`
-# only resolves from the checkout with its venv.
-hist_cmd = f"cd {shlex.quote(repo)} && uv run python -m history hook"
+# (the claude-history dependency) only resolves from the checkout with its
+# venv. CLAUDE_HISTORY_ENV: the indexer's Haiku key is this checkout's .env.
+hist_cmd = f"cd {shlex.quote(repo)} && CLAUDE_HISTORY_ENV=.env uv run python -m history hook"
 wanted = (
     ("SessionStart", pane_cmd, "pane_session_hook.py", 5),
     ("UserPromptSubmit", pane_cmd, "pane_session_hook.py", 5),
     ("PermissionRequest", perm_cmd, "pane_permission_hook.py", 5),
-    ("SessionEnd", hist_cmd, "-m history hook", 120),
+    # "history hook" also matches a standalone `claude-history hook`: one
+    # indexer per session end, whoever installed it.
+    ("SessionEnd", hist_cmd, "history hook", 120),
 )
 
 def _target_path(command):

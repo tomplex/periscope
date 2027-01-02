@@ -88,44 +88,6 @@ describe("payloadFor", () => {
     expect(p).toMatchObject({ title: "PR #7 merged", subtitle: "periscope · feat → main" });
   });
 
-  it("names the account and its working sessions only when there are several accounts", () => {
-    const ev = { kind: "usage", account: "b", meter: "week_all", m: { percent: 81.4, projected_percent: 112 }, mood: "grumpy" };
-    const windows = [w({ state: "working", account: "b" }), w({ state: "working", account: "default" }), w({ state: "idle", account: "b" })];
-    const two = [{ id: "default", label: "A" }, { id: "b", label: "B" }];
-    expect(payloadFor(ev, { accounts: two, windows })).toMatchObject({
-      title: "Account B is running hot", subtitle: "week usage 81% · →112% at reset", body: "1 session working on B.",
-      target: "", data: { open: "usage" },
-    });
-    expect(payloadFor(ev, { accounts: [{ id: "b", label: "B" }], windows })).toMatchObject({
-      title: "Usage is running hot", body: "1 session working.",
-    });
-    expect(payloadFor({ ...ev, m: { percent: 99, hot: true } }, { accounts: two }).subtitle).toBe("week usage 99%");
-  });
-
-  it("clips a long account label in the usage title", () => {
-    const ev = { kind: "usage", account: "b", meter: "week_all", m: { percent: 10 } };
-    const accounts = [{ id: "b", label: "A Really Long Account Label" }, { id: "default", label: "A" }];
-    const p = payloadFor(ev, { accounts, windows: [] });
-    expect(p.title).toBe("Account A Really Long A… is running hot");
-  });
-
-  it("renders 0% when the meter's percent is undefined", () => {
-    const ev = { kind: "usage", account: "default", meter: "week_all", m: {} };
-    expect(payloadFor(ev, { accounts: [{ id: "default", label: "A" }] }).subtitle).toBe("week usage 0%");
-  });
-
-  it("says 0 sessions working when a multi-account setup has no working sessions", () => {
-    const ev = { kind: "usage", account: "b", meter: "week_all", m: { percent: 50 } };
-    const two = [{ id: "default", label: "A" }, { id: "b", label: "B" }];
-    expect(payloadFor(ev, { accounts: two, windows: [] }).body).toBe("0 sessions working on B.");
-  });
-
-  it("falls back to the raw account id when it's missing from ctx.accounts", () => {
-    const ev = { kind: "usage", account: "ghost", meter: "week_all", m: { percent: 50 } };
-    const two = [{ id: "default", label: "A" }, { id: "b", label: "B" }];
-    expect(payloadFor(ev, { accounts: two, windows: [] }).title).toBe("Account ghost is running hot");
-  });
-
   it("gives a done banner done_seen regardless of branch — Review diff waits on THI-433", () => {
     expect(payloadFor({ kind: "done", w: w() })).toMatchObject({ category: "done_seen", data: { pid: "p1", session: "periscope" } });
     expect(payloadFor({ kind: "done", w: w({ branch: "" }) }).category).toBe("done_seen");
@@ -227,30 +189,15 @@ describe("payloadFor", () => {
     );
   });
 
-  it("offers Spawn on the account a pane on A would move to, and only then", () => {
-    const ev = { kind: "usage", account: "default", meter: "week_all", m: { percent: 90 } };
-    const accounts = [{ id: "default", label: "A" }, { id: "b", label: "B" }];
-    expect(payloadFor(ev, { accounts, moveTargets: { default: "b" } })).toMatchObject({
-      category: "usage_to_b", data: { open: "usage", spawn_to: "b" },
-    });
-    expect(payloadFor(ev, { accounts, moveTargets: {} })).toMatchObject({ category: "usage", data: { open: "usage" } });
-    expect(payloadFor(ev, { accounts }).data.spawn_to).toBeUndefined();
-    expect(payloadFor(ev, { accounts, moveTargets: { default: "default" } }).category).toBe("usage");
-  });
-
   it("only names categories that actions.js registers, or none", () => {
-    const accounts = [{ id: "default", label: "A" }, { id: "b", label: "B" }];
-    const moveTargets = { default: "b", b: "default" };
-    const ctx = { accounts, windows: [], moveTargets };
-    const ids = new Set(categories({ accounts, moveTargets }).map((c) => c.id));
+    const ctx = { windows: [] };
+    const ids = new Set(categories().map((c) => c.id));
     const alert = { name: "old", session: "s", message: "m" };
     const evs = [
       { kind: "done", w: w() }, { kind: "done", w: w({ branch: "" }) },
       { kind: "ci_failed", w: w({ pr: 7 }) }, { kind: "ci_failed", w: w({ pr: 7, repo_slug: "o/r" }) },
       { kind: "pr_merged", w: w({ pr: 7, cwd: "/wt" }) }, { kind: "pr_merged", w: w({ pr: 7, repo_slug: "o/r", cwd: "/wt" }) },
       { kind: "pr_merged", w: w({ pr: 7 }) }, { kind: "pr_merged", w: w({ pr: 7, repo_slug: "o/r" }) },
-      { kind: "usage", account: "default", meter: "week_all", m: { percent: 90 } },
-      { kind: "usage", account: "c", meter: "week_all", m: { percent: 90 } },
       { kind: "needs_input", w: w() },
       { kind: "needs_input", w: w({ pending_permission: { request_id: "r", tool: "Bash", summary: "ls" } }) },
       { kind: "question", w: w(), alert }, { kind: "question", w: null, alert },
