@@ -4,7 +4,7 @@
 // shares the state hub's transport and its notify()-driven kick — an alert
 // lands as soon as the tool call that raised it returns. Native banners and
 // the dock badge are notify/feed.js's. Started once from Split.jsx.
-import { batch, computed, signal } from "@preact/signals";
+import { batch, computed, effect, signal } from "@preact/signals";
 import * as prefs from "../prefs.js";
 import { alerts, dismissedAlertIds, dismissedNeedsPids, dismissedReadyPids, railSelection, windows } from "../store.js";
 import { onNotificationClick } from "../tauri.js";
@@ -151,22 +151,43 @@ export function visibleAttentionEntries() {
   return LEAN && railHidden.value ? entries.filter((e) => e.w != null) : entries;
 }
 
+// The tile whose flyout the lean column shows, `{ key, rect }`, or null.
+export const flyoutAt = signal(null);
+
+// Goes up with each highlight, so that highlighting an entry again makes the
+// lean column show its flyout again.
+export const highlightCount = signal(0);
+
 const isNextCollapsed = () => prefs.getRailCollapsed()["sec:next"] === true;
-const isNextRailHidden = () => !LEAN && railHidden.value;
 
 // Put the attention cursor on an entry and show its card: releases any layout
 // freeze so the rendered queue matches the cursor, and uncollapses Next.
 export function highlightAttentionEntry(key) {
   releaseFreeze();
   attnCursorKey.value = key;
+  highlightCount.value += 1;
   if (isNextCollapsed()) prefs.setRailCollapsedKey("sec:next", false);
-  if (isNextRailHidden()) togglePanel("rail");
+  if (!LEAN && railHidden.value) togglePanel("rail");
 }
 
-// Whether an entry's card is on screen with the attention cursor on it.
+// Whether an entry's card is on screen with the attention cursor on it. With
+// lean's rail closed, its card is the flyout, which the pointer can close or
+// move to another pane.
 export function isAttentionEntryHighlighted(key) {
-  return attnCursorKey.value === key && !isNextCollapsed() && !isNextRailHidden();
+  if (attnCursorKey.value !== key || isNextCollapsed()) return false;
+  return !railHidden.value || (LEAN && flyoutAt.value?.key === `next:${key}`);
 }
+
+// The cursor goes with the permission request that its card showed: a pane's
+// next request needs its own highlight before `a` approves it.
+let highlighted = {};
+effect(() => {
+  const key = attnCursorKey.value;
+  const request = resolveAttentionEntry(nextEntries.value, key)?.w?.pending_permission?.request_id;
+  const isOtherRequest = key !== null && key === highlighted.key && request !== highlighted.request;
+  highlighted = { key, request };
+  if (isOtherRequest) clearAttentionCursor();
+});
 
 // Move the attention cursor forward (+1) or backward (-1). Returns the newly
 // highlighted entry (or null when empty).

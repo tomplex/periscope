@@ -28,6 +28,8 @@ import { formatFreshness, paneLabel, prStateMeta, prUrl } from "../util.js";
 import {
   attnCursorKey,
   clearReplyFocusRequest,
+  flyoutAt,
+  highlightCount,
   nextEntries,
   openNextEntry,
   replyFocusRequest,
@@ -330,16 +332,14 @@ export function BlipColumn() {
   // inside its inline controls, and Escape closes it (restoring focus to the
   // triggering tile when Escape came from inside the flyout). Not over the
   // open rail, whose rows say the same.
-  const [flyAt, setFlyAt] = useState(null);
-  const flyAtRef = useRef(null);
-  flyAtRef.current = flyAt;
+  const flyAt = flyoutAt.value;
   const flyRef = useRef(null);
   const flyCtrlRef = useRef(null);
   if (!flyCtrlRef.current) {
     flyCtrlRef.current = createFlyoutController({
       getFlyEl: () => flyRef.current,
-      getFlyAt: () => flyAtRef.current,
-      setFlyAt,
+      getFlyAt: () => flyoutAt.peek(),
+      setFlyAt: (at) => { flyoutAt.value = at; },
     });
   }
   const fly = flyCtrlRef.current;
@@ -361,7 +361,7 @@ export function BlipColumn() {
     prevCursorRef.current = cursorKey;
     if (railOpen) return;
     if (!cursorKey) {
-      if (prev && flyAtRef.current?.key?.startsWith("next:") && !fly.hasFocus()) fly.close();
+      if (prev && flyoutAt.peek()?.key === `next:${prev}` && !fly.hasFocus()) fly.close();
       return;
     }
     if (nextCollapsed || !navRef.current) return;
@@ -377,7 +377,7 @@ export function BlipColumn() {
     if (!replyFocusRequest.peek() && active !== el && !flyRef.current?.contains(active)) {
       el.focus?.();
     }
-  }, [cursorKey, replyReq?.seq, nextCollapsed, railOpen, next.length, fly]);
+  }, [cursorKey, highlightCount.value, replyReq?.seq, nextCollapsed, railOpen, next.length, fly]);
 
   useEffect(() => {
     if (railOpen || !replyReq || !flyRef.current) return;
