@@ -48,7 +48,7 @@ describe("<BlipColumn> tiles", () => {
       pending_permission: { request_id: "r1", tool: "Bash", summary: "uv run pytest -x" } })];
     const expanded = render(<BlipColumn />);
     const expandedLabels = labels(expanded);
-    expect(expandedLabels).toEqual(["weighting: needs approval, /dev/myproj, master"]);
+    expect(expandedLabels).toEqual([expect.stringMatching(/^weighting: needs approval, waiting \d+\w, \/dev\/myproj, master$/)]);
     expect(expanded).toContain(`<span id="${attr(tileTags(expanded)[0], "aria-describedby")}" hidden>Allow Bash: uv run pytest -x</span>`);
 
     // Collapsing Next returns the pane to its track with the same words and nextWords description.
@@ -234,6 +234,9 @@ describe("<BlipColumn> tiles", () => {
     expect(current).toHaveLength(1);
     expect(attr(current[0], "class")).toContain("is-selected");
     expect(html).toContain('<span class="blip-col-next-words">Checks are failing on #42.</span>');
+    expect(html).not.toContain("<span>+3 -1</span>");
+    // The flyout and a screen reader get the same words.
+    expect(html).toContain(`<span id="${attr(tiles[0], "aria-describedby")}" hidden>Checks are failing on #42.</span>`);
     expect(html).toContain('class="pane-ci pane-ci-bad"');
   });
 

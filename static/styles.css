@@ -4216,14 +4216,14 @@ button.blip-col-label:focus-visible { outline: 2px solid var(--accent); outline-
   box-shadow: 0 1px 8px oklch(0 0 0 / .3), inset 0 0 0 1px color-mix(in oklch, var(--accent) 45%, transparent);
 }
 /* fg-2 is 4.1:1 on bg-1-hi; fg-1 keeps the lit tile's lines above 4.5:1. */
-.blip-col.is-wide .blip-col-tile:is(:hover, .is-selected, .is-attn-active) :is(.blip-col-dir, .blip-col-git, .blip-col-unknown, .rail-age:not(.wait-stale, .wait-urgent)) { color: var(--fg-1); }
+.blip-col.is-wide .blip-col-tile:is(:hover, .is-selected, .is-attn-active) :is(.blip-col-dir, .blip-col-git, .blip-col-unknown, :where(.rail-age:not(.wait-stale, .wait-urgent))) { color: var(--fg-1); }
 /* A tab colour tints the tile, as it tints the rail's card, and never its
    blip; its lines start from fg-1, as on a tinted card. */
 .blip-col-tile.tab-colour { background: var(--tab-bg-0); }
 .blip-col-tile.tab-colour:hover,
 .blip-col-tile.tab-colour.is-attn-active,
 .blip-col.is-wide .blip-col-tile.tab-colour.is-selected { background: var(--tab-bg-1-hi); }
-.blip-col.is-wide .blip-col-tile.tab-colour :is(.blip-col-dir, .blip-col-git, .blip-col-unknown, .blip-col-next-words) { color: color-mix(in srgb, var(--tab-colour) 20%, var(--fg-1)); }
+.blip-col.is-wide .blip-col-tile.tab-colour :is(.blip-col-dir, .blip-col-git, .blip-col-unknown, .blip-col-next-words, :where(.rail-age:not(.wait-stale, .wait-urgent))) { color: color-mix(in srgb, var(--tab-colour) 20%, var(--fg-1)); }
 /* The × shows on the tile's hover or focus, over the tile's top-right corner. */
 .blip-col-tile-wrap { position: relative; }
 .blip-col-close {
