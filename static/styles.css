@@ -948,7 +948,9 @@ button.res-line { font: inherit; color: inherit; background: none; border: 0; te
 
 @media (prefers-reduced-motion: reduce) {
   .brand-cursor { animation: none; }
-  *, *::before, *::after { transition-duration: 0.001s !important; }
+  /* 0s, not a short time: with any duration `visibility` turns late, and the
+     pane menu can't take the focus while it is still hidden. */
+  *, *::before, *::after { transition-duration: 0s !important; }
   /* Row-enter animations too — the transition clamp above doesn't cover
      keyframes, and enter motion is the one thing that would still move. */
   .attn-row, .rail-row, .next-card, .pane-menu { animation: none !important; }
