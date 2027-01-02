@@ -344,6 +344,17 @@ def get_agent_session(
         return session_binding_db.get_binding(_conn(), pane_id)
 
 
+def bind_codex_session(pane_id: str, session_id: str, session_path: str, evidence: str) -> None:
+    """Record that `pane_id` runs the Codex session `session_id`, in place of the pane's earlier binding."""
+    binding = session_binding_db.AgentSessionBinding(
+        pane_id, "codex", session_id, session_path, int(time.time()), evidence
+    )
+    with _LOCK:
+        c = _conn()
+        session_binding_db.upsert_binding(c, binding)
+        c.commit()
+
+
 def get_session_base(session_id: str) -> tuple[str, str] | None:
     """(repo, base_sha) baseline for a session's diff scope, or None if the
     session started before this feature (or outside a git repo)."""

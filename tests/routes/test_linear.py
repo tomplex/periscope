@@ -200,6 +200,16 @@ def agy_spawn(mocker):
     )
 
 
+@pytest.fixture(params=["antigravity", "codex"])
+def agent_spawn(request, mocker):
+    """An agent that asks to trust a folder, and its spawn function."""
+    spawned = mocker.patch(
+        f"periscope.prompt_spawn.spawn_{request.param}_with_prompt",
+        new=AsyncMock(return_value={**SPAWNED, "account": None}),
+    )
+    return request.param, spawned
+
+
 def test_an_antigravity_start_spawns_agy_and_answers_its_conversation(client, worktree, spawn, agy_spawn, place, email):
     r = client.post("/api/linear/start", json={**BODY, "agent": "antigravity"})
     assert r.status_code == 200
@@ -220,37 +230,51 @@ def test_an_antigravity_start_spawns_agy_and_answers_its_conversation(client, wo
 
 
 @pytest.mark.parametrize(("is_fork", "trusted"), [(False, True), (True, False)])
-def test_agy_trusts_a_pr_worktree_only_when_the_pr_is_not_from_a_fork(
-    client, no_pr_worktree, fetch, agy_spawn, place, is_fork, trusted
+def test_an_agent_trusts_a_pr_worktree_only_when_the_pr_is_not_from_a_fork(
+    client, no_pr_worktree, fetch, agent_spawn, place, is_fork, trusted
 ):
+    agent, spawned = agent_spawn
     fetch.return_value = dataclasses.replace(fetch.return_value, is_fork=is_fork)
-    assert client.post("/api/linear/start", json={**PR_BODY, "agent": "antigravity"}).status_code == 200
-    assert agy_spawn.call_args.kwargs["trusted"] is trusted
+    assert client.post("/api/linear/start", json={**PR_BODY, "agent": agent}).status_code == 200
+    assert spawned.call_args.kwargs["trusted"] is trusted
 
 
 @pytest.mark.parametrize(
     ("meta", "trusted"),
     [({"isCrossRepository": False}, True), ({"isCrossRepository": True}, False), (HTTPException(400, "gh"), False)],
 )
-def test_agy_trusts_a_reused_pr_worktree_only_when_github_says_it_is_no_fork(
-    client, mocker, agy_spawn, place, pr_meta, meta, trusted
+def test_an_agent_trusts_a_reused_pr_worktree_only_when_github_says_it_is_no_fork(
+    client, mocker, agent_spawn, place, pr_meta, meta, trusted
 ):
+    agent, spawned = agent_spawn
     mocker.patch("periscope.worktrees.for_branch", return_value="/repos/api-pr")
     mocker.patch("periscope.routes.linear._run", return_value=(0, ""))
     if isinstance(meta, Exception):
         pr_meta.side_effect = meta
     else:
         pr_meta.return_value = meta
-    assert client.post("/api/linear/start", json={**PR_BODY, "agent": "antigravity"}).status_code == 200
+    assert client.post("/api/linear/start", json={**PR_BODY, "agent": agent}).status_code == 200
     pr_meta.assert_called_once_with("/repos/api", 812)
-    assert agy_spawn.call_args.kwargs["trusted"] is trusted
+    assert spawned.call_args.kwargs["trusted"] is trusted
 
 
-def test_an_agy_on_the_branch_is_reported_to_an_antigravity_start(client, windows, worktree, agy_spawn):
-    windows.return_value = [_win(agent="antigravity", channel_attached=False)]
-    r = client.post("/api/linear/start", json={**BODY, "agent": "antigravity"})
-    assert r.json() == {"mode": "existing", "pid": "p1", "agent": "antigravity"}
-    agy_spawn.assert_not_called()
+@pytest.mark.parametrize(("branch", "trusted"), [("pr-812", False), ("pr-812-notes", True)])
+def test_no_agent_trusts_a_prs_local_branch_that_comes_without_the_pr(
+    client, worktree, agent_spawn, place, pr_meta, branch, trusted
+):
+    # The PR can come from a fork, and only `pr` makes periscope ask GitHub.
+    agent, spawned = agent_spawn
+    assert client.post("/api/linear/start", json={**BODY, "branch": branch, "agent": agent}).status_code == 200
+    pr_meta.assert_not_called()
+    assert spawned.call_args.kwargs["trusted"] is trusted
+
+
+def test_an_agent_on_the_branch_is_reported_to_a_start_of_the_same_agent(client, windows, worktree, agent_spawn):
+    agent, spawned = agent_spawn
+    windows.return_value = [_win(agent=agent, channel_attached=False)]
+    r = client.post("/api/linear/start", json={**BODY, "agent": agent})
+    assert r.json() == {"mode": "existing", "pid": "p1", "agent": agent}
+    spawned.assert_not_called()
 
 
 def test_a_claude_on_the_branch_does_not_stop_an_antigravity_start(client, windows, worktree, agy_spawn, place):
@@ -275,8 +299,20 @@ def test_a_claude_start_right_after_an_agy_start_on_the_branch_spawns(
     assert client.post("/api/linear/start", json=BODY).json()["mode"] == "spawned"
 
 
-def test_an_agent_periscope_cannot_start_with_a_prompt_is_422(client, worktree, spawn):
-    assert client.post("/api/linear/start", json={**BODY, "agent": "codex"}).status_code == 422
+def test_a_codex_start_spawns_codex_and_answers_its_session(client, mocker, worktree, spawn, place):
+    codex = mocker.patch(
+        "periscope.prompt_spawn.spawn_codex_with_prompt",
+        new=AsyncMock(return_value={**SPAWNED, "account": None}),
+    )
+    r = client.post("/api/linear/start", json={**BODY, "agent": "codex"})
+    assert (r.json()["agent"], r.json()["session_id"], r.json()["email"]) == ("codex", SID, None)
+    spawn.assert_not_called()
+    assert codex.call_args.args == ("/repos/api-wt", "/repos/api", "Read Linear ticket ENG-1.")
+    assert codex.call_args.kwargs["trusted"] is True
+
+
+def test_an_unknown_agent_is_422(client, worktree, spawn):
+    assert client.post("/api/linear/start", json={**BODY, "agent": "cursor"}).status_code == 422
     spawn.assert_not_called()
 
 

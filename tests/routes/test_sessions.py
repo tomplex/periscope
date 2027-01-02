@@ -1380,10 +1380,13 @@ def test_window_new_plain_stamps_new_window_without_overwriting_existing_in_tmux
     assert fresh_activity_db.get_pane_track("aaaa2222") == "untracked"
 
 
-def test_codex_binding_detects_live_codex_via_process_tree(mocker, fresh_activity_db):
+@pytest.mark.parametrize("evidence", ["resume-explicit", "launch-explicit"])
+def test_codex_binding_detects_live_codex_via_process_tree(mocker, fresh_activity_db, evidence):
     from periscope.routes import sessions
 
-    sessions._write_resume_binding("%12", "cx-1", "/tmp/cx.jsonl")
+    # %3 ran the session before, and its pane is closed.
+    fresh_activity_db.bind_codex_session("%3", "cx-1", "/tmp/cx.jsonl", "resume-explicit")
+    fresh_activity_db.bind_codex_session("%12", "cx-1", "/tmp/cx.jsonl", evidence)
     # Real list_windows() rows carry pane_pid, never an "agent" key.
     _patch(mocker, "list_windows", return_value=[{"pane_id": "%12", "pane_pid": "9001", "name": "renamed"}])
     mocker.patch("periscope.agent_processes.agent_process_for_pane", return_value="codex")

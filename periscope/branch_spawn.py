@@ -1,4 +1,4 @@
-"""Spawn an agent (Claude or agy) with a prompt in a branch's worktree, once per (repo, branch, agent).
+"""Spawn an agent (Claude, agy or Codex) with a prompt in a branch's worktree, once per (repo, branch, agent).
 
 The spawn path of POST /api/reviews/prepare and POST /api/linear/start. Both routes share one guard,
 keyed on (repo label, branch); each keeps its own check for an agent on the branch, worktree step, window
@@ -9,7 +9,6 @@ import asyncio
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Literal
 
 from fastapi import HTTPException
 
@@ -21,7 +20,7 @@ from periscope.log import log
 RECENT_SPAWN_S = 60.0
 
 _in_flight: set[tuple[str, str]] = set()
-# Keyed on (repo label, branch, agent): a start of the other agent on the branch is a choice, not a twin.
+# Keyed on (repo label, branch, agent): a start of another agent on the branch is a choice, not a twin.
 _recent_spawn: dict[tuple[str, str, str], float] = {}
 
 
@@ -60,11 +59,12 @@ async def spawn(
     worktree: str,
     prompt: str,
     name: str | None = None,
-    agent: Literal["claude", "antigravity"] = "claude",
+    agent: config.Agent = "claude",
     trusted: bool = False,
 ) -> prompt_spawn.Spawned:
-    """Spawn `agent` (Claude or agy) in `worktree` with `prompt`, in the repo's default track, and place it in the
-    rail. A `name` names the window and pins it against the narrator. A `trusted` agy trusts the worktree."""
+    """Spawn `agent` in `worktree` with `prompt`, in the repo's default track, and place it in the rail. A `name`
+    names the window and pins it against the narrator. A `trusted` agy or Codex trusts the worktree, and a
+    Codex starts in no other."""
     anchored = await asyncio.to_thread(open_ops.resolve_worktree_session, worktree)
     if not anchored:
         # The worktree exists, so this is git failing in periscope, not a bad request.
@@ -72,12 +72,14 @@ async def spawn(
     session, project = anchored
     try:
         track = tracks.repo_default_track(project["repo"])
-        if agent == "antigravity":
-            spawned = await prompt_spawn.spawn_antigravity_with_prompt(
-                worktree, track, prompt, session=session, trusted=trusted, name=name
-            )
-        else:
+        if agent == "claude":
             spawned = await prompt_spawn.spawn_claude_with_prompt(worktree, track, prompt, session=session, name=name)
+        else:
+            spawn_agent = {
+                "antigravity": prompt_spawn.spawn_antigravity_with_prompt,
+                "codex": prompt_spawn.spawn_codex_with_prompt,
+            }[agent]
+            spawned = await spawn_agent(worktree, track, prompt, session=session, trusted=trusted, name=name)
     except prompt_spawn.SpawnFailed as e:
         raise HTTPException(502, f"spawn failed: {e}") from e
     note_spawn(key, agent)

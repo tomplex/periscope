@@ -579,6 +579,19 @@ def test_codex_unverified_hook_binding_has_no_state_opinion(mocker):
     rollout.assert_not_called()
 
 
+def test_a_started_codex_reads_its_state_from_its_rollout(tmp_path, monkeypatch, fresh_activity_db):
+    from periscope import window_view
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    rollout = tmp_path / "sessions" / "rollout.jsonl"
+    rollout.parent.mkdir()
+    rollout.write_bytes((Path(__file__).parent / "fixtures/codex/0.146.0/normal.jsonl").read_bytes())
+    session = "11111111-1111-4111-8111-111111111111"
+    fresh_activity_db.bind_codex_session("%5", session, str(rollout), "launch-explicit")
+
+    assert window_view._codex_observation("%5", True).state == "idle"
+
+
 def test_codex_does_not_surface_claude_channel_attention(mocker, clean_state):
     from periscope import window_view
 

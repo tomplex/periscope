@@ -167,8 +167,12 @@ Codex's hook trust; use `/hooks` to review and trust the command. The standalone
 `codex_pane_session_hook.py` is stdlib-only, silent, and records sanitized
 lifecycle metadata in `agent_sessions`/`agent_session_events`. Until Stage-0
 live capture proves `TMUX_PANE` and root-vs-subagent behavior, it accepts only a
-matching `codex-tui` rollout under `CODEX_HOME/sessions`, marks evidence
-`codex-hook-unverified`, and must not be treated as authoritative for status.
+matching `codex-tui` rollout under `CODEX_HOME/sessions`. A pane with no binding
+gets one with the evidence `codex-hook-unverified`, which must not be treated as
+authoritative for status. A binding that periscope saved at a start or a resume
+(`session_binding_db.TRUSTED_CODEX_EVIDENCE`) stays as it is until an event of
+another session: `/new`, `/clear` or another `codex` in the pane makes it
+`codex-hook-unverified`, and the card shows `unknown`.
 `GET /api/healthz` exposes this as `codex_hook.verification: "unresolved"` and
 reports installation/observation without claiming trust.
 

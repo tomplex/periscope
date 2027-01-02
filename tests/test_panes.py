@@ -35,6 +35,7 @@ from periscope.panes import (
     antigravity_composer_shown,
     antigravity_screen,
     antigravity_state,
+    codex_composer_ready,
     composer_holds,
     composer_ready,
     dialog_matches,
@@ -2402,6 +2403,15 @@ def test_antigravity_state_does_not_take_a_transcript_separator_for_the_composer
 def test_antigravity_composer_shown_only_where_a_paste_lands_in_it(screen, shown):
     # The login menu and the folder-trust dialog take an Enter as a choice.
     assert antigravity_composer_shown((_AGY_FIXTURES.parent / f"{screen}.txt").read_text()) is shown
+
+
+@pytest.mark.parametrize(("screen", "ready"), [("early", False), ("trust", False), ("hooks", False), ("ready", True)])
+def test_codex_composer_ready_only_after_the_startup_dialogs(screen, ready):
+    # The early screen draws the same composer, and an Enter in the trust dialog that follows it trusts the folder.
+    content = (_AGY_FIXTURES.parents[1] / "codex" / "0.180.0" / f"{screen}.txt").read_text()
+    assert codex_composer_ready(content) is ready
+    # At the `ultra` effort the composer's glyph is `»`.
+    assert codex_composer_ready(content.replace("›", "»")) is ready
 
 
 def test_antigravity_state_ignores_a_spinner_far_above_the_composer():

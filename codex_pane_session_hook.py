@@ -11,7 +11,7 @@ import os
 import sqlite3
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TextIO
 
@@ -101,25 +101,22 @@ def record(event: HookEvent, *, pane_id: str, db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db_path, timeout=2.0) as conn:
         session_binding_db.ensure_schema(conn)
+        # Without the lock, periscope can save a start between the read and the write.
+        conn.execute("BEGIN IMMEDIATE")
         current = session_binding_db.get_binding(conn, pane_id)
-        # Until root/subagent attribution is proven, a later hook session must
-        # not replace an existing pane binding. This intentionally means
-        # resume/clear repair is disabled during the evidence-gate period.
-        if current is None or (current.provider == "codex" and current.session_id == event.session_id):
+        # Until root/subagent attribution is proven, a hook session is captured
+        # for verification and never replaces an existing pane binding: a
+        # subagent's event has the root's session id with its own rollout path.
+        if current is None:
             session_binding_db.upsert_binding(
                 conn,
                 session_binding_db.AgentSessionBinding(
-                    pane_id=pane_id,
-                    provider="codex",
-                    session_id=event.session_id,
-                    session_path=event.session_path,
-                    updated_at=now,
-                    # Stage-0 has not yet proven hook/subagent attribution. This
-                    # binding is captured for verification but must not be
-                    # treated as authoritative by state reconciliation.
-                    evidence="codex-hook-unverified",
+                    pane_id, "codex", event.session_id, event.session_path, now, "codex-hook-unverified"
                 ),
             )
+        elif current.provider == "codex" and current.session_id != event.session_id:
+            # `/new`, `/clear` or another `codex`: the bound session no longer gives the pane's state.
+            session_binding_db.upsert_binding(conn, replace(current, evidence="codex-hook-unverified"))
         session_binding_db.append_hook_event(
             conn,
             session_binding_db.AgentHookEvent(

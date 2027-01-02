@@ -19,6 +19,10 @@ class AgentSessionBinding:
     evidence: str | None
 
 
+# The evidence that says which Codex session a pane runs. The hook's own `codex-hook-unverified` does not.
+TRUSTED_CODEX_EVIDENCE = frozenset({"resume-explicit", "rollout-fallback", "launch-explicit"})
+
+
 @dataclass(frozen=True)
 class AgentHookEvent:
     pane_id: str
